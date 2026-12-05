@@ -1,0 +1,290 @@
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { ActionableError } from './errors';
+import { KEYCHAIN_MARK, keychainAccount, keychainDelete, keychainGet, keychainHas, keychainService, keychainSet, secretBackend } from './secrets';
+import type { CredentialSpec } from './types';
+
+/**
+ * Credentials live on this machine only: ~/.2oolkit/config.json (0600) plus, on macOS, the login Keychain for secrets.
+ *
+ * Layout: `{ "<exchange>": {...}, "<exchange>:<profile>": {...} }`. The bare `<exchange>` section is the `default`
+ * profile (the pre-profile format, still valid); every other profile is `<exchange>:<name>`. A secret stored in the
+ * keychain appears as "@keychain" in the file.
+ *
+ * Resolution for the default profile: env var (CredentialSpec.env) → stored value → spec default. A named profile
+ * never reads the env vars, so a shell that has another account's keys exported cannot leak into it, and a named
+ * profile that does not exist is an error rather than a silent fall-back to another account.
+ * Set TOOLKIT_HOME to use a different directory.
+ */
+export type ConfigFile = Record<string, Record<string, string>>;
+
+export const DEFAULT_PROFILE = 'default';
+
+/**
+ * Settings kept in the secret store and masked on screen: every `secret` spec plus API-key identifiers. An API key
+ * alone cannot sign, but there is no reason to leave it in a plain file or on screen either.
+ */
+export function isSensitiveSpec(spec: CredentialSpec): boolean {
+  return !!spec.secret || /^(apiKey|accessKey|appKey|clientId|futuresApiKey|brokerKey)$/.test(spec.key);
+}
+const PROFILE_NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+
+export function isValidProfileName(name: string): boolean {
+  return PROFILE_NAME.test(name);
+}
+
+export function validateProfileName(name: string): string {
+  if (!PROFILE_NAME.test(name)) throw new ActionableError(`invalid profile name "${name}"`, 'use 1-32 lowercase letters, digits, "_" or "-"');
+  return name;
+}
+
+export function profileSection(exchange: string, profile: string): string {
+  return profile === DEFAULT_PROFILE ? exchange : `${exchange}:${profile}`;
+}
+
+const activeProfiles = new Map<string, string>();
+
+/** Select the profile used by every credential lookup of `exchange` in this process (the CLI's `--profile`). */
+export function setActiveProfile(exchange: string, profile: string | undefined): void {
+  if (profile === undefined) activeProfiles.delete(exchange);
+  else activeProfiles.set(exchange, validateProfileName(profile));
+}
+
+/**
+ * The profile in effect for `exchange`: `setActiveProfile` (CLI `--profile`), else `TOOLKIT_PROFILE`
+ * (`okx:corp,lighter:bot1`, or a bare name for every exchange), else `default`.
+ */
+export function activeProfile(exchange: string): string {
+  const set = activeProfiles.get(exchange);
+  if (set) return set;
+  const env = process.env.TOOLKIT_PROFILE;
+  if (env) {
+    const parts = env.split(',').map((p) => p.trim()).filter(Boolean);
+    const specific = parts.find((p) => p.startsWith(`${exchange}:`));
+    if (specific) return validateProfileName(specific.slice(exchange.length + 1));
+    const bare = parts.find((p) => !p.includes(':'));
+    if (bare) return validateProfileName(bare);
+  }
+  return DEFAULT_PROFILE;
+}
+
+/** Every stored profile, from the section names of the config file. */
+export function listProfiles(config: ConfigFile = loadConfigFile()): Array<{ exchange: string; profile: string }> {
+  return Object.keys(config).map((section) => {
+    const i = section.indexOf(':');
+    return i < 0 ? { exchange: section, profile: DEFAULT_PROFILE } : { exchange: section.slice(0, i), profile: section.slice(i + 1) };
+  });
+}
+
+export function getConfigDir(): string {
+  return process.env.TOOLKIT_HOME || path.join(os.homedir(), '.2oolkit');
+}
+
+export function getConfigPath(): string {
+  return path.join(getConfigDir(), 'config.json');
+}
+
+/**
+ * Read the config file. A missing file is an empty config; an unreadable or malformed one is an error
+ * (never silently treated as empty — the next `config set` would overwrite every stored credential).
+ */
+export function loadConfigFile(): ConfigFile {
+  const file = getConfigPath();
+  let text: string;
+  try {
+    text = fs.readFileSync(file, 'utf-8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return {};
+    throw new ActionableError(`cannot read ${file}: ${(err as Error).message}`, `check the file permissions of ${file}`);
+  }
+  tightenPermissions(file);
+  if (text.trim() === '') return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (err) {
+    throw new ActionableError(`${file} is not valid JSON: ${(err as Error).message}`, `fix the file by hand or move it away and run \`2oolkit config set\` again`);
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new ActionableError(`${file} must contain a JSON object ({ "<exchange>": { "<key>": "<value>" } })`);
+  }
+  return parsed as ConfigFile;
+}
+
+/** A config file that group/others can read is made owner-only on sight (best effort; it may hold plaintext keys). */
+function tightenPermissions(file: string): void {
+  if (process.platform === 'win32') return;
+  try {
+    if (fs.statSync(file).mode & 0o077) fs.chmodSync(file, 0o600);
+  } catch {
+    // not ours to change; saveConfigFile still writes 0600
+  }
+}
+
+/** Write atomically (temp file + rename) with owner-only permissions, also tightening an existing file/dir. */
+export function saveConfigFile(config: ConfigFile): void {
+  const dir = getConfigDir();
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  try {
+    fs.chmodSync(dir, 0o700);
+  } catch {
+    // not ours to change (e.g. a shared TOOLKIT_HOME); the file itself is still 0600
+  }
+  const file = getConfigPath();
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(config, null, 2) + '\n', { mode: 0o600 });
+  fs.chmodSync(tmp, 0o600);
+  fs.renameSync(tmp, file);
+}
+
+export interface SetOptions {
+  profile?: string;
+  /** Store in the secret backend (keychain on macOS) instead of the file. */
+  secret?: boolean;
+}
+
+/** Store one setting in a profile; secrets go to the keychain when that is the backend. */
+export function setConfigValue(exchange: string, key: string, value: string, opts: SetOptions = {}): void {
+  const profile = validateProfileName(opts.profile ?? DEFAULT_PROFILE);
+  if (value === '') throw new ActionableError(`${exchange}.${key}: empty value, nothing saved`);
+  if (value === KEYCHAIN_MARK) throw new ActionableError(`"${KEYCHAIN_MARK}" is reserved and cannot be stored as a value`);
+  const config = loadConfigFile();
+  const section = profileSection(exchange, profile);
+  const prev = config[section]?.[key];
+  const service = keychainService(getConfigDir());
+  const account = keychainAccount(exchange, profile, key);
+  if (opts.secret && secretBackend() === 'keychain') {
+    keychainSet(service, account, value);
+    config[section] = { ...config[section], [key]: KEYCHAIN_MARK };
+  } else {
+    config[section] = { ...config[section], [key]: value };
+    if (prev === KEYCHAIN_MARK) keychainDelete(service, account);
+  }
+  saveConfigFile(config);
+}
+
+/** Remove one setting, or the whole profile (also deleting its keychain items). */
+export function unsetConfigValue(exchange: string, key?: string, profile: string = DEFAULT_PROFILE): void {
+  const config = loadConfigFile();
+  const section = profileSection(exchange, profile);
+  const stored = config[section];
+  if (!stored) return;
+  const service = keychainService(getConfigDir());
+  const keys = key === undefined ? Object.keys(stored) : [key];
+  for (const k of keys) if (stored[k] === KEYCHAIN_MARK) keychainDelete(service, keychainAccount(exchange, profile, k));
+  if (key === undefined) delete config[section];
+  else delete stored[key];
+  saveConfigFile(config);
+}
+
+/** Rename a profile (moves keychain items too). `default` can be neither source nor target. */
+export function renameProfile(exchange: string, from: string, to: string): void {
+  validateProfileName(from);
+  validateProfileName(to);
+  if (from === DEFAULT_PROFILE || to === DEFAULT_PROFILE) throw new ActionableError('the default profile cannot be renamed; import or set into a named profile instead');
+  const config = loadConfigFile();
+  const src = config[profileSection(exchange, from)];
+  if (!src) throw new ActionableError(`${exchange} has no profile "${from}"`, `2oolkit profiles list ${exchange}`);
+  if (config[profileSection(exchange, to)]) throw new ActionableError(`${exchange} already has a profile "${to}"`);
+  const service = keychainService(getConfigDir());
+  for (const [k, v] of Object.entries(src)) {
+    if (v !== KEYCHAIN_MARK) continue;
+    const value = keychainGet(service, keychainAccount(exchange, from, k));
+    if (value === undefined) throw new ActionableError(`${exchange}:${from}.${k} is missing from the keychain; nothing renamed`);
+    keychainSet(service, keychainAccount(exchange, to, k), value);
+  }
+  config[profileSection(exchange, to)] = src;
+  delete config[profileSection(exchange, from)];
+  saveConfigFile(config);
+  for (const [k, v] of Object.entries(src)) if (v === KEYCHAIN_MARK) keychainDelete(service, keychainAccount(exchange, from, k));
+}
+
+export type ResolvedCredentials = Record<string, string | undefined>;
+
+function storedValue(exchange: string, profile: string, key: string, raw: string | undefined): string | undefined {
+  if (raw !== KEYCHAIN_MARK) return nonEmpty(raw);
+  return nonEmpty(keychainGet(keychainService(getConfigDir()), keychainAccount(exchange, profile, key)));
+}
+
+function profileSettings(exchange: string, profile: string): Record<string, string> {
+  const section = loadConfigFile()[profileSection(exchange, profile)];
+  if (!section && profile !== DEFAULT_PROFILE) throw new ActionableError(`${exchange} has no profile "${profile}"`, `2oolkit profiles list ${exchange}  /  2oolkit config set ${exchange} <key> --profile ${profile}`);
+  return section ?? {};
+}
+
+/**
+ * Resolve every declared credential of one profile (default: the active one).
+ * Default profile: env var → stored → default. Named profile: stored → default (env vars ignored).
+ *
+ * A value kept in the keychain is fetched the first time its property is read, not here: a command that only needs
+ * the non-secret settings (public market data, a dry-run preview) never touches a secret or a locked keychain.
+ */
+export function resolveCredentials(exchange: string, specs: CredentialSpec[], profile: string = activeProfile(exchange)): ResolvedCredentials {
+  const stored = profileSettings(exchange, profile);
+  const out: ResolvedCredentials = {};
+  for (const spec of specs) {
+    const env = profile === DEFAULT_PROFILE ? nonEmpty(process.env[spec.env]) : undefined;
+    const raw = stored[spec.key];
+    if (env !== undefined || raw !== KEYCHAIN_MARK) {
+      out[spec.key] = env ?? nonEmpty(raw) ?? spec.default;
+      continue;
+    }
+    let fetched: { value: string | undefined } | undefined;
+    Object.defineProperty(out, spec.key, {
+      enumerable: true,
+      configurable: true,
+      get: () => (fetched ??= { value: storedValue(exchange, profile, spec.key, raw) ?? spec.default }).value,
+      set: (value: string | undefined) => {
+        fetched = { value };
+      },
+    });
+  }
+  return out;
+}
+
+/** Same as resolveCredentials, but throws an ActionableError naming every missing required key. */
+export function requireCredentials(exchange: string, specs: CredentialSpec[], profile: string = activeProfile(exchange)): Record<string, string> {
+  const creds = resolveCredentials(exchange, specs, profile);
+  const missing = specs.filter((s) => s.required && !creds[s.key]);
+  if (missing.length > 0) {
+    const named = profile !== DEFAULT_PROFILE;
+    const names = missing.map((s) => (named ? s.key : `${s.key} (env ${s.env})`)).join(', ');
+    throw new ActionableError(
+      `${exchange}${named ? ` (profile ${profile})` : ''}: missing credentials: ${names}`,
+      missing.map((s) => `2oolkit config set ${exchange} ${s.key}${named ? ` --profile ${profile}` : ''}`).join('  /  '),
+    );
+  }
+  return creds as Record<string, string>;
+}
+
+/** Where a credential's effective value comes from. Never reads a secret out of the keychain. */
+export function credentialSource(
+  exchange: string,
+  spec: CredentialSpec,
+  profile: string = activeProfile(exchange),
+): 'env' | 'keychain' | 'config' | 'default' | 'unset' {
+  if (profile === DEFAULT_PROFILE && nonEmpty(process.env[spec.env])) return 'env';
+  const raw = loadConfigFile()[profileSection(exchange, profile)]?.[spec.key];
+  // Existence only: reporting where a value lives must not read the secret itself.
+  if (raw === KEYCHAIN_MARK) return keychainHas(keychainService(getConfigDir()), keychainAccount(exchange, profile, spec.key)) ? 'keychain' : 'unset';
+  if (nonEmpty(raw)) return 'config';
+  if (spec.default !== undefined) return 'default';
+  return 'unset';
+}
+
+/** A secret on screen: whether it is set, never any part of it. */
+export function maskSecret(value: string | undefined): string {
+  return value ? '********' : '(not set)';
+}
+
+/** An identifier (API key id, client id) on screen: enough to tell two keys apart, not the whole value. */
+export function maskId(value: string | undefined): string {
+  if (!value) return '(not set)';
+  if (value.length <= 10) return '****';
+  return `${value.slice(0, 4)}…${value.slice(-4)}`;
+}
+
+function nonEmpty(v: string | undefined): string | undefined {
+  return v === undefined || v === '' ? undefined : v;
+}

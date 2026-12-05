@@ -1,0 +1,2798 @@
+{
+"source":"github.com/binance/binance-connector-js @ 2026-12-04 (clients/*/src/rest-api/modules, websocket-api/modules) \u2014 generated from the official OpenAPI specs behind developers.binance.com",
+"rest":{
+"spot":{
+"GET /api/v3/account/commission":[
+"*symbol"
+],
+"GET /api/v3/allOrderList":[
+"fromId",
+"startTime",
+"endTime",
+"limit",
+"recvWindow"
+],
+"GET /api/v3/allOrders":[
+"*symbol",
+"orderId",
+"startTime",
+"endTime",
+"limit",
+"recvWindow"
+],
+"GET /api/v3/account":[
+"omitZeroBalances",
+"recvWindow"
+],
+"GET /api/v3/openOrders":[
+"symbol",
+"recvWindow"
+],
+"GET /api/v3/order":[
+"*symbol",
+"orderId",
+"origClientOrderId",
+"recvWindow"
+],
+"GET /api/v3/orderList":[
+"orderListId",
+"origClientOrderId",
+"recvWindow"
+],
+"GET /api/v3/myAllocations":[
+"*symbol",
+"startTime",
+"endTime",
+"fromAllocationId",
+"limit",
+"orderId",
+"recvWindow"
+],
+"GET /api/v3/myFilters":[
+"*symbol",
+"recvWindow"
+],
+"GET /api/v3/myPreventedMatches":[
+"*symbol",
+"preventedMatchId",
+"orderId",
+"fromPreventedMatchId",
+"limit",
+"recvWindow"
+],
+"GET /api/v3/myTrades":[
+"*symbol",
+"orderId",
+"startTime",
+"endTime",
+"fromId",
+"limit",
+"recvWindow"
+],
+"GET /api/v3/openOrderList":[
+"recvWindow"
+],
+"GET /api/v3/order/amendments":[
+"*symbol",
+"*orderId",
+"fromExecutionId",
+"limit",
+"recvWindow"
+],
+"GET /api/v3/rateLimit/order":[
+"recvWindow"
+],
+"GET /api/v3/exchangeInfo":[
+"symbol",
+"symbols",
+"permissions",
+"showPermissionSets",
+"symbolStatus:TRADING|HALT|BREAK|CANCEL_ONLY"
+],
+"GET /api/v3/executionRules":[
+"symbol",
+"symbols",
+"symbolStatus:TRADING|HALT|BREAK|CANCEL_ONLY"
+],
+"GET /api/v3/ping":[],
+"GET /api/v3/time":[],
+"GET /api/v3/aggTrades":[
+"*symbol",
+"fromId",
+"startTime",
+"endTime",
+"limit"
+],
+"GET /api/v3/avgPrice":[
+"*symbol"
+],
+"GET /api/v3/depth":[
+"*symbol",
+"limit",
+"symbolStatus:TRADING|HALT|BREAK|CANCEL_ONLY"
+],
+"GET /api/v3/trades":[
+"*symbol",
+"limit"
+],
+"GET /api/v3/historicalBlockTrades":[
+"*symbol",
+"*fromId",
+"limit"
+],
+"GET /api/v3/historicalTrades":[
+"*symbol",
+"limit",
+"fromId"
+],
+"GET /api/v3/klines":[
+"*symbol",
+"*interval:1s|1m|3m|5m|15m|30m|1h|2h|4h|6h|8h|12h|1d|3d|1w|1M",
+"startTime",
+"endTime",
+"timeZone",
+"limit"
+],
+"GET /api/v3/referencePrice":[
+"*symbol"
+],
+"GET /api/v3/referencePrice/calculation":[
+"*symbol",
+"symbolStatus:TRADING|HALT|BREAK|CANCEL_ONLY"
+],
+"GET /api/v3/ticker":[
+"symbol",
+"symbols",
+"windowSize:1m|2m|3m|4m|5m|6m|7m|8m|9m|10m|11m|12m|13m|14m|15m|16m|17m|18m|19m|20m|21m|22m|23m|24m|25m|26m|27m|28m|29m|30m|31m|32m|33m|34m|35m|36m|37m|38m|39m|40m|41m|42m|43m|44m|45m|46m|47m|48m|49m|50m|51m|52m|53m|54m|55m|56m|57m|58m|59m|1h|2h|3h|4h|5h|6h|7h|8h|9h|10h|11h|12h|13h|14h|15h|16h|17h|18h|19h|20h|21h|22h|23h|1d|2d|3d|4d|5d|6d|7d",
+"type:FULL|MINI",
+"symbolStatus:TRADING|HALT|BREAK|CANCEL_ONLY"
+],
+"GET /api/v3/ticker/24hr":[
+"symbol",
+"symbols",
+"type:FULL|MINI",
+"symbolStatus:TRADING|HALT|BREAK|CANCEL_ONLY"
+],
+"GET /api/v3/ticker/bookTicker":[
+"symbol",
+"symbols",
+"symbolStatus:TRADING|HALT|BREAK|CANCEL_ONLY"
+],
+"GET /api/v3/ticker/price":[
+"symbol",
+"symbols",
+"symbolStatus:TRADING|HALT|BREAK|CANCEL_ONLY"
+],
+"GET /api/v3/ticker/tradingDay":[
+"symbol",
+"symbols",
+"timeZone",
+"type:FULL|MINI",
+"symbolStatus:TRADING|HALT|BREAK|CANCEL_ONLY"
+],
+"GET /api/v3/uiKlines":[
+"*symbol",
+"*interval:1s|1m|3m|5m|15m|30m|1h|2h|4h|6h|8h|12h|1d|3d|1w|1M",
+"startTime",
+"endTime",
+"timeZone",
+"limit"
+],
+"DELETE /api/v3/openOrders":[
+"*symbol",
+"recvWindow"
+],
+"DELETE /api/v3/order":[
+"*symbol",
+"orderId",
+"origClientOrderId",
+"newClientOrderId",
+"cancelRestrictions:ONLY_NEW|ONLY_PARTIALLY_FILLED",
+"recvWindow"
+],
+"DELETE /api/v3/orderList":[
+"*symbol",
+"orderListId",
+"listClientOrderId",
+"newClientOrderId",
+"recvWindow"
+],
+"POST /api/v3/order":[
+"*symbol",
+"*side:BUY|SELL",
+"*type:MARKET|LIMIT|STOP_LOSS|STOP_LOSS_LIMIT|TAKE_PROFIT|TAKE_PROFIT_LIMIT|LIMIT_MAKER",
+"timeInForce:GTC|IOC|FOK",
+"quantity",
+"quoteOrderQty",
+"price",
+"newClientOrderId",
+"strategyId",
+"strategyType",
+"stopPrice",
+"trailingDelta",
+"icebergQty",
+"newOrderRespType:ACK|RESULT|FULL",
+"selfTradePreventionMode:NONE|EXPIRE_TAKER|EXPIRE_MAKER|EXPIRE_BOTH|DECREMENT|TRANSFER",
+"pegPriceType:PRIMARY_PEG|MARKET_PEG",
+"pegOffsetValue",
+"pegOffsetType:PRICE_LEVEL",
+"quoteNotionalLimit",
+"recvWindow"
+],
+"PUT /api/v3/order/amend/keepPriority":[
+"*symbol",
+"*newQty",
+"orderId",
+"origClientOrderId",
+"newClientOrderId",
+"recvWindow"
+],
+"POST /api/v3/order/cancelReplace":[
+"*symbol",
+"*side:BUY|SELL",
+"*type:MARKET|LIMIT|STOP_LOSS|STOP_LOSS_LIMIT|TAKE_PROFIT|TAKE_PROFIT_LIMIT|LIMIT_MAKER",
+"*cancelReplaceMode:STOP_ON_FAILURE|ALLOW_FAILURE",
+"timeInForce:GTC|IOC|FOK",
+"quantity",
+"quoteOrderQty",
+"price",
+"cancelNewClientOrderId",
+"cancelOrigClientOrderId",
+"cancelOrderId",
+"newClientOrderId",
+"strategyId",
+"strategyType",
+"stopPrice",
+"trailingDelta",
+"icebergQty",
+"newOrderRespType:ACK|RESULT|FULL",
+"selfTradePreventionMode:NONE|EXPIRE_TAKER|EXPIRE_MAKER|EXPIRE_BOTH|DECREMENT|TRANSFER",
+"cancelRestrictions:ONLY_NEW|ONLY_PARTIALLY_FILLED",
+"orderRateLimitExceededMode:DO_NOTHING|CANCEL_ONLY",
+"pegPriceType:PRIMARY_PEG|MARKET_PEG",
+"pegOffsetValue",
+"pegOffsetType:PRICE_LEVEL",
+"quoteNotionalLimit",
+"recvWindow"
+],
+"POST /api/v3/orderList/oco":[
+"*symbol",
+"*side:BUY|SELL",
+"*quantity",
+"*aboveType:STOP_LOSS_LIMIT|STOP_LOSS|LIMIT_MAKER|TAKE_PROFIT|TAKE_PROFIT_LIMIT",
+"*belowType:STOP_LOSS|STOP_LOSS_LIMIT|TAKE_PROFIT|TAKE_PROFIT_LIMIT",
+"listClientOrderId",
+"aboveClientOrderId",
+"aboveIcebergQty",
+"abovePrice",
+"aboveStopPrice",
+"aboveTrailingDelta",
+"aboveTimeInForce:GTC|IOC|FOK",
+"aboveStrategyId",
+"aboveStrategyType",
+"abovePegPriceType:PRIMARY_PEG|MARKET_PEG",
+"abovePegOffsetType:PRICE_LEVEL",
+"abovePegOffsetValue",
+"belowClientOrderId",
+"belowIcebergQty",
+"belowPrice",
+"belowStopPrice",
+"belowTrailingDelta",
+"belowTimeInForce:GTC|IOC|FOK",
+"belowStrategyId",
+"belowStrategyType",
+"belowPegPriceType:PRIMARY_PEG|MARKET_PEG",
+"belowPegOffsetType:PRICE_LEVEL",
+"belowPegOffsetValue",
+"newOrderRespType:ACK|RESULT|FULL",
+"selfTradePreventionMode:NONE|EXPIRE_TAKER|EXPIRE_MAKER|EXPIRE_BOTH|DECREMENT|TRANSFER",
+"aboveQuoteNotionalLimit",
+"belowQuoteNotionalLimit",
+"recvWindow"
+],
+"POST /api/v3/orderList/opo":[
+"*symbol",
+"*workingType:LIMIT|LIMIT_MAKER",
+"*workingSide:BUY|SELL",
+"*workingPrice",
+"*workingQuantity",
+"*pendingType:LIMIT|MARKET|STOP_LOSS|STOP_LOSS_LIMIT|TAKE_PROFIT|TAKE_PROFIT_LIMIT|LIMIT_MAKER",
+"*pendingSide:BUY|SELL",
+"listClientOrderId",
+"newOrderRespType:ACK|RESULT|FULL",
+"selfTradePreventionMode:NONE|EXPIRE_TAKER|EXPIRE_MAKER|EXPIRE_BOTH|DECREMENT|TRANSFER",
+"workingClientOrderId",
+"workingIcebergQty",
+"workingTimeInForce:GTC|IOC|FOK",
+"workingStrategyId",
+"workingStrategyType",
+"workingPegPriceType:PRIMARY_PEG|MARKET_PEG",
+"workingPegOffsetType:PRICE_LEVEL",
+"workingPegOffsetValue",
+"pendingClientOrderId",
+"pendingPrice",
+"pendingStopPrice",
+"pendingTrailingDelta",
+"pendingIcebergQty",
+"pendingTimeInForce:GTC|IOC|FOK",
+"pendingStrategyId",
+"pendingStrategyType",
+"pendingPegPriceType:PRIMARY_PEG|MARKET_PEG",
+"pendingPegOffsetType:PRICE_LEVEL",
+"pendingPegOffsetValue",
+"workingQuoteNotionalLimit",
+"recvWindow"
+],
+"POST /api/v3/orderList/opoco":[
+"*symbol",
+"*workingType:LIMIT|LIMIT_MAKER",
+"*workingSide:BUY|SELL",
+"*workingPrice",
+"*workingQuantity",
+"*pendingSide:BUY|SELL",
+"*pendingAboveType:STOP_LOSS_LIMIT|STOP_LOSS|LIMIT_MAKER|TAKE_PROFIT|TAKE_PROFIT_LIMIT",
+"listClientOrderId",
+"newOrderRespType:ACK|RESULT|FULL",
+"selfTradePreventionMode:NONE|EXPIRE_TAKER|EXPIRE_MAKER|EXPIRE_BOTH|DECREMENT|TRANSFER",
+"workingClientOrderId",
+"workingIcebergQty",
+"workingTimeInForce:GTC|IOC|FOK",
+"workingStrategyId",
+"workingStrategyType",
+"workingPegPriceType:PRIMARY_PEG|MARKET_PEG",
+"workingPegOffsetType:PRICE_LEVEL",
+"workingPegOffsetValue",
+"pendingAboveClientOrderId",
+"pendingAbovePrice",
+"pendingAboveStopPrice",
+"pendingAboveTrailingDelta",
+"pendingAboveIcebergQty",
+"pendingAboveTimeInForce:GTC|IOC|FOK",
+"pendingAboveStrategyId",
+"pendingAboveStrategyType",
+"pendingAbovePegPriceType:PRIMARY_PEG|MARKET_PEG",
+"pendingAbovePegOffsetType:PRICE_LEVEL",
+"pendingAbovePegOffsetValue",
+"pendingBelowType:STOP_LOSS|STOP_LOSS_LIMIT|TAKE_PROFIT|TAKE_PROFIT_LIMIT",
+"pendingBelowClientOrderId",
+"pendingBelowPrice",
+"pendingBelowStopPrice",
+"pendingBelowTrailingDelta",
+"pendingBelowIcebergQty",
+"pendingBelowTimeInForce:GTC|IOC|FOK",
+"pendingBelowStrategyId",
+"pendingBelowStrategyType",
+"pendingBelowPegPriceType:PRIMARY_PEG|MARKET_PEG",
+"pendingBelowPegOffsetType:PRICE_LEVEL",
+"pendingBelowPegOffsetValue",
+"workingQuoteNotionalLimit",
+"recvWindow"
+],
+"POST /api/v3/orderList/oto":[
+"*symbol",
+"*workingType:LIMIT|LIMIT_MAKER",
+"*workingSide:BUY|SELL",
+"*workingPrice",
+"*workingQuantity",
+"*pendingType:LIMIT|MARKET|STOP_LOSS|STOP_LOSS_LIMIT|TAKE_PROFIT|TAKE_PROFIT_LIMIT|LIMIT_MAKER",
+"*pendingSide:BUY|SELL",
+"*pendingQuantity",
+"listClientOrderId",
+"newOrderRespType:ACK|RESULT|FULL",
+"selfTradePreventionMode:NONE|EXPIRE_TAKER|EXPIRE_MAKER|EXPIRE_BOTH|DECREMENT|TRANSFER",
+"workingClientOrderId",
+"workingIcebergQty",
+"workingTimeInForce:GTC|IOC|FOK",
+"workingStrategyId",
+"workingStrategyType",
+"workingPegPriceType:PRIMARY_PEG|MARKET_PEG",
+"workingPegOffsetType:PRICE_LEVEL",
+"workingPegOffsetValue",
+"pendingClientOrderId",
+"pendingPrice",
+"pendingStopPrice",
+"pendingTrailingDelta",
+"pendingIcebergQty",
+"pendingTimeInForce:GTC|IOC|FOK",
+"pendingStrategyId",
+"pendingStrategyType",
+"pendingPegPriceType:PRIMARY_PEG|MARKET_PEG",
+"pendingPegOffsetType:PRICE_LEVEL",
+"pendingPegOffsetValue",
+"workingQuoteNotionalLimit",
+"pendingQuoteNotionalLimit",
+"recvWindow"
+],
+"POST /api/v3/orderList/otoco":[
+"*symbol",
+"*workingType:LIMIT|LIMIT_MAKER",
+"*workingSide:BUY|SELL",
+"*workingPrice",
+"*workingQuantity",
+"*pendingSide:BUY|SELL",
+"*pendingQuantity",
+"*pendingAboveType:STOP_LOSS_LIMIT|STOP_LOSS|LIMIT_MAKER|TAKE_PROFIT|TAKE_PROFIT_LIMIT",
+"listClientOrderId",
+"newOrderRespType:ACK|RESULT|FULL",
+"selfTradePreventionMode:NONE|EXPIRE_TAKER|EXPIRE_MAKER|EXPIRE_BOTH|DECREMENT|TRANSFER",
+"workingClientOrderId",
+"workingIcebergQty",
+"workingTimeInForce:GTC|IOC|FOK",
+"workingStrategyId",
+"workingStrategyType",
+"workingPegPriceType:PRIMARY_PEG|MARKET_PEG",
+"workingPegOffsetType:PRICE_LEVEL",
+"workingPegOffsetValue",
+"pendingAboveClientOrderId",
+"pendingAbovePrice",
+"pendingAboveStopPrice",
+"pendingAboveTrailingDelta",
+"pendingAboveIcebergQty",
+"pendingAboveTimeInForce:GTC|IOC|FOK",
+"pendingAboveStrategyId",
+"pendingAboveStrategyType",
+"pendingAbovePegPriceType:PRIMARY_PEG|MARKET_PEG",
+"pendingAbovePegOffsetType:PRICE_LEVEL",
+"pendingAbovePegOffsetValue",
+"pendingBelowType:STOP_LOSS|STOP_LOSS_LIMIT|TAKE_PROFIT|TAKE_PROFIT_LIMIT",
+"pendingBelowClientOrderId",
+"pendingBelowPrice",
+"pendingBelowStopPrice",
+"pendingBelowTrailingDelta",
+"pendingBelowIcebergQty",
+"pendingBelowTimeInForce:GTC|IOC|FOK",
+"pendingBelowStrategyId",
+"pendingBelowStrategyType",
+"pendingBelowPegPriceType:PRIMARY_PEG|MARKET_PEG",
+"pendingBelowPegOffsetType:PRICE_LEVEL",
+"pendingBelowPegOffsetValue",
+"workingQuoteNotionalLimit",
+"pendingAboveQuoteNotionalLimit",
+"pendingBelowQuoteNotionalLimit",
+"recvWindow"
+],
+"POST /api/v3/order/oco":[
+"*symbol",
+"*side:BUY|SELL",
+"*quantity",
+"*price",
+"*stopPrice",
+"listClientOrderId",
+"limitClientOrderId",
+"limitStrategyId",
+"limitStrategyType",
+"limitIcebergQty",
+"trailingDelta",
+"stopClientOrderId",
+"stopStrategyId",
+"stopStrategyType",
+"stopLimitPrice",
+"stopIcebergQty",
+"stopLimitTimeInForce:GTC|IOC|FOK",
+"newOrderRespType:ACK|RESULT|FULL",
+"selfTradePreventionMode:NONE|EXPIRE_TAKER|EXPIRE_MAKER|EXPIRE_BOTH|DECREMENT|TRANSFER",
+"recvWindow"
+],
+"POST /api/v3/order/test":[
+"*symbol",
+"*side:BUY|SELL",
+"*type:MARKET|LIMIT|STOP_LOSS|STOP_LOSS_LIMIT|TAKE_PROFIT|TAKE_PROFIT_LIMIT|LIMIT_MAKER",
+"computeCommissionRates",
+"timeInForce:GTC|IOC|FOK",
+"quantity",
+"quoteOrderQty",
+"price",
+"newClientOrderId",
+"strategyId",
+"strategyType",
+"stopPrice",
+"trailingDelta",
+"icebergQty",
+"newOrderRespType:ACK|RESULT|FULL",
+"selfTradePreventionMode:NONE|EXPIRE_TAKER|EXPIRE_MAKER|EXPIRE_BOTH|DECREMENT|TRANSFER",
+"pegPriceType:PRIMARY_PEG|MARKET_PEG",
+"pegOffsetValue",
+"pegOffsetType:PRICE_LEVEL",
+"quoteNotionalLimit",
+"recvWindow"
+],
+"POST /api/v3/sor/order":[
+"*symbol",
+"*side:BUY|SELL",
+"*type:MARKET|LIMIT",
+"*quantity",
+"timeInForce:GTC|IOC|FOK",
+"price",
+"newClientOrderId",
+"strategyId",
+"strategyType",
+"icebergQty",
+"newOrderRespType:ACK|RESULT|FULL",
+"selfTradePreventionMode:NONE|EXPIRE_TAKER|EXPIRE_MAKER|EXPIRE_BOTH|DECREMENT|TRANSFER",
+"recvWindow"
+],
+"POST /api/v3/sor/order/test":[
+"*symbol",
+"*side:BUY|SELL",
+"*type:MARKET|LIMIT",
+"*quantity",
+"computeCommissionRates",
+"timeInForce:GTC|IOC|FOK",
+"price",
+"newClientOrderId",
+"strategyId",
+"strategyType",
+"icebergQty",
+"newOrderRespType:ACK|RESULT|FULL",
+"selfTradePreventionMode:NONE|EXPIRE_TAKER|EXPIRE_MAKER|EXPIRE_BOTH|DECREMENT|TRANSFER",
+"recvWindow"
+]
+},
+"futures":{
+"GET /fapi/v2/account":[
+"recvWindow"
+],
+"GET /fapi/v3/account":[
+"recvWindow"
+],
+"GET /fapi/v2/balance":[
+"recvWindow"
+],
+"GET /fapi/v3/balance":[
+"recvWindow"
+],
+"GET /fapi/v1/accountConfig":[
+"recvWindow"
+],
+"GET /fapi/v1/apiTradingStatus":[
+"symbol",
+"recvWindow"
+],
+"GET /fapi/v1/feeBurn":[
+"recvWindow"
+],
+"GET /fapi/v1/multiAssetsMargin":[
+"recvWindow"
+],
+"GET /fapi/v1/positionSide/dual":[
+"recvWindow"
+],
+"GET /fapi/v1/order/asyn":[
+"*startTime",
+"*endTime",
+"recvWindow"
+],
+"GET /fapi/v1/trade/asyn":[
+"*startTime",
+"*endTime",
+"recvWindow"
+],
+"GET /fapi/v1/income/asyn":[
+"*startTime",
+"*endTime",
+"recvWindow"
+],
+"GET /fapi/v1/order/asyn/id":[
+"*downloadId",
+"recvWindow"
+],
+"GET /fapi/v1/trade/asyn/id":[
+"*downloadId",
+"recvWindow"
+],
+"GET /fapi/v1/income/asyn/id":[
+"*downloadId",
+"recvWindow"
+],
+"GET /fapi/v1/income":[
+"symbol",
+"incomeType:TRANSFER|WELCOME_BONUS|REALIZED_PNL|FUNDING_FEE|COMMISSION|INSURANCE_CLEAR|REFERRAL_KICKBACK|COMMISSION_REBATE|API_REBATE|CONTEST_REWARD|CROSS_COLLATERAL_TRANSFER|OPTIONS_PREMIUM_FEE|OPTIONS_SETTLE_PROFIT|INTERNAL_TRANSFER|AUTO_EXCHANGE|DELIVERED_SETTELMENT|COIN_SWAP_DEPOSIT|COIN_SWAP_WITHDRAW|POSITION_LIMIT_INCREASE_FEE|STRATEGY_UMFUTURES_TRANSFER|FEE_RETURN|BFUSD_REWARD|SPECIAL_FUNDING_FEE",
+"startTime",
+"endTime",
+"limit",
+"recvWindow"
+],
+"GET /fapi/v1/leverageBracket":[
+"symbol",
+"recvWindow"
+],
+"GET /fapi/v1/rateLimit/order":[
+"recvWindow"
+],
+"GET /fapi/v1/symbolConfig":[
+"symbol",
+"recvWindow"
+],
+"POST /fapi/v1/feeBurn":[
+"*feeBurn",
+"recvWindow"
+],
+"GET /fapi/v1/commissionRate":[
+"*symbol",
+"recvWindow"
+],
+"POST /fapi/v1/convert/acceptQuote":[
+"*quoteId",
+"recvWindow"
+],
+"GET /fapi/v1/convert/exchangeInfo":[
+"fromAsset",
+"toAsset"
+],
+"GET /fapi/v1/convert/orderStatus":[
+"orderId",
+"quoteId"
+],
+"POST /fapi/v1/convert/getQuote":[
+"*fromAsset",
+"*toAsset",
+"fromAmount",
+"toAmount",
+"validTime",
+"recvWindow"
+],
+"GET /fapi/v1/symbolAdlRisk":[
+"symbol"
+],
+"GET /fapi/v1/assetIndex":[
+"symbol"
+],
+"GET /futures/data/basis":[
+"*pair",
+"*contractType:PERPETUAL|CURRENT_QUARTER|NEXT_QUARTER",
+"*period:5m|15m|30m|1h|2h|4h|6h|12h|1d",
+"limit",
+"startTime",
+"endTime"
+],
+"GET /fapi/v1/time":[],
+"GET /fapi/v1/indexInfo":[
+"symbol"
+],
+"GET /fapi/v1/aggTrades":[
+"*symbol",
+"fromId",
+"startTime",
+"endTime",
+"limit"
+],
+"GET /fapi/v1/continuousKlines":[
+"*pair",
+"*contractType:PERPETUAL|CURRENT_QUARTER|NEXT_QUARTER|TRADIFI_PERPETUAL",
+"*interval:1s|1m|3m|5m|15m|30m|1h|2h|4h|6h|8h|12h|1d|3d|1w|1M",
+"startTime",
+"endTime",
+"limit"
+],
+"GET /fapi/v1/exchangeInfo":[],
+"GET /fapi/v1/fundingRate":[
+"symbol",
+"startTime",
+"endTime",
+"limit"
+],
+"GET /fapi/v1/fundingInfo":[],
+"GET /fapi/v1/indexPriceKlines":[
+"*pair",
+"*interval:1m|3m|5m|15m|30m|1h|2h|4h|6h|8h|12h|1d|3d|1w|1M",
+"startTime",
+"endTime",
+"limit"
+],
+"GET /fapi/v1/klines":[
+"*symbol",
+"*interval:1m|3m|5m|15m|30m|1h|2h|4h|6h|8h|12h|1d|3d|1w|1M",
+"startTime",
+"endTime",
+"limit"
+],
+"GET /futures/data/globalLongShortAccountRatio":[
+"*symbol",
+"*period:5m|15m|30m|1h|2h|4h|6h|12h|1d",
+"limit",
+"startTime",
+"endTime"
+],
+"GET /fapi/v1/premiumIndex":[
+"symbol"
+],
+"GET /fapi/v1/markPriceKlines":[
+"*symbol",
+"*interval:1m|3m|5m|15m|30m|1h|2h|4h|6h|8h|12h|1d|3d|1w|1M",
+"startTime",
+"endTime",
+"limit"
+],
+"GET /fapi/v1/historicalTrades":[
+"*symbol",
+"limit",
+"fromId"
+],
+"GET /fapi/v1/openInterest":[
+"*symbol"
+],
+"GET /futures/data/openInterestHist":[
+"*symbol",
+"*period:5m|15m|30m|1h|2h|4h|6h|12h|1d",
+"limit",
+"startTime",
+"endTime"
+],
+"GET /fapi/v1/depth":[
+"*symbol",
+"limit"
+],
+"GET /fapi/v1/premiumIndexKlines":[
+"*symbol",
+"*interval:1m|3m|5m|15m|30m|1h|2h|4h|6h|8h|12h|1d|3d|1w|1M",
+"startTime",
+"endTime",
+"limit"
+],
+"GET /futures/data/delivery-price":[
+"*pair"
+],
+"GET /fapi/v1/constituents":[
+"*symbol"
+],
+"GET /fapi/v1/insuranceBalance":[
+"symbol"
+],
+"GET /fapi/v1/trades":[
+"*symbol",
+"limit"
+],
+"GET /fapi/v1/rpiDepth":[
+"*symbol",
+"limit"
+],
+"GET /fapi/v1/ticker/bookTicker":[
+"symbol"
+],
+"GET /fapi/v1/ticker/price":[
+"symbol"
+],
+"GET /fapi/v2/ticker/price":[
+"symbol"
+],
+"GET /futures/data/takerlongshortRatio":[
+"*symbol",
+"*period:5m|15m|30m|1h|2h|4h|6h|12h|1d",
+"limit",
+"startTime",
+"endTime"
+],
+"GET /fapi/v1/ping":[],
+"GET /fapi/v1/ticker/24hr":[
+"symbol"
+],
+"GET /futures/data/topLongShortAccountRatio":[
+"*symbol",
+"*period:5m|15m|30m|1h|2h|4h|6h|12h|1d",
+"limit",
+"startTime",
+"endTime"
+],
+"GET /futures/data/topLongShortPositionRatio":[
+"*symbol",
+"*period:5m|15m|30m|1h|2h|4h|6h|12h|1d",
+"limit",
+"startTime",
+"endTime"
+],
+"GET /fapi/v1/tradingSchedule":[],
+"GET /fapi/v1/pmAccountInfo":[
+"*asset",
+"recvWindow"
+],
+"GET /fapi/v1/userTrades":[
+"*symbol",
+"orderId",
+"startTime",
+"endTime",
+"fromId",
+"limit",
+"recvWindow"
+],
+"GET /fapi/v1/allOrders":[
+"symbol",
+"orderId",
+"startTime",
+"endTime",
+"limit",
+"recvWindow"
+],
+"POST /fapi/v1/countdownCancelAll":[
+"*symbol",
+"*countdownTime",
+"recvWindow"
+],
+"DELETE /fapi/v1/algoOrder":[
+"algoId",
+"clientAlgoId",
+"recvWindow"
+],
+"DELETE /fapi/v1/algoOpenOrders":[
+"*symbol",
+"recvWindow"
+],
+"DELETE /fapi/v1/allOpenOrders":[
+"*symbol",
+"recvWindow"
+],
+"DELETE /fapi/v1/batchOrders":[
+"*symbol",
+"orderIdList",
+"origClientOrderIdList",
+"recvWindow"
+],
+"DELETE /fapi/v1/order":[
+"*symbol",
+"orderId",
+"origClientOrderId",
+"recvWindow"
+],
+"POST /fapi/v1/leverage":[
+"*symbol",
+"*leverage",
+"recvWindow"
+],
+"POST /fapi/v1/marginType":[
+"*symbol",
+"*marginType:ISOLATED|CROSSED",
+"recvWindow"
+],
+"POST /fapi/v1/multiAssetsMargin":[
+"*multiAssetsMargin",
+"recvWindow"
+],
+"POST /fapi/v1/positionSide/dual":[
+"*dualSidePosition",
+"recvWindow"
+],
+"GET /fapi/v1/openAlgoOrders":[
+"algoType",
+"symbol",
+"algoId",
+"recvWindow"
+],
+"GET /fapi/v1/openOrders":[
+"symbol",
+"recvWindow"
+],
+"POST /fapi/v1/stock/contract":[
+"recvWindow"
+],
+"GET /fapi/v1/orderAmendment":[
+"*symbol",
+"orderId",
+"origClientOrderId",
+"startTime",
+"endTime",
+"limit",
+"recvWindow"
+],
+"GET /fapi/v1/positionMargin/history":[
+"*symbol",
+"type",
+"startTime",
+"endTime",
+"limit",
+"recvWindow"
+],
+"POST /fapi/v1/positionMargin":[
+"*symbol",
+"*amount",
+"*type",
+"positionSide",
+"recvWindow"
+],
+"PUT /fapi/v1/batchOrders":[
+"*batchOrders",
+"recvWindow"
+],
+"PUT /fapi/v1/order":[
+"*symbol",
+"*side:BUY|SELL",
+"*quantity",
+"*price",
+"orderId",
+"origClientOrderId",
+"priceMatch:OPPONENT|OPPONENT_5|OPPONENT_10|OPPONENT_20|QUEUE|QUEUE_5|QUEUE_10|QUEUE_20",
+"modifyId",
+"reduceOnly:true|false",
+"recvWindow"
+],
+"POST /fapi/v1/algoOrder":[
+"*algoType:CONDITIONAL",
+"*symbol",
+"*side:BUY|SELL",
+"*type:LIMIT|MARKET|STOP|STOP_MARKET|TAKE_PROFIT|TAKE_PROFIT_MARKET|TRAILING_STOP_MARKET",
+"positionSide",
+"timeInForce:GTC|IOC|FOK|GTX|GTD|RPI",
+"quantity",
+"price",
+"triggerPrice",
+"workingType:MARK_PRICE|CONTRACT_PRICE",
+"priceMatch:OPPONENT|OPPONENT_5|OPPONENT_10|OPPONENT_20|QUEUE|QUEUE_5|QUEUE_10|QUEUE_20",
+"closePosition:true|false",
+"priceProtect:true|false",
+"reduceOnly:true|false",
+"activatePrice",
+"callbackRate",
+"clientAlgoId",
+"newOrderRespType:ACK|RESULT",
+"selfTradePreventionMode:NONE|EXPIRE_TAKER|EXPIRE_BOTH|EXPIRE_MAKER",
+"goodTillDate",
+"recvWindow"
+],
+"POST /fapi/v1/order":[
+"*symbol",
+"*side:BUY|SELL",
+"*type:LIMIT|MARKET|STOP|STOP_MARKET|TAKE_PROFIT|TAKE_PROFIT_MARKET|TRAILING_STOP_MARKET",
+"positionSide",
+"timeInForce:GTC|IOC|FOK|GTX|GTD|RPI",
+"reduceOnly:true|false",
+"quantity",
+"price",
+"newClientOrderId",
+"newOrderRespType:ACK|RESULT",
+"priceMatch:OPPONENT|OPPONENT_5|OPPONENT_10|OPPONENT_20|QUEUE|QUEUE_5|QUEUE_10|QUEUE_20",
+"selfTradePreventionMode:EXPIRE_TAKER|EXPIRE_BOTH|EXPIRE_MAKER",
+"goodTillDate",
+"recvWindow"
+],
+"POST /fapi/v1/batchOrders":[
+"*batchOrders",
+"recvWindow"
+],
+"GET /fapi/v1/adlQuantile":[
+"symbol",
+"recvWindow"
+],
+"GET /fapi/v2/positionRisk":[
+"symbol",
+"recvWindow"
+],
+"GET /fapi/v3/positionRisk":[
+"symbol",
+"recvWindow"
+],
+"GET /fapi/v1/algoOrder":[
+"algoId",
+"clientAlgoId",
+"recvWindow"
+],
+"GET /fapi/v1/allAlgoOrders":[
+"*symbol",
+"algoId",
+"startTime",
+"endTime",
+"limit",
+"recvWindow"
+],
+"GET /fapi/v1/openOrder":[
+"*symbol",
+"orderId",
+"origClientOrderId",
+"recvWindow"
+],
+"GET /fapi/v1/order":[
+"*symbol",
+"orderId",
+"origClientOrderId",
+"recvWindow"
+],
+"POST /fapi/v1/order/test":[
+"*symbol",
+"*side:BUY|SELL",
+"*type:LIMIT|MARKET|STOP|STOP_MARKET|TAKE_PROFIT|TAKE_PROFIT_MARKET|TRAILING_STOP_MARKET",
+"positionSide:BOTH|LONG|SHORT",
+"reduceOnly:true|false",
+"quantity",
+"price",
+"newClientOrderId",
+"stopPrice",
+"closePosition:true|false",
+"activationPrice",
+"callbackRate",
+"timeInForce:GTC|IOC|FOK|GTX|GTD|RPI",
+"workingType:MARK_PRICE|CONTRACT_PRICE",
+"priceProtect:true|false",
+"newOrderRespType:ACK|RESULT",
+"priceMatch:OPPONENT|OPPONENT_5|OPPONENT_10|OPPONENT_20|QUEUE|QUEUE_5|QUEUE_10|QUEUE_20",
+"selfTradePreventionMode:NONE|EXPIRE_TAKER|EXPIRE_BOTH|EXPIRE_MAKER",
+"goodTillDate",
+"recvWindow"
+],
+"GET /fapi/v1/forceOrders":[
+"symbol",
+"autoCloseType:LIQUIDATION|ADL",
+"startTime",
+"endTime",
+"limit",
+"recvWindow"
+],
+"DELETE /fapi/v1/listenKey":[],
+"PUT /fapi/v1/listenKey":[],
+"POST /fapi/v1/listenKey":[]
+},
+"coinm":{
+"GET /dapi/v1/account":[
+"recvWindow"
+],
+"GET /dapi/v1/balance":[
+"recvWindow"
+],
+"GET /dapi/v1/positionSide/dual":[
+"recvWindow"
+],
+"GET /dapi/v1/order/asyn":[
+"*startTime",
+"*endTime",
+"recvWindow"
+],
+"GET /dapi/v1/trade/asyn":[
+"*startTime",
+"*endTime",
+"recvWindow"
+],
+"GET /dapi/v1/income/asyn":[
+"*startTime",
+"*endTime",
+"recvWindow"
+],
+"GET /dapi/v1/order/asyn/id":[
+"*downloadId",
+"recvWindow"
+],
+"GET /dapi/v1/trade/asyn/id":[
+"*downloadId",
+"recvWindow"
+],
+"GET /dapi/v1/income/asyn/id":[
+"*downloadId",
+"recvWindow"
+],
+"GET /dapi/v1/income":[
+"symbol",
+"incomeType:TRANSFER|WELCOME_BONUS|FUNDING_FEE|REALIZED_PNL|COMMISSION|INSURANCE_CLEAR|DELIVERED_SETTELMENT",
+"startTime",
+"endTime",
+"limit",
+"recvWindow"
+],
+"GET /dapi/v1/leverageBracket":[
+"pair",
+"recvWindow"
+],
+"GET /dapi/v2/leverageBracket":[
+"symbol",
+"recvWindow"
+],
+"GET /dapi/v1/commissionRate":[
+"*symbol",
+"recvWindow"
+],
+"GET /futures/data/basis":[
+"*pair",
+"*contractType:PERPETUAL|CURRENT_QUARTER|NEXT_QUARTER",
+"*period:5m|15m|30m|1h|2h|4h|6h|12h|1d",
+"limit",
+"startTime",
+"endTime"
+],
+"GET /dapi/v1/time":[],
+"GET /dapi/v1/aggTrades":[
+"*symbol",
+"fromId",
+"startTime",
+"endTime",
+"limit"
+],
+"GET /dapi/v1/continuousKlines":[
+"*pair",
+"*contractType:PERPETUAL|CURRENT_QUARTER|NEXT_QUARTER",
+"*interval:1m|3m|5m|15m|30m|1h|2h|4h|6h|8h|12h|1d|3d|1w|1M",
+"startTime",
+"endTime",
+"limit"
+],
+"GET /dapi/v1/exchangeInfo":[],
+"GET /dapi/v1/fundingRate":[
+"*symbol",
+"startTime",
+"endTime",
+"limit"
+],
+"GET /dapi/v1/fundingInfo":[],
+"GET /dapi/v1/premiumIndex":[
+"symbol",
+"pair"
+],
+"GET /dapi/v1/indexPriceKlines":[
+"*pair",
+"*interval:1m|3m|5m|15m|30m|1h|2h|4h|6h|8h|12h|1d|3d|1w|1M",
+"startTime",
+"endTime",
+"limit"
+],
+"GET /dapi/v1/klines":[
+"*symbol",
+"*interval:1m|3m|5m|15m|30m|1h|2h|4h|6h|8h|12h|1d|3d|1w|1M",
+"startTime",
+"endTime",
+"limit"
+],
+"GET /futures/data/globalLongShortAccountRatio":[
+"*pair",
+"*period:5m|15m|30m|1h|2h|4h|6h|12h|1d",
+"contractType:PERPETUAL|CURRENT_QUARTER|NEXT_QUARTER",
+"limit",
+"startTime",
+"endTime"
+],
+"GET /dapi/v1/markPriceKlines":[
+"*symbol",
+"*interval:1m|3m|5m|15m|30m|1h|2h|4h|6h|8h|12h|1d|3d|1w|1M",
+"startTime",
+"endTime",
+"limit"
+],
+"GET /dapi/v1/historicalTrades":[
+"*symbol",
+"limit",
+"fromId"
+],
+"GET /dapi/v1/openInterest":[
+"*symbol"
+],
+"GET /futures/data/openInterestHist":[
+"*pair",
+"*period:5m|15m|30m|1h|2h|4h|6h|12h|1d",
+"contractType:PERPETUAL|CURRENT_QUARTER|NEXT_QUARTER",
+"limit",
+"startTime",
+"endTime"
+],
+"GET /dapi/v1/depth":[
+"*symbol",
+"limit"
+],
+"GET /dapi/v1/premiumIndexKlines":[
+"*symbol",
+"*interval:1m|3m|5m|15m|30m|1h|2h|4h|6h|8h|12h|1d|3d|1w|1M",
+"startTime",
+"endTime",
+"limit"
+],
+"GET /dapi/v1/constituents":[
+"*symbol"
+],
+"GET /dapi/v1/trades":[
+"*symbol",
+"limit"
+],
+"GET /dapi/v1/ticker/bookTicker":[
+"symbol",
+"pair"
+],
+"GET /dapi/v1/ticker/price":[
+"symbol",
+"pair"
+],
+"GET /futures/data/takerBuySellVol":[
+"*pair",
+"*contractType:ALL|PERPETUAL|CURRENT_QUARTER|NEXT_QUARTER",
+"*period:5m|15m|30m|1h|2h|4h|6h|12h|1d",
+"limit",
+"startTime",
+"endTime"
+],
+"GET /dapi/v1/ping":[],
+"GET /dapi/v1/ticker/24hr":[
+"symbol",
+"pair"
+],
+"GET /futures/data/topLongShortAccountRatio":[
+"*pair",
+"*period:5m|15m|30m|1h|2h|4h|6h|12h|1d",
+"contractType:PERPETUAL|CURRENT_QUARTER|NEXT_QUARTER",
+"limit",
+"startTime",
+"endTime"
+],
+"GET /futures/data/topLongShortPositionRatio":[
+"*pair",
+"*period:5m|15m|30m|1h|2h|4h|6h|12h|1d",
+"contractType:PERPETUAL|CURRENT_QUARTER|NEXT_QUARTER",
+"limit",
+"startTime",
+"endTime"
+],
+"GET /dapi/v1/userTrades":[
+"symbol",
+"pair",
+"orderId",
+"startTime",
+"endTime",
+"fromId",
+"limit",
+"recvWindow"
+],
+"GET /dapi/v1/allOrders":[
+"symbol",
+"pair",
+"orderId",
+"startTime",
+"endTime",
+"limit",
+"recvWindow"
+],
+"POST /dapi/v1/countdownCancelAll":[
+"*symbol",
+"*countdownTime",
+"recvWindow"
+],
+"DELETE /dapi/v1/algoOrder":[
+"algoId",
+"clientAlgoId",
+"recvWindow"
+],
+"DELETE /dapi/v1/algoOpenOrders":[
+"*symbol",
+"recvWindow"
+],
+"DELETE /dapi/v1/allOpenOrders":[
+"*symbol",
+"recvWindow"
+],
+"DELETE /dapi/v1/batchOrders":[
+"*symbol",
+"orderIdList",
+"origClientOrderIdList",
+"recvWindow"
+],
+"DELETE /dapi/v1/order":[
+"*symbol",
+"orderId",
+"origClientOrderId",
+"recvWindow"
+],
+"POST /dapi/v1/leverage":[
+"*symbol",
+"*leverage",
+"recvWindow"
+],
+"POST /dapi/v1/marginType":[
+"*symbol",
+"*marginType:ISOLATED|CROSSED",
+"recvWindow"
+],
+"POST /dapi/v1/positionSide/dual":[
+"*dualSidePosition",
+"recvWindow"
+],
+"GET /dapi/v1/openAlgoOrders":[
+"algoType",
+"symbol",
+"algoId",
+"recvWindow"
+],
+"GET /dapi/v1/openOrders":[
+"symbol",
+"pair",
+"recvWindow"
+],
+"GET /dapi/v1/orderAmendment":[
+"*symbol",
+"orderId",
+"origClientOrderId",
+"startTime",
+"endTime",
+"limit",
+"recvWindow"
+],
+"GET /dapi/v1/positionMargin/history":[
+"*symbol",
+"type",
+"startTime",
+"endTime",
+"limit",
+"recvWindow"
+],
+"POST /dapi/v1/positionMargin":[
+"*symbol",
+"*amount",
+"*type",
+"positionSide:BOTH|LONG|SHORT",
+"recvWindow"
+],
+"PUT /dapi/v1/batchOrders":[
+"*batchOrders",
+"recvWindow"
+],
+"PUT /dapi/v1/order":[
+"*symbol",
+"*side:BUY|SELL",
+"orderId",
+"origClientOrderId",
+"quantity",
+"price",
+"priceMatch:OPPONENT|OPPONENT_5|OPPONENT_10|OPPONENT_20|QUEUE|QUEUE_5|QUEUE_10|QUEUE_20",
+"modifyId",
+"recvWindow"
+],
+"POST /dapi/v1/algoOrder":[
+"*algoType:CONDITIONAL",
+"*symbol",
+"*side:BUY|SELL",
+"*type:LIMIT|MARKET|STOP|STOP_MARKET|TAKE_PROFIT|TAKE_PROFIT_MARKET|TRAILING_STOP_MARKET",
+"positionSide",
+"timeInForce:GTC|IOC|FOK|GTX",
+"quantity",
+"price",
+"triggerPrice",
+"workingType:MARK_PRICE|CONTRACT_PRICE",
+"priceMatch:OPPONENT|OPPONENT_5|OPPONENT_10|OPPONENT_20|QUEUE|QUEUE_5|QUEUE_10|QUEUE_20",
+"closePosition:true|false",
+"priceProtect:true|false",
+"reduceOnly:true|false",
+"activatePrice",
+"callbackRate",
+"clientAlgoId",
+"newOrderRespType:ACK|RESULT",
+"selfTradePreventionMode:NONE|EXPIRE_TAKER|EXPIRE_BOTH|EXPIRE_MAKER",
+"recvWindow"
+],
+"POST /dapi/v1/order":[
+"*symbol",
+"*side:BUY|SELL",
+"*type:LIMIT|MARKET|STOP|STOP_MARKET|TAKE_PROFIT|TAKE_PROFIT_MARKET|TRAILING_STOP_MARKET",
+"positionSide:BOTH|LONG|SHORT",
+"reduceOnly:true|false",
+"quantity",
+"price",
+"newClientOrderId",
+"stopPrice",
+"closePosition",
+"activationPrice",
+"callbackRate",
+"timeInForce:GTC|IOC|FOK|GTX",
+"workingType:MARK_PRICE|CONTRACT_PRICE",
+"priceProtect:true|false",
+"newOrderRespType:ACK|RESULT",
+"priceMatch:OPPONENT|OPPONENT_5|OPPONENT_10|OPPONENT_20|QUEUE|QUEUE_5|QUEUE_10|QUEUE_20",
+"selfTradePreventionMode:NONE|EXPIRE_TAKER|EXPIRE_BOTH|EXPIRE_MAKER",
+"recvWindow"
+],
+"POST /dapi/v1/batchOrders":[
+"*batchOrders",
+"recvWindow"
+],
+"GET /dapi/v1/adlQuantile":[
+"symbol",
+"recvWindow"
+],
+"GET /dapi/v1/positionRisk":[
+"marginAsset",
+"pair",
+"recvWindow"
+],
+"GET /dapi/v1/algoOrder":[
+"algoId",
+"clientAlgoId",
+"recvWindow"
+],
+"GET /dapi/v1/allAlgoOrders":[
+"*symbol",
+"algoId",
+"startTime",
+"endTime",
+"limit",
+"recvWindow"
+],
+"GET /dapi/v1/openOrder":[
+"*symbol",
+"orderId",
+"origClientOrderId",
+"recvWindow"
+],
+"GET /dapi/v1/order":[
+"*symbol",
+"orderId",
+"origClientOrderId",
+"recvWindow"
+],
+"GET /dapi/v1/forceOrders":[
+"symbol",
+"autoCloseType:LIQUIDATION|ADL",
+"startTime",
+"endTime",
+"limit",
+"recvWindow"
+],
+"DELETE /dapi/v1/listenKey":[],
+"PUT /dapi/v1/listenKey":[],
+"POST /dapi/v1/listenKey":[]
+},
+"wallet":{
+"GET /sapi/v1/account/apiTradingStatus":[
+"recvWindow"
+],
+"GET /sapi/v1/account/info":[
+"recvWindow"
+],
+"GET /sapi/v1/account/status":[
+"recvWindow"
+],
+"GET /sapi/v1/accountSnapshot":[
+"*type:SPOT|MARGIN|FUTURES",
+"startTime",
+"endTime",
+"limit",
+"recvWindow"
+],
+"POST /sapi/v1/account/disableFastWithdrawSwitch":[
+"recvWindow"
+],
+"POST /sapi/v1/account/enableFastWithdrawSwitch":[
+"recvWindow"
+],
+"GET /sapi/v1/account/apiRestrictions":[
+"recvWindow"
+],
+"GET /sapi/v1/asset/assetDetail":[
+"asset",
+"recvWindow"
+],
+"GET /sapi/v1/asset/assetDividend":[
+"asset",
+"startTime",
+"endTime",
+"limit",
+"recvWindow"
+],
+"POST /sapi/v1/asset/dust-convert/convert":[
+"*asset",
+"accountType",
+"clientId",
+"targetAsset",
+"thirdPartyClientId",
+"dustQuotaAssetToTargetAssetPrice"
+],
+"POST /sapi/v1/asset/dust-convert/query-convertible-assets":[
+"*targetAsset",
+"accountType",
+"dustQuotaAssetToTargetAssetPrice"
+],
+"POST /sapi/v1/asset/dust":[
+"*asset",
+"accountType:SPOT|MARGIN",
+"recvWindow"
+],
+"GET /sapi/v1/asset/dribblet":[
+"accountType:SPOT|MARGIN",
+"startTime",
+"endTime",
+"recvWindow"
+],
+"POST /sapi/v1/asset/get-funding-asset":[
+"asset",
+"needBtcValuation",
+"recvWindow"
+],
+"POST /sapi/v1/asset/dust-btc":[
+"accountType:SPOT|MARGIN",
+"recvWindow"
+],
+"GET /sapi/v1/asset/ledger-transfer/cloud-mining/queryByPage":[
+"*startTime",
+"*endTime",
+"tranId",
+"clientTranId",
+"asset",
+"current",
+"size"
+],
+"GET /sapi/v1/spot/open-symbol-list":[],
+"GET /sapi/v1/spot/asset/tags":[
+"tag"
+],
+"GET /sapi/v1/asset/custody/transfer-history":[
+"*email",
+"*startTime",
+"*endTime",
+"type:DELEGATE|UNDELEGATE",
+"asset",
+"current",
+"size",
+"recvWindow"
+],
+"GET /sapi/v1/asset/transfer":[
+"*type",
+"startTime",
+"endTime",
+"current",
+"size",
+"fromSymbol:ISOLATEDMARGIN_MARGIN|ISOLATEDMARGIN_ISOLATEDMARGIN",
+"toSymbol:MARGIN_ISOLATEDMARGIN|ISOLATEDMARGIN_ISOLATEDMARGIN",
+"recvWindow"
+],
+"GET /sapi/v1/asset/wallet/balance":[
+"quoteAsset",
+"needBalanceDetail",
+"recvWindow"
+],
+"POST /sapi/v1/bnbBurn":[
+"spotBNBBurn",
+"interestBNBBurn",
+"recvWindow"
+],
+"GET /sapi/v1/asset/tradeFee":[
+"symbol",
+"recvWindow"
+],
+"POST /sapi/v3/asset/getUserAsset":[
+"asset",
+"needBtcValuation",
+"recvWindow"
+],
+"POST /sapi/v1/asset/transfer":[
+"*type:MAIN_UMFUTURE|MAIN_CMFUTURE|MAIN_MARGIN|UMFUTURE_MAIN|UMFUTURE_MARGIN|CMFUTURE_MAIN|CMFUTURE_MARGIN|MARGIN_MAIN|MARGIN_UMFUTURE|MARGIN_CMFUTURE|ISOLATEDMARGIN_MARGIN|MARGIN_ISOLATEDMARGIN|ISOLATEDMARGIN_ISOLATEDMARGIN|MAIN_FUNDING|FUNDING_MAIN|FUNDING_UMFUTURE|UMFUTURE_FUNDING|MARGIN_FUNDING|FUNDING_MARGIN|FUNDING_CMFUTURE|CMFUTURE_FUNDING|MAIN_OPTION|OPTION_MAIN|UMFUTURE_OPTION|OPTION_UMFUTURE|MARGIN_OPTION|OPTION_MARGIN|FUNDING_OPTION|OPTION_FUNDING|MAIN_PORTFOLIO_MARGIN|PORTFOLIO_MARGIN_MAIN",
+"*asset",
+"*amount",
+"fromSymbol:ISOLATEDMARGIN_MARGIN|ISOLATEDMARGIN_ISOLATEDMARGIN",
+"toSymbol:MARGIN_ISOLATEDMARGIN|ISOLATEDMARGIN_ISOLATEDMARGIN",
+"recvWindow"
+],
+"GET /sapi/v1/capital/config/getall":[
+"recvWindow"
+],
+"GET /sapi/v1/capital/deposit/address":[
+"*coin",
+"network",
+"amount",
+"recvWindow"
+],
+"GET /sapi/v1/capital/deposit/hisrec":[
+"includeSource",
+"coin",
+"status",
+"startTime",
+"endTime",
+"offset",
+"limit",
+"recvWindow",
+"txId"
+],
+"GET /sapi/v1/capital/deposit/address/list":[
+"*coin",
+"network"
+],
+"GET /sapi/v1/capital/withdraw/address/list":[],
+"GET /sapi/v1/capital/withdraw/quota":[],
+"POST /sapi/v1/capital/deposit/credit-apply":[
+"depositId",
+"txId",
+"subAccountId",
+"subUserId"
+],
+"POST /sapi/v1/capital/withdraw/apply":[
+"*coin",
+"*address",
+"*amount",
+"withdrawOrderId",
+"network",
+"addressTag",
+"transactionFeeFlag",
+"name",
+"walletType",
+"recvWindow"
+],
+"GET /sapi/v1/capital/withdraw/history":[
+"coin",
+"withdrawOrderId",
+"status",
+"offset",
+"limit",
+"idList",
+"startTime",
+"endTime",
+"recvWindow"
+],
+"GET /sapi/v1/spot/delist-schedule":[
+"recvWindow"
+],
+"GET /sapi/v1/system/status":[],
+"POST /sapi/v1/localentity/broker/withdraw/apply":[
+"*address",
+"*coin",
+"*amount",
+"*withdrawOrderId",
+"*questionnaire",
+"*originatorPii",
+"addressTag",
+"network",
+"addressName",
+"transactionFeeFlag",
+"walletType"
+],
+"GET /sapi/v1/localentity/questionnaire-requirements":[
+"recvWindow"
+],
+"GET /sapi/v1/localentity/deposit/history":[
+"trId",
+"txId",
+"tranId",
+"network",
+"coin",
+"travelRuleStatus",
+"pendingQuestionnaire",
+"startTime",
+"endTime",
+"offset",
+"limit"
+],
+"GET /sapi/v2/localentity/deposit/history":[
+"depositId",
+"txId",
+"network",
+"coin",
+"retrieveQuestionnaire",
+"startTime",
+"endTime",
+"offset",
+"limit"
+],
+"GET /sapi/v1/addressVerify/list":[
+"recvWindow"
+],
+"GET /sapi/v1/localentity/country/list":[
+"recvWindow"
+],
+"GET /sapi/v1/localentity/region/list":[
+"*countryCode",
+"recvWindow"
+],
+"PUT /sapi/v1/localentity/broker/deposit/provide-info":[
+"*subAccountId",
+"*depositId",
+"*questionnaire",
+"*beneficiaryPii",
+"network",
+"coin",
+"amount",
+"address",
+"addressTag"
+],
+"PUT /sapi/v1/localentity/deposit/provide-info":[
+"*tranId",
+"*questionnaire"
+],
+"PUT /sapi/v2/localentity/deposit/provide-info":[
+"*depositId",
+"*questionnaire"
+],
+"GET /sapi/v1/localentity/vasp":[
+"recvWindow"
+],
+"GET /sapi/v1/localentity/withdraw/history":[
+"trId",
+"txId",
+"withdrawOrderId",
+"network",
+"coin",
+"travelRuleStatus",
+"offset",
+"limit",
+"startTime",
+"endTime",
+"recvWindow"
+],
+"GET /sapi/v2/localentity/withdraw/history":[
+"trId",
+"txId",
+"withdrawOrderId",
+"network",
+"coin",
+"travelRuleStatus",
+"offset",
+"limit",
+"startTime",
+"endTime",
+"recvWindow"
+],
+"POST /sapi/v1/localentity/withdraw/apply":[
+"*coin",
+"*address",
+"*amount",
+"*questionnaire",
+"withdrawOrderId",
+"network",
+"addressTag",
+"transactionFeeFlag",
+"name",
+"walletType",
+"recvWindow"
+]
+},
+"subaccount":{
+"POST /sapi/v1/sub-account/virtualSubAccount":[
+"*subAccountString",
+"recvWindow"
+],
+"POST /sapi/v1/sub-account/futures/enable":[
+"*email",
+"recvWindow"
+],
+"POST /sapi/v1/sub-account/eoptions/enable":[
+"*email",
+"recvWindow"
+],
+"GET /sapi/v1/sub-account/futures/positionRisk":[
+"*email",
+"recvWindow"
+],
+"GET /sapi/v2/sub-account/futures/positionRisk":[
+"*email",
+"*futuresType",
+"recvWindow"
+],
+"GET /sapi/v1/sub-account/status":[
+"email",
+"recvWindow"
+],
+"GET /sapi/v1/sub-account/list":[
+"email",
+"isFreeze",
+"page",
+"limit",
+"recvWindow"
+],
+"GET /sapi/v1/sub-account/transaction-statistics":[
+"email",
+"recvWindow"
+],
+"POST /sapi/v2/sub-account/subAccountApi/ipRestriction":[
+"*email",
+"*subAccountApiKey",
+"*status",
+"ipAddress",
+"recvWindow"
+],
+"POST /sapi/v1/sub-account/subAccountApi":[
+"*email",
+"*apiName",
+"*status",
+"canTrade",
+"canMarginLoanRepay",
+"canFuturesTrade",
+"canUniversalTransfer",
+"canVanillaOptions",
+"canFixApiTrading",
+"canFixApiReading",
+"ipAddress",
+"thirdPartyName",
+"publicKey",
+"recvWindow"
+],
+"POST /sapi/v2/sub-account/subAccountApi":[
+"*email",
+"*apiName",
+"*status",
+"canTrade",
+"canMarginLoanRepay",
+"canFuturesTrade",
+"canUniversalTransfer",
+"canVanillaOptions",
+"canFixApiTrading",
+"canFixApiReading",
+"ipAddress",
+"thirdPartyName",
+"publicKey",
+"recvWindow"
+],
+"DELETE /sapi/v1/sub-account/subAccountApi/ipRestriction/ipList":[
+"*email",
+"*subAccountApiKey",
+"*ipAddress",
+"recvWindow"
+],
+"DELETE /sapi/v1/sub-account/subAccountApi":[
+"*email",
+"*subAccountApiKey",
+"recvWindow"
+],
+"GET /sapi/v1/sub-account/subAccountApi/ipRestriction":[
+"*email",
+"*subAccountApiKey",
+"recvWindow"
+],
+"POST /sapi/v1/sub-account/subAccountApiPermission":[
+"*email",
+"*subAccountApiKey",
+"canTrade",
+"canMarginLoanRepay",
+"canFuturesTrade",
+"canUniversalTransfer",
+"canVanillaOptions",
+"canFixApiTrading",
+"canFixApiReading",
+"recvWindow"
+],
+"GET /sapi/v1/sub-account/subAccountApi":[
+"*email",
+"subAccountApiKey",
+"page",
+"size",
+"recvWindow"
+],
+"POST /sapi/v1/sub-account/futures/transfer":[
+"*email",
+"*asset",
+"*amount",
+"*type",
+"recvWindow"
+],
+"GET /sapi/v1/sub-account/futures/account":[
+"*email",
+"recvWindow"
+],
+"GET /sapi/v2/sub-account/futures/account":[
+"*email",
+"*futuresType",
+"recvWindow"
+],
+"GET /sapi/v1/sub-account/margin/account":[
+"*email",
+"recvWindow"
+],
+"GET /sapi/v1/sub-account/futures/move-position":[
+"*symbol",
+"*page",
+"*rows",
+"productType:UM|OPTION",
+"startTime",
+"endTime",
+"recvWindow"
+],
+"GET /sapi/v1/capital/deposit/subAddress":[
+"*email",
+"*coin",
+"network",
+"amount",
+"recvWindow"
+],
+"GET /sapi/v1/capital/deposit/subHisrec":[
+"*email",
+"includeSource",
+"coin",
+"status",
+"startTime",
+"endTime",
+"limit",
+"offset",
+"recvWindow",
+"txId"
+],
+"GET /sapi/v1/sub-account/futures/accountSummary":[
+"*page",
+"*limit",
+"recvWindow"
+],
+"GET /sapi/v2/sub-account/futures/accountSummary":[
+"*futuresType",
+"page",
+"limit",
+"recvWindow"
+],
+"GET /sapi/v1/sub-account/margin/accountSummary":[
+"recvWindow"
+],
+"POST /sapi/v1/sub-account/margin/transfer":[
+"*email",
+"*asset",
+"*amount",
+"*type",
+"recvWindow"
+],
+"POST /sapi/v1/sub-account/futures/move-position":[
+"*fromUserEmail",
+"*toUserEmail",
+"*productType:UM|OPTION",
+"*orderArgs",
+"recvWindow"
+],
+"GET /sapi/v3/sub-account/assets":[
+"*email",
+"recvWindow"
+],
+"GET /sapi/v4/sub-account/assets":[
+"*email",
+"recvWindow"
+],
+"GET /sapi/v1/sub-account/futures/internalTransfer":[
+"*email",
+"*futuresType",
+"startTime",
+"endTime",
+"page",
+"limit",
+"recvWindow"
+],
+"GET /sapi/v1/sub-account/sub/transfer/history":[
+"fromEmail",
+"toEmail",
+"startTime",
+"endTime",
+"page",
+"limit",
+"recvWindow"
+],
+"GET /sapi/v1/sub-account/spotSummary":[
+"email",
+"page",
+"size",
+"recvWindow"
+],
+"GET /sapi/v1/sub-account/universalTransfer":[
+"fromEmail",
+"toEmail",
+"clientTranId",
+"startTime",
+"endTime",
+"page",
+"limit",
+"recvWindow"
+],
+"POST /sapi/v1/sub-account/futures/internalTransfer":[
+"*fromEmail",
+"*toEmail",
+"*futuresType",
+"*asset",
+"*amount",
+"recvWindow"
+],
+"GET /sapi/v1/sub-account/transfer/subUserHistory":[
+"asset",
+"type",
+"startTime",
+"endTime",
+"limit",
+"returnFailHistory",
+"recvWindow"
+],
+"POST /sapi/v1/sub-account/transfer/subToMaster":[
+"*asset",
+"*amount",
+"recvWindow"
+],
+"POST /sapi/v1/sub-account/transfer/subToSub":[
+"*toEmail",
+"*asset",
+"*amount",
+"recvWindow"
+],
+"POST /sapi/v1/sub-account/universalTransfer":[
+"*fromAccountType:SPOT|USDT_FUTURE|COIN_FUTURE|MARGIN|ISOLATED_MARGIN",
+"*toAccountType:SPOT|USDT_FUTURE|COIN_FUTURE|MARGIN|ISOLATED_MARGIN",
+"*asset",
+"*amount",
+"fromEmail",
+"toEmail",
+"clientTranId",
+"symbol",
+"recvWindow"
+],
+"POST /sapi/v1/managed-subaccount/deposit":[
+"*toEmail",
+"*asset",
+"*amount",
+"recvWindow"
+],
+"GET /sapi/v1/managed-subaccount/deposit/address":[
+"*email",
+"*coin",
+"network",
+"amount",
+"recvWindow"
+],
+"GET /sapi/v1/managed-subaccount/asset":[
+"*email",
+"recvWindow"
+],
+"GET /sapi/v1/managed-subaccount/fetch-future-asset":[
+"*email",
+"accountType"
+],
+"GET /sapi/v1/managed-subaccount/info":[
+"email",
+"page",
+"limit",
+"recvWindow"
+],
+"GET /sapi/v1/managed-subaccount/marginAsset":[
+"*email",
+"accountType"
+],
+"GET /sapi/v1/managed-subaccount/accountSnapshot":[
+"*email",
+"*type:SPOT|MARGIN|FUTURES",
+"startTime",
+"endTime",
+"limit",
+"recvWindow"
+],
+"GET /sapi/v1/managed-subaccount/queryTransLogForInvestor":[
+"*email",
+"*startTime",
+"*endTime",
+"*page",
+"*limit",
+"transfers",
+"transferFunctionAccountType:SPOT|MARGIN|ISOLATED_MARGIN|USDT_FUTURE|COIN_FUTURE"
+],
+"GET /sapi/v1/managed-subaccount/queryTransLogForTradeParent":[
+"*email",
+"*startTime",
+"*endTime",
+"*page",
+"*limit",
+"transfers",
+"transferFunctionAccountType:SPOT|MARGIN|ISOLATED_MARGIN|USDT_FUTURE|COIN_FUTURE"
+],
+"GET /sapi/v1/managed-subaccount/query-trans-log":[
+"*startTime",
+"*endTime",
+"*page",
+"*limit",
+"transfers",
+"transferFunctionAccountType:SPOT|MARGIN|ISOLATED_MARGIN|USDT_FUTURE|COIN_FUTURE",
+"recvWindow"
+],
+"POST /sapi/v1/managed-subaccount/withdraw":[
+"*fromEmail",
+"*asset",
+"*amount",
+"transferDate",
+"recvWindow"
+]
+}
+},
+"ws":{
+"spot":{
+"account.commission":[
+"*symbol"
+],
+"account.rateLimits.orders":[
+"recvWindow"
+],
+"account.status":[
+"omitZeroBalances",
+"recvWindow"
+],
+"allOrderLists":[
+"fromId",
+"startTime",
+"endTime",
+"limit",
+"recvWindow"
+],
+"allOrders":[
+"*symbol",
+"orderId",
+"startTime",
+"endTime",
+"limit",
+"recvWindow"
+],
+"myAllocations":[
+"*symbol",
+"startTime",
+"endTime",
+"fromAllocationId",
+"limit",
+"orderId",
+"recvWindow"
+],
+"myFilters":[
+"*symbol",
+"recvWindow"
+],
+"myPreventedMatches":[
+"*symbol",
+"preventedMatchId",
+"orderId",
+"fromPreventedMatchId",
+"limit",
+"recvWindow"
+],
+"myTrades":[
+"*symbol",
+"orderId",
+"startTime",
+"endTime",
+"fromId",
+"limit",
+"recvWindow"
+],
+"openOrderLists.status":[
+"recvWindow"
+],
+"openOrders.status":[
+"symbol",
+"recvWindow"
+],
+"order.amendments":[
+"*symbol",
+"*orderId",
+"fromExecutionId",
+"limit",
+"recvWindow"
+],
+"orderList.status":[
+"origClientOrderId",
+"orderListId",
+"recvWindow"
+],
+"order.status":[
+"*symbol",
+"orderId",
+"origClientOrderId",
+"recvWindow"
+],
+"session.logon":[
+"recvWindow"
+],
+"session.logout":[],
+"session.status":[],
+"exchangeInfo":[
+"symbol",
+"symbols",
+"permissions",
+"showPermissionSets",
+"symbolStatus"
+],
+"executionRules":[
+"symbol",
+"symbols",
+"symbolStatus"
+],
+"ping":[],
+"time":[],
+"avgPrice":[
+"*symbol"
+],
+"blockTrades.historical":[
+"*symbol",
+"*fromId",
+"limit"
+],
+"depth":[
+"*symbol",
+"limit",
+"symbolStatus"
+],
+"klines":[
+"*symbol",
+"*interval",
+"startTime",
+"endTime",
+"timeZone",
+"limit"
+],
+"referencePrice":[
+"*symbol"
+],
+"referencePrice.calculation":[
+"*symbol",
+"symbolStatus"
+],
+"ticker":[
+"symbol",
+"symbols",
+"type",
+"windowSize",
+"symbolStatus"
+],
+"ticker.24hr":[
+"symbol",
+"symbols",
+"type",
+"symbolStatus"
+],
+"ticker.book":[
+"symbol",
+"symbols",
+"symbolStatus"
+],
+"ticker.price":[
+"symbol",
+"symbols",
+"symbolStatus"
+],
+"ticker.tradingDay":[
+"symbol",
+"symbols",
+"timeZone",
+"type",
+"symbolStatus"
+],
+"trades.aggregate":[
+"*symbol",
+"fromId",
+"startTime",
+"endTime",
+"limit"
+],
+"trades.historical":[
+"*symbol",
+"fromId",
+"limit"
+],
+"trades.recent":[
+"*symbol",
+"limit"
+],
+"uiKlines":[
+"*symbol",
+"*interval",
+"startTime",
+"endTime",
+"timeZone",
+"limit"
+],
+"openOrders.cancelAll":[
+"*symbol",
+"recvWindow"
+],
+"order.amend.keepPriority":[
+"*symbol",
+"*newQty",
+"orderId",
+"origClientOrderId",
+"newClientOrderId",
+"recvWindow"
+],
+"order.cancel":[
+"*symbol",
+"orderId",
+"origClientOrderId",
+"newClientOrderId",
+"cancelRestrictions",
+"recvWindow"
+],
+"order.cancelReplace":[
+"*symbol",
+"*cancelReplaceMode",
+"*side",
+"*type",
+"cancelOrderId",
+"cancelOrigClientOrderId",
+"cancelNewClientOrderId",
+"timeInForce",
+"price",
+"quantity",
+"quoteOrderQty",
+"newClientOrderId",
+"newOrderRespType",
+"stopPrice",
+"trailingDelta",
+"icebergQty",
+"strategyId",
+"strategyType",
+"selfTradePreventionMode",
+"cancelRestrictions",
+"orderRateLimitExceededMode",
+"pegPriceType",
+"pegOffsetValue",
+"pegOffsetType",
+"quoteNotionalLimit",
+"recvWindow"
+],
+"orderList.cancel":[
+"*symbol",
+"orderListId",
+"listClientOrderId",
+"newClientOrderId",
+"recvWindow"
+],
+"orderList.place":[
+"*symbol",
+"*side",
+"*price",
+"*quantity",
+"listClientOrderId",
+"limitClientOrderId",
+"limitIcebergQty",
+"limitStrategyId",
+"limitStrategyType",
+"stopPrice",
+"trailingDelta",
+"stopClientOrderId",
+"stopLimitPrice",
+"stopLimitTimeInForce",
+"stopIcebergQty",
+"stopStrategyId",
+"stopStrategyType",
+"newOrderRespType",
+"selfTradePreventionMode",
+"recvWindow"
+],
+"orderList.place.oco":[
+"*symbol",
+"*side",
+"*quantity",
+"*aboveType",
+"*belowType",
+"listClientOrderId",
+"aboveClientOrderId",
+"aboveIcebergQty",
+"abovePrice",
+"aboveStopPrice",
+"aboveTrailingDelta",
+"aboveTimeInForce",
+"aboveStrategyId",
+"aboveStrategyType",
+"abovePegPriceType",
+"abovePegOffsetType",
+"abovePegOffsetValue",
+"belowClientOrderId",
+"belowIcebergQty",
+"belowPrice",
+"belowStopPrice",
+"belowTrailingDelta",
+"belowTimeInForce",
+"belowStrategyId",
+"belowStrategyType",
+"belowPegPriceType",
+"belowPegOffsetType",
+"belowPegOffsetValue",
+"newOrderRespType",
+"selfTradePreventionMode",
+"aboveQuoteNotionalLimit",
+"belowQuoteNotionalLimit",
+"recvWindow"
+],
+"orderList.place.opo":[
+"*symbol",
+"*workingType",
+"*workingSide",
+"*workingPrice",
+"*workingQuantity",
+"*pendingType",
+"*pendingSide",
+"listClientOrderId",
+"newOrderRespType",
+"selfTradePreventionMode",
+"workingClientOrderId",
+"workingIcebergQty",
+"workingTimeInForce",
+"workingStrategyId",
+"workingStrategyType",
+"workingPegPriceType",
+"workingPegOffsetType",
+"workingPegOffsetValue",
+"pendingClientOrderId",
+"pendingPrice",
+"pendingStopPrice",
+"pendingTrailingDelta",
+"pendingIcebergQty",
+"pendingTimeInForce",
+"pendingStrategyId",
+"pendingStrategyType",
+"pendingPegPriceType",
+"pendingPegOffsetType",
+"pendingPegOffsetValue",
+"workingQuoteNotionalLimit",
+"recvWindow"
+],
+"orderList.place.opoco":[
+"*symbol",
+"*workingType",
+"*workingSide",
+"*workingPrice",
+"*workingQuantity",
+"*pendingSide",
+"*pendingAboveType",
+"listClientOrderId",
+"newOrderRespType",
+"selfTradePreventionMode",
+"workingClientOrderId",
+"workingIcebergQty",
+"workingTimeInForce",
+"workingStrategyId",
+"workingStrategyType",
+"workingPegPriceType",
+"workingPegOffsetType",
+"workingPegOffsetValue",
+"pendingAboveClientOrderId",
+"pendingAbovePrice",
+"pendingAboveStopPrice",
+"pendingAboveTrailingDelta",
+"pendingAboveIcebergQty",
+"pendingAboveTimeInForce",
+"pendingAboveStrategyId",
+"pendingAboveStrategyType",
+"pendingAbovePegPriceType",
+"pendingAbovePegOffsetType",
+"pendingAbovePegOffsetValue",
+"pendingBelowType",
+"pendingBelowClientOrderId",
+"pendingBelowPrice",
+"pendingBelowStopPrice",
+"pendingBelowTrailingDelta",
+"pendingBelowIcebergQty",
+"pendingBelowTimeInForce",
+"pendingBelowStrategyId",
+"pendingBelowStrategyType",
+"pendingBelowPegPriceType",
+"pendingBelowPegOffsetType",
+"pendingBelowPegOffsetValue",
+"workingQuoteNotionalLimit",
+"recvWindow"
+],
+"orderList.place.oto":[
+"*symbol",
+"*workingType",
+"*workingSide",
+"*workingPrice",
+"*workingQuantity",
+"*pendingType",
+"*pendingSide",
+"*pendingQuantity",
+"listClientOrderId",
+"newOrderRespType",
+"selfTradePreventionMode",
+"workingClientOrderId",
+"workingIcebergQty",
+"workingTimeInForce",
+"workingStrategyId",
+"workingStrategyType",
+"workingPegPriceType",
+"workingPegOffsetType",
+"workingPegOffsetValue",
+"pendingClientOrderId",
+"pendingPrice",
+"pendingStopPrice",
+"pendingTrailingDelta",
+"pendingIcebergQty",
+"pendingTimeInForce",
+"pendingStrategyId",
+"pendingStrategyType",
+"pendingPegOffsetType",
+"pendingPegPriceType",
+"pendingPegOffsetValue",
+"workingQuoteNotionalLimit",
+"pendingQuoteNotionalLimit",
+"recvWindow"
+],
+"orderList.place.otoco":[
+"*symbol",
+"*workingType",
+"*workingSide",
+"*workingPrice",
+"*workingQuantity",
+"*pendingSide",
+"*pendingQuantity",
+"*pendingAboveType",
+"listClientOrderId",
+"newOrderRespType",
+"selfTradePreventionMode",
+"workingClientOrderId",
+"workingIcebergQty",
+"workingTimeInForce",
+"workingStrategyId",
+"workingStrategyType",
+"workingPegPriceType",
+"workingPegOffsetType",
+"workingPegOffsetValue",
+"pendingAboveClientOrderId",
+"pendingAbovePrice",
+"pendingAboveStopPrice",
+"pendingAboveTrailingDelta",
+"pendingAboveIcebergQty",
+"pendingAboveTimeInForce",
+"pendingAboveStrategyId",
+"pendingAboveStrategyType",
+"pendingAbovePegPriceType",
+"pendingAbovePegOffsetType",
+"pendingAbovePegOffsetValue",
+"pendingBelowType",
+"pendingBelowClientOrderId",
+"pendingBelowPrice",
+"pendingBelowStopPrice",
+"pendingBelowTrailingDelta",
+"pendingBelowIcebergQty",
+"pendingBelowTimeInForce",
+"pendingBelowStrategyId",
+"pendingBelowStrategyType",
+"pendingBelowPegPriceType",
+"pendingBelowPegOffsetType",
+"pendingBelowPegOffsetValue",
+"workingQuoteNotionalLimit",
+"pendingAboveQuoteNotionalLimit",
+"pendingBelowQuoteNotionalLimit",
+"recvWindow"
+],
+"order.place":[
+"*symbol",
+"*side",
+"*type",
+"timeInForce",
+"price",
+"quantity",
+"quoteOrderQty",
+"newClientOrderId",
+"newOrderRespType",
+"stopPrice",
+"trailingDelta",
+"icebergQty",
+"strategyId",
+"strategyType",
+"selfTradePreventionMode",
+"pegPriceType",
+"pegOffsetValue",
+"pegOffsetType",
+"quoteNotionalLimit",
+"recvWindow"
+],
+"order.test":[
+"*symbol",
+"*side",
+"*type",
+"computeCommissionRates",
+"timeInForce",
+"price",
+"quantity",
+"quoteOrderQty",
+"newClientOrderId",
+"newOrderRespType",
+"stopPrice",
+"trailingDelta",
+"icebergQty",
+"strategyId",
+"strategyType",
+"selfTradePreventionMode",
+"pegPriceType",
+"pegOffsetValue",
+"pegOffsetType",
+"quoteNotionalLimit",
+"recvWindow"
+],
+"sor.order.place":[
+"*symbol",
+"*side",
+"*type",
+"*quantity",
+"timeInForce",
+"price",
+"newClientOrderId",
+"newOrderRespType",
+"icebergQty",
+"strategyId",
+"strategyType",
+"selfTradePreventionMode",
+"recvWindow"
+],
+"sor.order.test":[
+"*symbol",
+"*side",
+"*type",
+"*quantity",
+"computeCommissionRates",
+"timeInForce",
+"price",
+"newClientOrderId",
+"newOrderRespType",
+"icebergQty",
+"strategyId",
+"strategyType",
+"selfTradePreventionMode",
+"recvWindow"
+],
+"session.subscriptions":[],
+"userDataStream.subscribe":[
+"filter"
+],
+"userDataStream.subscribe.signature":[
+"recvWindow",
+"filter"
+],
+"userDataStream.unsubscribe":[
+"subscriptionId"
+]
+},
+"futures":{
+"account.status":[
+"recvWindow"
+],
+"v2/account.status":[
+"recvWindow"
+],
+"account.balance":[
+"recvWindow"
+],
+"v2/account.balance":[
+"recvWindow"
+],
+"depth":[
+"*symbol",
+"limit"
+],
+"ticker.book":[
+"symbol"
+],
+"ticker.price":[
+"symbol"
+],
+"algoOrder.cancel":[
+"algoId",
+"clientAlgoId",
+"recvWindow"
+],
+"order.cancel":[
+"*symbol",
+"orderId",
+"origClientOrderId",
+"recvWindow"
+],
+"order.modify":[
+"*symbol",
+"*side",
+"*quantity",
+"*price",
+"orderId",
+"origClientOrderId",
+"priceMatch",
+"modifyId",
+"reduceOnly",
+"recvWindow"
+],
+"algoOrder.place":[
+"*algoType",
+"*symbol",
+"*side",
+"*type",
+"positionSide",
+"timeInForce",
+"quantity",
+"price",
+"triggerPrice",
+"workingType",
+"priceMatch",
+"closePosition",
+"priceProtect",
+"reduceOnly",
+"activatePrice",
+"callbackRate",
+"clientAlgoId",
+"newOrderRespType",
+"selfTradePreventionMode",
+"goodTillDate",
+"recvWindow"
+],
+"order.place":[
+"*symbol",
+"*side",
+"*type",
+"positionSide",
+"timeInForce",
+"reduceOnly",
+"quantity",
+"price",
+"newClientOrderId",
+"newOrderRespType",
+"priceMatch",
+"selfTradePreventionMode",
+"goodTillDate",
+"recvWindow"
+],
+"account.position":[
+"symbol",
+"recvWindow"
+],
+"v2/account.position":[
+"symbol",
+"recvWindow"
+],
+"order.status":[
+"*symbol",
+"orderId",
+"origClientOrderId",
+"recvWindow"
+],
+"userDataStream.stop":[],
+"userDataStream.ping":[],
+"userDataStream.start":[]
+},
+"coinm":{
+"account.status":[
+"recvWindow"
+],
+"account.balance":[
+"recvWindow"
+],
+"algoOrder.cancel":[
+"algoId",
+"clientAlgoId",
+"recvWindow"
+],
+"order.cancel":[
+"*symbol",
+"orderId",
+"origClientOrderId",
+"recvWindow"
+],
+"order.modify":[
+"*symbol",
+"*side",
+"*quantity",
+"*price",
+"orderId",
+"origClientOrderId",
+"priceMatch",
+"modifyId",
+"recvWindow"
+],
+"algoOrder.place":[
+"*algoType",
+"*symbol",
+"*side",
+"*type",
+"positionSide",
+"timeInForce",
+"quantity",
+"price",
+"triggerPrice",
+"workingType",
+"priceMatch",
+"closePosition",
+"priceProtect",
+"reduceOnly",
+"activatePrice",
+"callbackRate",
+"clientAlgoId",
+"newOrderRespType",
+"selfTradePreventionMode",
+"recvWindow"
+],
+"order.place":[
+"*symbol",
+"*side",
+"*type",
+"positionSide",
+"timeInForce",
+"quantity",
+"reduceOnly",
+"price",
+"newClientOrderId",
+"stopPrice",
+"closePosition",
+"activationPrice",
+"callbackRate",
+"workingType",
+"priceProtect",
+"newOrderRespType",
+"priceMatch",
+"selfTradePreventionMode",
+"recvWindow"
+],
+"account.position":[
+"marginAsset",
+"pair",
+"recvWindow"
+],
+"order.status":[
+"*symbol",
+"orderId",
+"origClientOrderId",
+"recvWindow"
+],
+"userDataStream.stop":[],
+"userDataStream.ping":[],
+"userDataStream.start":[]
+}
+}
+}
