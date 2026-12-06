@@ -4,6 +4,7 @@ import type { AddressInfo } from 'net';
 import type { ExchangeModule } from '../core/types';
 import { SetupInputError, applySave, checkProfile, describeExchanges, findModule, profileStatus, removeProfile, storeInfo } from './forms';
 import { pagePolicy, renderPage } from './page';
+import { peerIsThisUser, type PeerCheck } from './peer';
 
 /**
  * One key registration session: a short-lived HTTP server on 127.0.0.1 that serves the registration page and stores
@@ -16,8 +17,12 @@ import { pagePolicy, renderPage } from './page';
  *   without a CORS preflight, which this server does not answer;
  * - the Host header must be this server's own address (a DNS-rebinding page uses another host name), and a request
  *   that states an Origin or Sec-Fetch-Site must be same-origin;
+ * - on Linux the connection must come from a process of this user (`peer.ts`): there the address reaches the browser
+ *   as a command-line argument, which other users of the machine can read;
  * - the page runs under a Content-Security-Policy that allows only its own script and no outside connection;
- * - the session ends when the user presses Done, after `idleMs` without a request, or `maxMs` after it started.
+ * - the session ends when the user presses Done, after `idleMs` without a request, or `maxMs` after it started —
+ *   never later than `DEFAULT_MAX_MS`, and by the clock, not only by a timer (a timer does not run while a computer
+ *   sleeps).
  */
 export interface SetupSessionOptions {
   modules: ExchangeModule[];
@@ -32,6 +37,8 @@ export interface SetupSessionOptions {
   /** Fixed port (for an SSH tunnel); default: a free port chosen by the system. */
   port?: number;
   now?: () => number;
+  /** Whether a connection belongs to this user (default: the kernel's connection table, on Linux). */
+  peerCheck?: PeerCheck;
 }
 
 export interface ProfileChange {
@@ -104,8 +111,10 @@ function readJson(req: http.IncomingMessage): Promise<Record<string, unknown>> {
 
 export async function startSetupSession(opts: SetupSessionOptions): Promise<SetupSession> {
   const now = opts.now ?? Date.now;
-  const idleMs = opts.idleMs ?? DEFAULT_IDLE_MS;
-  const maxMs = opts.maxMs ?? DEFAULT_MAX_MS;
+  // No caller can make a session outlast the longest one this product promises.
+  const maxMs = Math.min(opts.maxMs ?? DEFAULT_MAX_MS, DEFAULT_MAX_MS);
+  const idleMs = Math.min(opts.idleMs ?? DEFAULT_IDLE_MS, maxMs);
+  const peerCheck = opts.peerCheck ?? peerIsThisUser;
   const token = randomBytes(32).toString('base64url');
   const tokenDigest = digest(token);
   const startedAt = now();
@@ -114,6 +123,7 @@ export async function startSetupSession(opts: SetupSessionOptions): Promise<Setu
   let ended = false;
   let origin = '';
   let host = '';
+  let port = 0;
 
   // Shown first when valid; anything else falls back to the first exchange / the default account.
   const preselect = {
@@ -228,6 +238,12 @@ export async function startSetupSession(opts: SetupSessionOptions): Promise<Setu
   const server = http.createServer((req, res) => {
     void (async () => {
       try {
+        // The clock decides, not only the timer: after a sleep the timer is late, the deadline is not.
+        if (now() >= expiresAt) {
+          res.once('close', () => end('expired'));
+          throw new HttpProblem(401, 'this page has expired');
+        }
+        if (!peerCheck(req.socket.remotePort ?? 0, port)) throw new HttpProblem(403, 'this page answers only to the user who started it');
         // A page reaching this port through a DNS name it controls (rebinding) states that name here.
         if (req.headers.host !== host) throw new HttpProblem(403, 'unexpected Host header');
         const url = new URL(req.url ?? '/', origin);
@@ -258,7 +274,7 @@ export async function startSetupSession(opts: SetupSessionOptions): Promise<Setu
       resolve();
     });
   });
-  const port = (server.address() as AddressInfo).port;
+  port = (server.address() as AddressInfo).port;
   host = `127.0.0.1:${port}`;
   origin = `http://${host}`;
   arm();

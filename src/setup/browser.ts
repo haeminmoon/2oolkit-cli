@@ -34,7 +34,8 @@ function run(command: string, args: string[], stdin?: string): Promise<void> {
  * The address carries the session token, and a command line is visible to every user of the machine (`ps`). So where
  * the platform allows it the address is handed over on stdin instead of as an argument: AppleScript read from stdin on
  * macOS, a fixed PowerShell script that reads it from stdin on Windows (PowerShell by its absolute path). `xdg-open`
- * takes it only as an argument.
+ * takes it only as an argument — which is why, on Linux, the page also checks that a connection comes from a process
+ * of this user (`peer.ts`): a token another user read from the process list does not get them in.
  *
  * Tests never open a browser (VITEST), and `TOOLKIT_NO_BROWSER=1` turns it off for a machine without a screen.
  */

@@ -63,6 +63,33 @@ describe('key setup for a long-running host', () => {
     expect(started[2].closed).toBe(true);
   });
 
+  it('requests that overlap are served one after another: no page is left open that nothing keeps track of', async () => {
+    const { started, start } = fakeSessions();
+    const slowStart = async (opts: SetupSessionOptions) => {
+      await new Promise((resolve) => setTimeout(resolve, 20)); // long enough for the other requests to arrive meanwhile
+      return start(opts);
+    };
+    const setup = createKeySetup({ modules: EXCHANGES, version: '1.2.3', openBrowser: async () => undefined, start: slowStart, loadWaitMs: 10 });
+    await Promise.all([setup.open({ exchange: 'okx' }), setup.open({ exchange: 'bybit' }), setup.open({ exchange: 'upbit' })]);
+    expect(started.map((s) => s.opts.exchange)).toEqual(['okx', 'bybit', 'upbit']);
+    expect(started.map((s) => s.closed)).toEqual([true, true, false]); // only the last one is still open
+    setup.close();
+    expect(started.map((s) => s.closed)).toEqual([true, true, true]);
+    // a request that fails does not block the ones after it
+    let opens = 0;
+    const flaky = createKeySetup({
+      modules: EXCHANGES,
+      version: '1.2.3',
+      openBrowser: async () => {
+        if (++opens === 1) throw new Error('no browser');
+      },
+      start,
+      loadWaitMs: 10,
+    });
+    const [a, b] = await Promise.allSettled([flaky.open({}), flaky.open({})]);
+    expect([a.status, b.status]).toEqual(['rejected', 'fulfilled']);
+  });
+
   it('closes the session when no browser could be opened', async () => {
     const { started, start } = fakeSessions();
     const setup = createKeySetup({

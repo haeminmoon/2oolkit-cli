@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getConfigPath, listProfiles, loadConfigFile, resolveCredentials } from '../../core/config';
 import { EXCHANGES, findExchange } from '../../exchanges/registry';
 import { MAIN_OPTIONAL } from '../forms';
-import { startSetupSession, type SetupSession } from '../session';
+import { ownerOfConnection, peerIsThisUser } from '../peer';
+import { DEFAULT_MAX_MS, startSetupSession, type SetupSession } from '../session';
 
 /**
  * The registration session over real HTTP on 127.0.0.1, with the file store in a temp home.
@@ -244,6 +245,87 @@ describe('key registration session', () => {
     closed.close();
     closed.close();
     expect((await closed.done).reason).toBe('closed');
+  });
+
+  it('expires by the clock, also when the timer that should have ended it has not run (a computer that slept)', async () => {
+    let clock = 1_800_000_000_000;
+    const s = await start({ now: () => clock, idleMs: 10 * 60_000 });
+    expect((await call(s, 'GET', '/api/state')).status).toBe(200);
+    clock += 10 * 60_000 + 1; // the real timer is nowhere near firing
+    const late = await call(s, 'GET', '/api/state');
+    expect(late.status).toBe(401);
+    expect(late.json.message).toBe('this page has expired');
+    expect(JSON.stringify(late.json)).not.toContain('exchanges');
+    expect((await s.done).reason).toBe('expired');
+    await expect(call(s, 'GET', '/api/state')).rejects.toThrow(); // and the server is gone
+
+    // the same for a request that could store a key, and for the page itself
+    const t = await start({ now: () => clock });
+    clock += DEFAULT_MAX_MS + 1;
+    const save = await call(t, 'POST', '/api/save', { body: { exchange: 'okx', profile: 'default', values: { apiKey: API_KEY } } });
+    expect(save.status).toBe(401);
+    expect(okxCreds().apiKey).toBeUndefined();
+  });
+
+  it('no caller can make a session outlast the longest one that is promised', async () => {
+    const started = Date.now();
+    const s = await start({ idleMs: 120 * 60_000, maxMs: 24 * 60 * 60_000 });
+    expect(s.expiresAt()).toBeLessThanOrEqual(started + DEFAULT_MAX_MS + 1_000);
+    await call(s, 'GET', '/api/state');
+    expect(s.expiresAt()).toBeLessThanOrEqual(started + DEFAULT_MAX_MS + 1_000);
+    expect(DEFAULT_MAX_MS).toBe(30 * 60_000);
+  });
+
+  it('answers only to a connection of this user, even one that holds the token', async () => {
+    const seen: Array<[number, number]> = [];
+    const s = await start({
+      peerCheck: (clientPort, serverPort) => {
+        seen.push([clientPort, serverPort]);
+        return false; // "the socket that connected belongs to another user"
+      },
+    });
+    for (const [method, pathname, body] of [['GET', '/', undefined], ['GET', '/api/state', undefined], ['POST', '/api/save', { exchange: 'okx', profile: 'default', values: { apiKey: API_KEY } }]] as const) {
+      const r = await call(s, method, pathname, { body });
+      expect(r.status).toBe(403);
+      expect(r.json).toEqual({ error: true, message: 'this page answers only to the user who started it' });
+    }
+    expect(okxCreds().apiKey).toBeUndefined();
+    expect(seen.every(([client, server]) => client > 0 && server === s.port)).toBe(true);
+  });
+
+  it('reads who owns a connection from the kernel’s table', () => {
+    // The layout of /proc/net/tcp (kernel documentation: proc_net_tcp); addresses and ports are made up.
+    const table = [
+      '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode',
+      '   0: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 11111 1 0000000000000000 100 0 0 10 0',
+      '   1: 0100007F:C350 0100007F:1F90 01 00000000:00000000 00:00000000 00000000  1001        0 22222 1 0000000000000000 20 4 30 10 -1',
+      '   2: 0100007F:1F90 0100007F:C350 01 00000000:00000000 00:00000000 00000000  1000        0 33333 1 0000000000000000 20 4 30 10 -1',
+      '   3: 0A00000A:C351 0100007F:1F90 01 00000000:00000000 00:00000000 00000000  1002        0 44444 1 0000000000000000 20 4 30 10 -1',
+      '   4: 7F000001:C352 7F000001:1F90 01 00000000:00000000 00:00000000 00000000     0        0 55555 1 0000000000000000 20 4 30 10 -1',
+      '',
+    ].join('\n');
+    expect(ownerOfConnection(table, 0xc350, 0x1f90)).toBe(1001); // the client's end of the connection, not the server's
+    expect(ownerOfConnection(table, 0x1f90, 0xc350)).toBe(1000);
+    expect(ownerOfConnection(table, 0xc351, 0x1f90)).toBeUndefined(); // not from the loopback address
+    expect(ownerOfConnection(table, 0xc352, 0x1f90)).toBe(0); // as a big-endian machine prints 127.0.0.1
+    expect(ownerOfConnection(table, 0xc399, 0x1f90)).toBeUndefined();
+    expect(ownerOfConnection('', 1, 2)).toBeUndefined();
+    expect(ownerOfConnection('garbage\n1: x y\n', 1, 2)).toBeUndefined();
+  });
+
+  it.skipIf(process.platform !== 'linux')('on Linux the real table names this user for a real connection to the page', async () => {
+    const s = await start();
+    const found = await new Promise<number | undefined>((resolve, reject) => {
+      const req = http.request({ host: '127.0.0.1', port: s.port, method: 'GET', path: '/favicon.ico' }, (res) => {
+        const table = fs.readFileSync('/proc/net/tcp', 'utf8');
+        resolve(ownerOfConnection(table, res.socket.localPort!, s.port));
+        res.resume();
+      });
+      req.on('error', reject);
+      req.end();
+    });
+    expect(found).toBe(process.getuid!());
+    expect(peerIsThisUser(1, 2)).toBe(true); // a connection the table does not list is left to the other checks
   });
 
   it('can serve on a chosen port', async () => {

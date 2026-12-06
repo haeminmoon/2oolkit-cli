@@ -76,6 +76,7 @@ describe('2oolkit setup', () => {
       [['setup', 'nope'], /unknown exchange "nope"/],
       [['setup', 'okx', '--profile', 'Bad Name'], /invalid profile name/],
       [['setup', '--timeout', '0'], /--timeout must be between/],
+      [['setup', '--timeout', '31'], /--timeout must be between 1 and 30 minutes/], // a page stays open for 30 minutes at most
       [['setup', '--port', '70000'], /--port must be between/],
     ] as Array<[string[], RegExp]>) {
       err = [];

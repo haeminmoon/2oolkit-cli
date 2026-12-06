@@ -217,4 +217,26 @@ describe.skipIf(!enabled)('key registration page in headless Chrome', () => {
       next.close();
     }
   });
+
+  it('takes the token out of the address bar also when the browser refuses to store anything', async () => {
+    const next = await startSetupSession({ modules: EXCHANGES, version: '0.0.0-test', exchange: 'okx' });
+    // A browser with site data blocked: every access to the tab's storage throws.
+    const blocked = await send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `Object.defineProperty(window, 'sessionStorage', { get: function () { throw new DOMException('blocked', 'SecurityError'); } });`,
+    });
+    try {
+      await setLanguage('en-US');
+      await openPage(next.url);
+      await waitFor(`document.getElementById('f-secretKey')`, 'the fields');
+      expect(await evaluate(`(function () { try { return typeof sessionStorage; } catch (e) { return 'throws'; } })()`)).toBe('throws');
+      expect(await evaluate('location.href')).toBe(`http://127.0.0.1:${next.port}/`); // no token left in the address
+      // and the page works for as long as the tab is not reloaded
+      await evaluate(`${SET} set('f-apiKey', ${JSON.stringify(API_KEY)}); set('f-secretKey', ${JSON.stringify(SECRET)}); set('f-passphrase', ${JSON.stringify(PASSPHRASE)}); document.getElementById('save').click();`);
+      await saved();
+      expect(resolveCredentials('okx', findExchange('okx')!.credentials, 'default').secretKey).toBe(SECRET);
+    } finally {
+      await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: blocked.identifier });
+      next.close();
+    }
+  });
 });

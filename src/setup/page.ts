@@ -154,15 +154,15 @@ button:disabled { opacity:.55; cursor:default; }
   }
 
   var token = '';
-  try {
-    token = location.hash.slice(1);
-    if (token) {
-      sessionStorage.setItem('2oolkit-setup', token);
-      history.replaceState(null, '', location.pathname);
-    } else {
-      token = sessionStorage.getItem('2oolkit-setup') || '';
-    }
-  } catch (e) { /* storage disabled: the token lives until the tab reloads */ }
+  try { token = location.hash.slice(1); } catch (e) { /* no address to read */ }
+  if (token) {
+    // Out of the address bar first, whatever the storage does: the token must not stay where a glance, a screenshot
+    // or the history shows it.
+    try { history.replaceState(null, '', location.pathname); } catch (e) { /* stays until the tab closes */ }
+    try { sessionStorage.setItem('2oolkit-setup', token); } catch (e) { /* storage disabled: the token lives until the tab reloads */ }
+  } else {
+    try { token = sessionStorage.getItem('2oolkit-setup') || ''; } catch (e) { /* storage disabled */ }
+  }
 
   var state = null;      // answer of /api/state
   var status = null;     // answer of /api/profile for the selection

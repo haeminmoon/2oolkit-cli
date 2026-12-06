@@ -32,11 +32,11 @@ export function registerSetupCommand(program: Command, version: string, openBrow
       action(async (exchange: string | undefined, opts: SetupOptions) => {
         if (exchange !== undefined && !findExchange(exchange)) throw new ActionableError(`unknown exchange "${exchange}"`, '2oolkit exchanges');
         if (opts.profile !== undefined) validateProfileName(opts.profile);
-        if (opts.timeout < 1 || opts.timeout > 120) throw new ActionableError('--timeout must be between 1 and 120 minutes');
+        if (opts.timeout < 1 || opts.timeout > 30) throw new ActionableError('--timeout must be between 1 and 30 minutes', 'a page stays open for 30 minutes at most; run the command again for more time');
         if (opts.port !== undefined && (opts.port < 1 || opts.port > 65535)) throw new ActionableError('--port must be between 1 and 65535');
 
         const idleMs = opts.timeout * 60_000;
-        const session = await startSetupSession({ modules: EXCHANGES, version, exchange, profile: opts.profile, port: opts.port, idleMs, maxMs: Math.max(idleMs, 30 * 60_000) });
+        const session = await startSetupSession({ modules: EXCHANGES, version, exchange, profile: opts.profile, port: opts.port, idleMs });
         const onSignal = () => session.close();
         process.once('SIGINT', onSignal);
         process.once('SIGTERM', onSignal);

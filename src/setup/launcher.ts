@@ -46,29 +46,36 @@ export interface KeySetupOptions {
 export function createKeySetup(opts: KeySetupOptions): KeySetup {
   const start = opts.start ?? startSetupSession;
   let current: SetupSession | undefined;
+  /** Requests are served one after another: two that overlap would otherwise each start a page, and one of them would be lost track of. */
+  let queue: Promise<unknown> = Promise.resolve();
+  const openOne = async (target: { exchange?: string; profile?: string }): Promise<KeySetupResult> => {
+    current?.close();
+    const session = await start({ modules: opts.modules, version: opts.version, exchange: target.exchange, profile: target.profile });
+    current = session;
+    void session.done.then((summary) => {
+      if (current === session) current = undefined;
+      const lines = describeChanges(summary);
+      opts.log?.(`key registration page closed (${summary.reason}): ${lines.length ? lines.join(' | ') : 'nothing changed'}`);
+    });
+    try {
+      await opts.openBrowser(session.url);
+    } catch (err) {
+      session.close();
+      throw err;
+    }
+    let timer: NodeJS.Timeout | undefined;
+    const pageLoaded = await Promise.race([
+      session.loaded.then(() => true),
+      new Promise<boolean>((resolve) => (timer = setTimeout(() => resolve(false), opts.loadWaitMs ?? 4_000))),
+    ]);
+    if (timer) clearTimeout(timer);
+    return { expiresInMinutes: Math.round((session.expiresAt() - Date.now()) / 60_000), pageLoaded };
+  };
   return {
-    async open(target) {
-      current?.close();
-      const session = await start({ modules: opts.modules, version: opts.version, exchange: target.exchange, profile: target.profile });
-      current = session;
-      void session.done.then((summary) => {
-        if (current === session) current = undefined;
-        const lines = describeChanges(summary);
-        opts.log?.(`key registration page closed (${summary.reason}): ${lines.length ? lines.join(' | ') : 'nothing changed'}`);
-      });
-      try {
-        await opts.openBrowser(session.url);
-      } catch (err) {
-        session.close();
-        throw err;
-      }
-      let timer: NodeJS.Timeout | undefined;
-      const pageLoaded = await Promise.race([
-        session.loaded.then(() => true),
-        new Promise<boolean>((resolve) => (timer = setTimeout(() => resolve(false), opts.loadWaitMs ?? 4_000))),
-      ]);
-      if (timer) clearTimeout(timer);
-      return { expiresInMinutes: Math.round((session.expiresAt() - Date.now()) / 60_000), pageLoaded };
+    open(target) {
+      const mine = queue.then(() => openOne(target));
+      queue = mine.catch(() => undefined);
+      return mine;
     },
     close() {
       current?.close();
