@@ -2,13 +2,14 @@ import { createHash, randomBytes } from 'crypto';
 import { spawn, spawnSync, type ChildProcess } from 'child_process';
 import * as fs from 'fs';
 import * as net from 'net';
+import * as os from 'os';
 import * as path from 'path';
 import { isSensitiveSpec, resolveCredentials } from '../core/config';
 import { ActionableError } from '../core/errors';
 import { systemProgram, windowsProcessPath } from '../core/windows';
 import type { ExchangeModule } from '../core/types';
 import { credentialDestinationProblem, environmentNotDelivered, isReservedVariable, selectsEnvironment, type StrategyInfo } from './catalog';
-import { botDir, ensurePrivateDir, readJsonFile, writePrivateFile } from './paths';
+import { botDir, botsRoot, ensurePrivateDir, instancesRoot, readJsonFile, writePrivateFile } from './paths';
 import { runtimeExecutable, type InstalledRuntime } from './runtime';
 import type { BotDefinition } from './store';
 
@@ -257,7 +258,44 @@ export function botStatus(name: string, now: () => number = Date.now): BotStatus
   return { state: 'exited', ...common };
 }
 
-function freePort(): Promise<number> {
+/**
+ * The addresses of this machine, other than the loopback one, on which `port` accepts a connection — that is, where
+ * other machines on the same network can reach it. The bot program serves an HTTP port of its own for each bot and
+ * has no login on it; whether it answers only to this machine is up to that program, so it is looked at rather than
+ * assumed. A plain connect that is closed at once; nothing is sent.
+ */
+export async function reachableFromNetwork(port: number, addresses: string[] = networkAddresses(), timeoutMs = 300): Promise<string[]> {
+  const tries = addresses.map(
+    (host) =>
+      new Promise<string | undefined>((resolve) => {
+        const socket = net.connect({ host, port });
+        const done = (value: string | undefined) => {
+          socket.destroy();
+          resolve(value);
+        };
+        socket.setTimeout(timeoutMs, () => done(undefined));
+        socket.once('connect', () => done(host));
+        socket.once('error', () => done(undefined));
+      }),
+  );
+  return (await Promise.all(tries)).filter((host): host is string => host !== undefined);
+}
+
+/** This machine's IPv4 addresses on its networks (not 127.0.0.1). */
+export function networkAddresses(): string[] {
+  return Object.values(os.networkInterfaces())
+    .flatMap((list) => list ?? [])
+    .filter((a) => a.family === 'IPv4' && !a.internal)
+    .map((a) => a.address);
+}
+
+/** What to tell the person when a bot's port answers beyond this machine. */
+export function networkWarning(port: number, addresses: string[]): string {
+  return `the bot program's own port ${port} answers to other machines on this network (at ${addresses.join(', ')}). It has no login: anyone who can reach this computer there can call it. Keep this computer behind a firewall or on a network you trust`;
+}
+
+/** A port nothing listens on at this moment, as the system hands it out. */
+function systemPort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const server = net.createServer();
     server.once('error', reject);
@@ -266,6 +304,63 @@ function freePort(): Promise<number> {
       server.close(() => resolve(port));
     });
   });
+}
+
+/**
+ * The port for a bot: free now, and not the port of any other bot. "Free now" is not enough — the bot program opens
+ * its port seconds after it starts, so a port handed to one bot still looks free when the next bot asks.
+ */
+export async function freePort(taken: Set<number> = new Set(), ask: () => Promise<number> = systemPort): Promise<number> {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    const port = await ask();
+    if (!taken.has(port)) return port;
+  }
+  throw new ActionableError('no free port was found for the bot (every port the system offered belongs to another bot)');
+}
+
+/** The ports other bots were started with and have not been stopped since: theirs, whether or not they are open yet. */
+export function portsOfOtherBots(name: string): Set<number> {
+  const taken = new Set<number>();
+  let entries: string[];
+  try {
+    entries = fs.readdirSync(instancesRoot());
+  } catch {
+    return taken;
+  }
+  for (const other of entries) {
+    if (other === name) continue;
+    const run = readJsonFile<{ port?: unknown; stoppedAt?: unknown }>(path.join(instancesRoot(), other, 'run.json'));
+    if (run && typeof run.port === 'number' && !run.stoppedAt) taken.add(run.port);
+  }
+  return taken;
+}
+
+/** One port assignment at a time across all bots of this folder (a lock file; a start that died leaves one, which expires). */
+async function withPortLock<T>(fn: () => Promise<T>): Promise<T> {
+  const file = path.join(ensurePrivateDir(botsRoot()), 'ports.lock');
+  const giveUp = Date.now() + 15_000;
+  for (;;) {
+    try {
+      fs.closeSync(fs.openSync(file, 'wx', 0o600));
+      break;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+      let age = 0;
+      try {
+        age = Date.now() - fs.statSync(file).mtimeMs;
+      } catch {
+        continue; // released in between
+      }
+      if (age > 30_000) fs.rmSync(file, { force: true });
+      else if (Date.now() > giveUp) throw new ActionableError('another bot is being started right now', 'try again in a moment');
+      else await sleep(50);
+    }
+  }
+  try {
+    return await fn();
+  } finally {
+    fs.rmSync(file, { force: true });
+  }
 }
 
 /** The runtime looks for its settings (and writes its files) next to its own executable: give each bot its own copy of the name. */
@@ -306,6 +401,8 @@ export interface StartOptions {
   settleMs?: number;
   now?: () => Date;
   base?: Record<string, string>;
+  /** Ask the system for a port nothing listens on right now (default: `systemPort`). */
+  askPort?: () => Promise<number>;
 }
 
 export interface StartResult {
@@ -380,7 +477,20 @@ function lockStart(name: string): () => void {
 
 async function startLocked(def: BotDefinition, opts: StartOptions, now: () => Date): Promise<StartResult> {
   if (botStatus(def.name).state === 'running') throw new ActionableError(`bot ${def.name} is already running`, `2oolkit bot stop ${def.name} --yes`);
-  const port = await freePort();
+  // From choosing the port to recording it, one bot at a time: two bots started at the same moment must not be
+  // given the same port. (The wait that follows — has it stayed up? — is each bot's own.)
+  const begun = await withPortLock(() => begin(def, opts, now));
+  let timer: NodeJS.Timeout | undefined;
+  const exit = await Promise.race([begun.ended, new Promise<undefined>((resolve) => (timer = setTimeout(() => resolve(undefined), opts.settleMs ?? DEFAULT_SETTLE_MS)))]);
+  if (timer) clearTimeout(timer);
+  if (exit) return { started: false, version: begun.run.version, log: begun.run.log, exit };
+  begun.child.unref(); // from here on it is on its own
+  return { started: true, pid: begun.run.pid, port: begun.run.port, version: begun.run.version, log: begun.run.log };
+}
+
+/** Choose a port no other bot has, start the process and record it. */
+async function begin(def: BotDefinition, opts: StartOptions, now: () => Date): Promise<{ child: ChildProcess; run: RunState; ended: Promise<StartResult['exit']> }> {
+  const port = await freePort(portsOfOtherBots(def.name), opts.askPort);
   const launch = buildLaunch(def, opts.strategy, opts.modules, { port, base: opts.base });
 
   const dir = ensurePrivateDir(workDir(def.name));
@@ -402,13 +512,7 @@ async function startLocked(def: BotDefinition, opts: StartOptions, now: () => Da
   const sums = Object.fromEntries(launch.checked.map((c) => [c.id, fingerprintOf(salt, c.value)]));
   const run: RunState = { pid: child.pid ?? -1, startedAt: now().toISOString(), version: opts.runtime.version, port, executable, log, accounts: def.accounts, keyChecks: { salt, sums } };
   writePrivateFile(runFile(def.name), `${JSON.stringify(run, null, 2)}\n`);
-
-  let timer: NodeJS.Timeout | undefined;
-  const exit = await Promise.race([ended, new Promise<undefined>((resolve) => (timer = setTimeout(() => resolve(undefined), opts.settleMs ?? DEFAULT_SETTLE_MS)))]);
-  if (timer) clearTimeout(timer);
-  if (exit) return { started: false, version: run.version, log, exit };
-  child.unref(); // from here on it is on its own
-  return { started: true, pid: run.pid, port, version: run.version, log };
+  return { child, run, ended };
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

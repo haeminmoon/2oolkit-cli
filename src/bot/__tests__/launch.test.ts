@@ -1,11 +1,12 @@
 import { spawn } from 'child_process';
+import * as net from 'net';
 import * as fs from 'fs';
 import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setConfigValue } from '../../core/config';
 import { EXCHANGES } from '../../exchanges/registry';
 import { parseCatalog, strategyWithoutCatalog } from '../catalog';
-import { baseEnvironment, botStatus, buildLaunch, formatSettingsFile, readLog, readRun, redact, settingsFile, showableLog, startBot, stopBot } from '../launch';
+import { baseEnvironment, botStatus, buildLaunch, formatSettingsFile, freePort, networkAddresses, portsOfOtherBots, reachableFromNetwork, readLog, readRun, redact, settingsFile, showableLog, startBot, stopBot } from '../launch';
 import { botDir } from '../paths';
 import { requireStrategy } from '../plan';
 import type { InstalledRuntime } from '../runtime';
@@ -237,6 +238,41 @@ describe('bot launch: a real process (stand-in runtime)', () => {
     expect(botStatus('grid2').state).toBe('running');
   });
 
+  it('no two bots get the same port, also when the first one’s program has not opened its port yet', async () => {
+    // The bot program opens its port seconds after it starts, so the port of the first bot still looks free to the
+    // system when the second one asks. Here the system "offers" the first bot's port again, as it then would.
+    const a = await start(definition());
+    const offers = [a.port!, a.port!, a.port! + 1];
+    saveBot(definition({ name: 'grid2' }));
+    started.push('grid2');
+    const b = await startBot(definition({ name: 'grid2' }), { runtime, strategy: strategy('DEMO_GRID'), modules: EXCHANGES, settleMs: 300, askPort: async () => offers.shift()! });
+    expect(b.port).toBe(a.port! + 1);
+    expect(offers).toEqual([]);
+    expect(portsOfOtherBots('grid3')).toEqual(new Set([a.port!, b.port!]));
+    // a bot that was stopped has given its port back
+    await stopBot('grid1');
+    expect(portsOfOtherBots('grid3')).toEqual(new Set([b.port!]));
+    expect(await freePort(new Set([b.port!]), async () => a.port!)).toBe(a.port!);
+    await expect(freePort(new Set([7001]), async () => 7001)).rejects.toThrow(/no free port was found/);
+  });
+
+  it('four bots started at the same moment: four processes, four ports, four folders', async () => {
+    const names = ['p1', 'p2', 'p3', 'p4'];
+    for (const name of names) {
+      saveBot(definition({ name }));
+      started.push(name);
+    }
+    // a system that hands the same port out twice in a row, as it may while none of them is open yet
+    let asked = 0;
+    const askPort = async () => 41_000 + Math.floor(asked++ / 2);
+    const results = await Promise.all(names.map((name) => startBot(definition({ name }), { runtime, strategy: strategy('DEMO_GRID'), modules: EXCHANGES, settleMs: 300, askPort })));
+    expect(results.every((r) => r.started)).toBe(true);
+    expect(new Set(results.map((r) => r.port)).size).toBe(4);
+    expect(new Set(results.map((r) => r.pid)).size).toBe(4);
+    for (const name of names) expect(botStatus(name).state).toBe('running');
+    expect(fs.existsSync(path.join(path.dirname(botDir('p1')), '..', 'ports.lock'))).toBe(false);
+  });
+
   it('ignores a start record that does not describe a process of this bot', async () => {
     await start(definition());
     await stopBot('grid1');
@@ -355,5 +391,42 @@ describe('bot launch: a real process (stand-in runtime)', () => {
     setConfigValue('okx', 'secretKey', 'made-up-okx-secret-main-ROTATED', { profile: 'main', secret: true });
     await start(definition());
     expect(seenEnv('grid1').OKX_SECRET_KEY).toBe('made-up-okx-secret-main-ROTATED');
+  });
+});
+
+describe('bot launch: where a bot’s port answers', () => {
+  const listen = (host: string) =>
+    new Promise<net.Server>((resolve) => {
+      const server = net.createServer((socket) => socket.destroy());
+      server.listen(0, host, () => resolve(server));
+    });
+  const portOf = (server: net.Server) => (server.address() as net.AddressInfo).port;
+  const close = (server: net.Server) => new Promise<void>((resolve) => server.close(() => resolve()));
+
+  it('reports the addresses on which the port accepts a connection, and none for a port that is closed', async () => {
+    const server = await listen('127.0.0.1');
+    try {
+      // the address list is given here, so the mechanism is tested on any machine
+      expect(await reachableFromNetwork(portOf(server), ['127.0.0.1'])).toEqual(['127.0.0.1']);
+      expect(await reachableFromNetwork(portOf(server), [])).toEqual([]);
+    } finally {
+      await close(server);
+    }
+    const closed = await listen('127.0.0.1');
+    const port = portOf(closed);
+    await close(closed);
+    expect(await reachableFromNetwork(port, ['127.0.0.1'], 500)).toEqual([]);
+  });
+
+  it.skipIf(networkAddresses().length === 0)('a port opened on every interface is seen on this machine’s network address; one opened on loopback is not', async () => {
+    const everywhere = await listen('0.0.0.0');
+    const loopbackOnly = await listen('127.0.0.1');
+    try {
+      expect((await reachableFromNetwork(portOf(everywhere))).length).toBeGreaterThan(0);
+      expect(await reachableFromNetwork(portOf(loopbackOnly))).toEqual([]);
+    } finally {
+      await close(everywhere);
+      await close(loopbackOnly);
+    }
   });
 });

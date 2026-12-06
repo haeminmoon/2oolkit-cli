@@ -22,7 +22,7 @@ irm https://raw.githubusercontent.com/haeminmoon/2oolkit-cli/main/install.ps1 | 
 
 The script (read it first: [install.sh](install.sh), [install.ps1](install.ps1)) does four things:
 
-1. finds Node.js 20+ on the machine, or downloads the official one from nodejs.org for 2oolkit's own use;
+1. finds Node.js 22+ on the machine, or downloads the official one from nodejs.org for 2oolkit's own use;
 2. downloads the 2oolkit program — one file — from the latest [release](https://github.com/haeminmoon/2oolkit-cli/releases)
    and checks it against the release's checksum;
 3. creates the `2oolkit` command (in `~/.2oolkit/bin`, added to your PATH);
@@ -39,7 +39,7 @@ you take yourself: `2oolkit connect --allow-write --yes` (each change is still s
 Run the install line again to update.
 
 Without the script: `npm i -g https://github.com/haeminmoon/2oolkit-cli/releases/latest/download/2oolkit-cli.tgz`
-(needs Node.js 20+), then `2oolkit connect --yes`.
+(needs Node.js 22+), then `2oolkit connect --yes`.
 
 ```bash
 2oolkit exchanges                         # supported exchanges + credential status
@@ -217,9 +217,26 @@ downloads it, binds a strategy to accounts by profile name, and starts, watches 
   The process inherits a minimal environment, not the shell's. A key goes only into a variable named after its own
   exchange, whatever the catalog says. `bot logs` shows a line only when every key the bot ran with can be masked in
   it: after a key was replaced, the output is withheld until the bot is restarted.
-- **Where**: `~/.2oolkit/bots/` — `runtime/<version>/` and `instances/<name>/` (definition, settings file, logs, and
-  the files the strategy writes). A bot runs detached: it survives the terminal or AI client that started it, and
-  stops when the machine sleeps or restarts.
+- **Several bots**: each bot is its own process with its own folder, settings file, port and log, so any number can
+  run side by side — also the same strategy twice with different settings. Every command names the bot it is for
+  (`bot stop my-grid`); `bot list` shows them all with their state and port. Changing, stopping or removing one does
+  not touch another. Two bots on the same account are allowed, with a warning: they would trade against each other's
+  positions.
+
+  ```
+  ~/.2oolkit/bots/
+    runtime/<version>/        the downloaded program (one copy, however many bots use it)
+    instances/<name>/
+      bot.json                strategy, accounts by profile name, settings — never a key
+      run.json                the last start: process, port, version
+      work/                   the folder the program runs in: its setting.env and whatever the strategy writes
+      logs/                   what it printed, the last 10 runs
+  ```
+- **The program's own port**: the bot program serves an HTTP port for each bot, and that port has no login. Where it
+  answers is up to the program; `bot start`, `bot status` and `bot list` check and say so when it answers to other
+  machines on your network. Run bots on a computer behind a firewall or on a network you trust.
+- A bot runs detached: it survives the terminal or AI client that started it, and stops when the machine sleeps or
+  restarts.
 
 ## Library
 

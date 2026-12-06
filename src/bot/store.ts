@@ -65,8 +65,25 @@ export function saveBot(def: BotDefinition): void {
 }
 
 /** Delete the bot's folder: definition, settings file, logs and whatever the runtime wrote there. */
+/**
+ * Delete a bot's folder. A program that was stopped a moment ago can hold its folder a little longer (Windows does
+ * not let go of the folder a process ran in until the process is fully gone), so the removal is tried for a few
+ * seconds before it is reported as failed — with the folder named, so that nothing is left half-deleted unnoticed.
+ */
 export function deleteBot(name: string): void {
-  fs.rmSync(botDir(name), { recursive: true, force: true });
+  const dir = botDir(name);
+  const giveUp = Date.now() + 4_000;
+  for (;;) {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+      return;
+    } catch (err) {
+      if (Date.now() > giveUp) {
+        throw new ActionableError(`bot ${name} could not be removed completely: ${(err as NodeJS.ErrnoException).code ?? 'error'} on ${dir}`, 'a program may still be using that folder; try again in a moment');
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 150); // a short pause, then again
+    }
+  }
 }
 
 /** Names of the bots bound to one profile (whether running or not). */

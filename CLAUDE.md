@@ -4,7 +4,7 @@ One npm package (`@2oolkit/cli`), a trading toolkit: the `2oolkit` command for e
 module per exchange), a library that trading bots import directly, an MCP server (`2oolkit mcp`) and bot management
 (`2oolkit bot`).
 
-- TypeScript 5.9, CommonJS output (consuming bots are CJS), Node ≥ 20, tsup build, vitest tests, commander 14.
+- TypeScript 5.9, CommonJS output (consuming bots are CJS), Node ≥ 22, tsup build, vitest tests, commander 14.
 - `npm run typecheck` · `npm test` (offline) · `npm run test:live` (public endpoints, `LIVE=1`) · `npm run build` ·
   `npm run build:release` (the files of a release → `build/release/`)
 - `npx tsx src/index.ts <exchange> …` runs the full CLI; `npx tsx src/dev.ts <exchange> …` loads one exchange only.
@@ -204,6 +204,13 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   reports a bot that ended meanwhile as a failure with its last lines. State is `run.json` + a check that the pid
   still runs that executable in that folder (`isOurs`); a record whose log is outside the bot's `logs/` is ignored. `stop` signals the process group, then kills it; the runtime has no shutdown step, so open
   orders and positions stay — every stop says so.
+- Bots run side by side: everything of one bot is under `instances/<name>/` (definition, start record, `work/`,
+  `logs/`), it has its own process, port and start lock, and every command takes the bot's name. Nothing of one bot
+  may be read or written through another's folder; the one thing they share is the runtime download (hard-linked into
+  each `work/`). Two bots on one account are allowed and warned about.
+- The runtime's HTTP port has no login, and whether it answers beyond this machine is the runtime's doing. The CLI
+  looks (`reachableFromNetwork`: a connect to each of the machine's network addresses, nothing sent) and says so in
+  `bot start`, `status` and `list` (`networkWarning`). It cannot close the port; that is a change to the runtime.
 - A profile that a bot is bound to cannot be deleted or renamed (`assertProfileUnused`, called by `profiles`,
   `config unset` and the registration page).
 - Tests use a stand-in runtime and release server (`bot/__tests__/fixture.ts`): real downloads through an injected
@@ -255,7 +262,7 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
 
 ### Distribution (`install.sh`, `install.ps1`, `scripts/build-release.mjs`, `.github/workflows/release.yml`)
 - Users install with one line that runs `install.sh` (macOS, Linux) or `install.ps1` (Windows) from this repository.
-  The script uses the machine's Node.js 20+ or downloads the official one from nodejs.org into `~/.2oolkit/app`
+  The script uses the machine's Node.js 22+ or downloads the official one from nodejs.org into `~/.2oolkit/app`
   (checked against nodejs.org's checksums), downloads `2oolkit.cjs` from the release (checked against the release's
   `SHA256SUMS`), writes the `2oolkit` command into `~/.2oolkit/bin`, puts it on the PATH and runs `2oolkit connect`.
   No administrator rights; nothing is installed system-wide. Keep both scripts doing the same steps in the same order,
@@ -299,6 +306,10 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   co-author and tagger addresses are GitHub no-reply addresses (`git config publishguard.allowedemail <regex>` widens
   it for one clone; the no-reply address of the assistant that co-writes here is allowed as a co-author). An address
   in a pushed commit stays public.
+- Node.js versions (user decision, 2026-12-06): only lines that still get security fixes. `engines` names the oldest
+  one (22 today), the test matrix runs every supported line (22, 24, 26), the installers download the current LTS
+  line for 2oolkit's own use (`NODE_LINE`). When a line reaches its end of life (nodejs.org release schedule) it
+  leaves `engines`, the matrix and the build target together — no workaround is written for an unsupported line.
 - Platforms: `.github/workflows/test.yml` runs typecheck, build, the offline suite and the install scripts on Linux,
   macOS and Windows for every push. A test that depends on unix file modes or signals says so with a
   `process.platform` condition; nothing else may skip a platform. The bot tests' stand-in runtime is a script on unix

@@ -7,8 +7,8 @@ import { ActionableError } from '../core/errors';
 import { isJson, output, toJson, type OutputOptions } from '../core/output';
 import type { ExchangeModule } from '../core/types';
 import { isAccountVariable, isReservedVariable, normalizeStrategyId, runtimeExchanges, searchStrategies, SECRET_LIKE, type BotCatalog, type StrategyInfo } from '../bot/catalog';
-import { botStatus, readRun, showableLog, startBot, stopBot, writeSettingsFile, type BotStatus } from '../bot/launch';
-import { ensurePrivateDir, runtimeRoot, validateBotName } from '../bot/paths';
+import { botStatus, networkWarning, reachableFromNetwork, readRun, showableLog, startBot, stopBot, writeSettingsFile, type BotStatus } from '../bot/launch';
+import { botDir, ensurePrivateDir, runtimeRoot, validateBotName } from '../bot/paths';
 import { parseDotEnv } from './profiles';
 import { accountChoices, describeStrategy, planBot, resolveStrategy, summarizeStrategy, type BotPlan } from '../bot/plan';
 import {
@@ -36,6 +36,8 @@ export interface BotCommandDeps {
   settleMs?: number;
   /** Run this CLI again, detached, with the given arguments; returns its pid. */
   spawnSelf?: (args: string[], logFile: string) => number;
+  /** Which of this machine's network addresses a port answers on (default: a connect to each). */
+  reachable?: (port: number) => Promise<string[]>;
 }
 
 function spawnSelfDetached(args: string[], logFile: string): number {
@@ -113,7 +115,7 @@ function statusRow(def: BotDefinition, status: BotStatus) {
     accounts: Object.entries(def.accounts)
       .map(([slot, a]) => `${slot}=${a.exchange}:${a.profile}`)
       .join(', '),
-    ...(status.state === 'running' ? { uptimeMinutes: Math.round((status.uptimeSeconds ?? 0) / 60), pid: status.pid } : {}),
+    ...(status.state === 'running' ? { uptimeMinutes: Math.round((status.uptimeSeconds ?? 0) / 60), pid: status.pid, port: status.port } : {}),
     ...(status.startedAt ? { startedAt: status.startedAt } : {}),
     ...(status.stoppedAt ? { stoppedAt: status.stoppedAt } : {}),
     ...(status.version ? { runtime: status.version } : {}),
@@ -163,6 +165,7 @@ function startNote(strategy: StrategyInfo): string | undefined {
 
 export function registerBotCommands(program: Command, deps: BotCommandDeps = { modules: EXCHANGES }): void {
   const { modules } = deps;
+  const probe = deps.reachable ?? reachableFromNetwork;
   const bot = program
     .command('bot')
     .description('Automated trading bots on this computer: install the bot runtime, bind a strategy to accounts (profiles), start, watch and stop it');
@@ -178,12 +181,18 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
     const strategy = resolveStrategy(catalog, def.strategy, Object.keys(def.accounts));
     const result = await startBot(def, { runtime, strategy, modules, settleMs: deps.settleMs });
     if (result.started) {
+      // each bot is its own process in its own folder with its own port; whether that port answers beyond this
+      // computer is the bot program's doing, so it is looked at (it may not be open yet this early: `bot status` looks again)
+      const open = result.port ? await probe(result.port) : [];
       return {
         started: true,
         name: def.name,
         strategy: strategy.id,
         pid: result.pid,
+        port: result.port,
+        folder: botDir(def.name),
         runtime: result.version,
+        ...(open.length ? { warning: networkWarning(result.port!, open) } : {}),
         note: `it stayed up for the first seconds and now runs in the background; check \`2oolkit bot status ${def.name}\` and \`2oolkit bot logs ${def.name}\` again shortly — a strategy can still stop after its first requests. It stops when this computer sleeps or restarts.`,
       };
     }
@@ -429,15 +438,27 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
       }),
     );
 
-  readCommand(bot, 'list', 'Every bot defined on this computer and whether it is running').action(action(() => listBots().map((def) => statusRow(def, botStatus(def.name)))));
+  /** A running bot's row, with whether its port answers beyond this computer. Looked at for every running bot at once. */
+  const rowsWithNetwork = async (defs: BotDefinition[]) => {
+    const rows = defs.map((def) => ({ def, status: botStatus(def.name) }));
+    return Promise.all(
+      rows.map(async ({ def, status }) => {
+        const open = status.state === 'running' && status.port ? await probe(status.port) : [];
+        return { ...statusRow(def, status), ...(open.length ? { network: networkWarning(status.port!, open) } : {}) };
+      }),
+    );
+  };
+
+  readCommand(bot, 'list', 'Every bot defined on this computer, whether it is running, and the port of each').action(action(async () => rowsWithNetwork(listBots())));
 
   readCommand(bot, 'status <name>', 'One bot: state, accounts and settings').action(
-    action((name: string) => {
+    action(async (name: string) => {
       const def = loadBot(name);
       const status = botStatus(name);
+      const [row] = await rowsWithNetwork([def]);
       return {
-        ...statusRow(def, status),
-        ...(status.state === 'running' ? { port: status.port } : {}),
+        ...row,
+        folder: botDir(name),
         settings: def.settings,
         ...(status.state === 'exited' ? { note: `the process ended on its own; see \`2oolkit bot logs ${name}\`` } : {}),
       };
