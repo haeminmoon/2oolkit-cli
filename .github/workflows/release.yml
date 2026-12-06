@@ -1,0 +1,38 @@
+name: release
+
+# A version tag (v1.2.3) builds the release files from that commit, on GitHub, and publishes them:
+#   2oolkit.cjs       what the install scripts download
+#   2oolkit-cli.tgz   the npm package, for `npm i <url>`
+#   SHA256SUMS        what the install scripts check the download against
+# A tag with a hyphen (v1.2.3-rc.1) becomes a pre-release, which "latest" links skip.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: the tag is the version of the package
+        run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build:release
+      - name: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=""
+          case "$GITHUB_REF_NAME" in *-*) flags="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" build/release/2oolkit.cjs build/release/2oolkit-cli.tgz build/release/SHA256SUMS \
+            --title "$GITHUB_REF_NAME" --generate-notes $flags

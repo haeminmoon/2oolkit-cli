@@ -1,9 +1,11 @@
 name: test
 
-# Every push and pull request: typecheck, build and the offline test suite on the three platforms the CLI runs on.
-# No secret is used, and none is needed: the tests never contact an exchange with a key.
+# Every push and pull request: typecheck, build and the offline test suite on the three platforms the CLI runs on,
+# and the install scripts run for real on each of them. No secret is used, and none is needed: the tests never
+# contact an exchange with a key.
 on:
   push:
+    branches: ['**']
   pull_request:
 
 permissions:
@@ -32,4 +34,91 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      - run: npm run build:mcpb
+
+  install:
+    name: install script · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build:release
+
+      # The release files are served from this machine; everything else is what a user's machine would do,
+      # including the real Node.js download from nodejs.org in the second run.
+      - name: install.sh — with the machine's Node.js, then with its own
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory build/release &
+          sleep 2
+          export TOOLKIT_DOWNLOAD_BASE=http://127.0.0.1:8765 TOOLKIT_HOME="$RUNNER_TEMP/keys"
+
+          TOOLKIT_INSTALL_DIR="$RUNNER_TEMP/with machine node" TOOLKIT_NO_PATH=1 sh install.sh
+          "$RUNNER_TEMP/with machine node/bin/2oolkit" --version
+
+          TOOLKIT_INSTALL_DIR="$RUNNER_TEMP/own" TOOLKIT_OWN_NODE=1 sh install.sh
+          test -x "$RUNNER_TEMP/own/app/node"
+          grep -rF "$RUNNER_TEMP/own/bin" "$HOME/.profile" "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.zshrc" 2>/dev/null
+          # a machine with no Node.js on its PATH at all
+          env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" TOOLKIT_HOME="$RUNNER_TEMP/keys" "$RUNNER_TEMP/own/bin/2oolkit" --version
+          env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" TOOLKIT_HOME="$RUNNER_TEMP/keys" "$RUNNER_TEMP/own/bin/2oolkit" exchanges --json > /dev/null
+
+          # a file that does not match its checksum installs nothing
+          mkdir tampered && cp build/release/2oolkit.cjs tampered/ && echo "$(printf x | (sha256sum 2>/dev/null || shasum -a 256) | cut -d' ' -f1)  2oolkit.cjs" > tampered/SHA256SUMS
+          python3 -m http.server 8766 --bind 127.0.0.1 --directory tampered &
+          sleep 2
+          if TOOLKIT_DOWNLOAD_BASE=http://127.0.0.1:8766 TOOLKIT_INSTALL_DIR="$RUNNER_TEMP/tampered" TOOLKIT_NO_PATH=1 sh install.sh; then echo "a tampered download was installed"; exit 1; fi
+          test ! -e "$RUNNER_TEMP/tampered/app/2oolkit.cjs"
+
+      - name: install.ps1 — Windows PowerShell 5.1, the way a user runs it
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $server = Start-Process python -ArgumentList '-m','http.server','8765','--bind','127.0.0.1','--directory','build/release' -PassThru -WindowStyle Hidden
+          Start-Sleep -Seconds 3
+          $env:TOOLKIT_DOWNLOAD_BASE = 'http://127.0.0.1:8765'
+          $env:TOOLKIT_HOME = "$env:RUNNER_TEMP\keys"
+
+          $env:TOOLKIT_INSTALL_DIR = "$env:RUNNER_TEMP\with machine node"
+          $env:TOOLKIT_NO_PATH = '1'
+          Get-Content -Raw .\install.ps1 | Invoke-Expression
+          & "$env:TOOLKIT_INSTALL_DIR\bin\2oolkit.cmd" --version
+          if ($LASTEXITCODE -ne 0) { throw 'the installed command does not run' }
+
+          $env:TOOLKIT_INSTALL_DIR = "$env:RUNNER_TEMP\own"
+          $env:TOOLKIT_OWN_NODE = '1'
+          Remove-Item Env:TOOLKIT_NO_PATH
+          Get-Content -Raw .\install.ps1 | Invoke-Expression
+          if (-not (Test-Path "$env:RUNNER_TEMP\own\app\node.exe")) { throw 'node.exe was not installed' }
+          if (([Environment]::GetEnvironmentVariable('Path', 'User') -split ';') -notcontains "$env:RUNNER_TEMP\own\bin") { throw 'the PATH setting was not changed' }
+          # a machine with no Node.js on its PATH at all
+          $env:Path = "$env:SystemRoot\System32;$env:RUNNER_TEMP\own\bin"
+          & 2oolkit --version
+          if ($LASTEXITCODE -ne 0) { throw 'the installed command does not run with its own Node.js' }
+          & 2oolkit exchanges --json | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'the installed command failed' }
+          Stop-Process -Id $server.Id -Force
+
+      - name: install.ps1 — PowerShell 7
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $server = Start-Process python -ArgumentList '-m','http.server','8765','--bind','127.0.0.1','--directory','build/release' -PassThru -WindowStyle Hidden
+          Start-Sleep -Seconds 3
+          $env:TOOLKIT_DOWNLOAD_BASE = 'http://127.0.0.1:8765'
+          $env:TOOLKIT_HOME = "$env:RUNNER_TEMP\keys"
+          $env:TOOLKIT_INSTALL_DIR = "$env:RUNNER_TEMP\seven"
+          $env:TOOLKIT_NO_PATH = '1'
+          Get-Content -Raw .\install.ps1 | Invoke-Expression
+          & "$env:TOOLKIT_INSTALL_DIR\bin\2oolkit.cmd" --version
+          if ($LASTEXITCODE -ne 0) { throw 'the installed command does not run' }
+          Stop-Process -Id $server.Id -Force

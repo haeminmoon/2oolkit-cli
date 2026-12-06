@@ -1,0 +1,167 @@
+#!/bin/sh
+# 2oolkit installer for macOS and Linux.
+#
+#   curl -fsSL https://raw.githubusercontent.com/haeminmoon/2oolkit-cli/main/install.sh | sh
+#
+# What it does, in this order. Nothing needs administrator rights and nothing outside ~/.2oolkit is written,
+# except one line in your shell profile and the entry the AI tools keep for 2oolkit.
+#
+#   1. Finds Node.js 20 or newer. If there is none, downloads the official Node.js program for this machine from
+#      nodejs.org into ~/.2oolkit/app, checked against the checksums nodejs.org publishes. Only 2oolkit uses it.
+#   2. Downloads the 2oolkit program (one file) from this project's GitHub release and checks it against the
+#      checksum published with that release.
+#   3. Creates the `2oolkit` command in ~/.2oolkit/bin and puts that folder on your PATH.
+#   4. Connects 2oolkit to Claude Code and Codex if they are installed: read-only. Letting the AI trade is a
+#      separate step you take yourself (`2oolkit connect --allow-write --yes`).
+#
+# Settings, as environment variables:
+#   TOOLKIT_VERSION       a release tag such as v0.1.0 (default: the latest release)
+#   TOOLKIT_INSTALL_DIR   where to install (default: ~/.2oolkit)
+#   TOOLKIT_OWN_NODE=1    download Node.js for 2oolkit even if this machine has one
+#   TOOLKIT_NO_PATH=1     do not touch the shell profile
+#   TOOLKIT_NO_CONNECT=1  do not connect to the AI tools
+#
+# Run it again to update. To remove: `2oolkit connect --remove --yes`, then delete ~/.2oolkit/app and ~/.2oolkit/bin
+# (your keys and settings are in ~/.2oolkit as well — delete the whole folder only if you want those gone too).
+set -eu
+
+REPO="haeminmoon/2oolkit-cli"
+NODE_LINE="latest-v22.x"
+
+say() { printf '%s\n' "$*"; }
+fail() {
+  printf '\n2oolkit was not installed: %s\n' "$*" >&2
+  exit 1
+}
+
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | awk '{print $1}'
+  else
+    fail "no sha256sum or shasum command to check the downloads with"
+  fi
+}
+
+# usage: fetch <url> <file> — follows redirects, fails on an HTTP error, never prints the body
+fetch() {
+  curl --fail --location --silent --show-error --proto '=https,http' "$1" --output "$2" || fail "could not download $1"
+}
+
+node_is_new_enough() {
+  [ "$("$1" -p 'Number(process.versions.node.split(".")[0]) >= 20 ? "yes" : "no"' 2>/dev/null)" = "yes" ]
+}
+
+main() {
+  command -v curl >/dev/null 2>&1 || fail "curl is needed to download the files (install curl and run this again)"
+
+  case "$(uname -s)" in
+    Darwin) os="darwin" ;;
+    Linux) os="linux" ;;
+    *) fail "this script is for macOS and Linux; on Windows use install.ps1 in PowerShell" ;;
+  esac
+  case "$(uname -m)" in
+    x86_64 | amd64) arch="x64" ;;
+    arm64 | aarch64) arch="arm64" ;;
+    *) fail "unsupported processor: $(uname -m)" ;;
+  esac
+
+  root="${TOOLKIT_INSTALL_DIR:-$HOME/.2oolkit}"
+  app="$root/app"
+  bin="$root/bin"
+  tmp="$(mktemp -d)"
+  trap 'rm -rf "$tmp"' EXIT
+  mkdir -p "$app" "$bin"
+  chmod 700 "$root" 2>/dev/null || true
+
+  # ── 1. Node.js ──────────────────────────────────────────────────────────────────────────────────────────────────────
+  node=""
+  if [ -z "${TOOLKIT_OWN_NODE:-}" ] && command -v node >/dev/null 2>&1 && node_is_new_enough "$(command -v node)"; then
+    node="$(command -v node)"
+    say "Node.js: using the one on this machine ($("$node" --version), $node)"
+  elif [ -z "${TOOLKIT_OWN_NODE:-}" ] && [ -x "$app/node" ] && node_is_new_enough "$app/node"; then
+    node="$app/node"
+    say "Node.js: using the one installed for 2oolkit earlier ($("$node" --version))"
+  else
+    say "Node.js: downloading the official program for $os-$arch from nodejs.org (for 2oolkit only) ..."
+    fetch "https://nodejs.org/dist/$NODE_LINE/SHASUMS256.txt" "$tmp/node-sums"
+    line="$(grep -E " node-v[0-9.]+-$os-$arch\.tar\.gz\$" "$tmp/node-sums" | head -n 1)"
+    [ -n "$line" ] || fail "nodejs.org lists no Node.js for $os-$arch"
+    want="${line%% *}"
+    file="${line##* }"
+    fetch "https://nodejs.org/dist/$NODE_LINE/$file" "$tmp/node.tar.gz"
+    [ "$(sha256_of "$tmp/node.tar.gz")" = "$want" ] || fail "the Node.js download does not match the checksum nodejs.org publishes"
+    tar -xzf "$tmp/node.tar.gz" -C "$tmp" "${file%.tar.gz}/bin/node"
+    mv -f "$tmp/${file%.tar.gz}/bin/node" "$app/node"
+    chmod 755 "$app/node"
+    node="$app/node"
+    node_is_new_enough "$node" || fail "the downloaded Node.js does not run on this machine"
+    say "Node.js: $("$node" --version) installed in $app"
+  fi
+
+  # ── 2. the 2oolkit program ──────────────────────────────────────────────────────────────────────────────────────────
+  version="${TOOLKIT_VERSION:-latest}"
+  if [ "$version" = "latest" ]; then
+    base="https://github.com/$REPO/releases/latest/download"
+  else
+    base="https://github.com/$REPO/releases/download/$version"
+  fi
+  base="${TOOLKIT_DOWNLOAD_BASE:-$base}" # for trying the script against files that are not released yet
+  say "2oolkit: downloading from $base ..."
+  fetch "$base/SHA256SUMS" "$tmp/SHA256SUMS"
+  fetch "$base/2oolkit.cjs" "$tmp/2oolkit.cjs"
+  want="$(awk '$2 == "2oolkit.cjs" { print $1 }' "$tmp/SHA256SUMS")"
+  [ -n "$want" ] || fail "the release publishes no checksum for 2oolkit.cjs"
+  [ "$(sha256_of "$tmp/2oolkit.cjs")" = "$want" ] || fail "the 2oolkit download does not match the checksum of its release"
+  installed="$("$node" "$tmp/2oolkit.cjs" --version 2>/dev/null)" || fail "the downloaded program does not start with $node"
+  mv -f "$tmp/2oolkit.cjs" "$app/2oolkit.cjs"
+  chmod 644 "$app/2oolkit.cjs"
+
+  # ── 3. the command ──────────────────────────────────────────────────────────────────────────────────────────────────
+  printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$node" "$app/2oolkit.cjs" > "$bin/2oolkit"
+  chmod 755 "$bin/2oolkit"
+  say "2oolkit $installed installed: $bin/2oolkit"
+
+  on_path="no"
+  case ":$PATH:" in *":$bin:"*) on_path="yes" ;; esac
+  if [ "$on_path" = "no" ] && [ -z "${TOOLKIT_NO_PATH:-}" ]; then
+    case "${SHELL:-}" in
+      */zsh) profile="$HOME/.zshrc" ;;
+      */bash) if [ "$os" = "darwin" ]; then profile="$HOME/.bash_profile"; else profile="$HOME/.bashrc"; fi ;;
+      *) profile="$HOME/.profile" ;;
+    esac
+    if [ -f "$profile" ] && grep -F "$bin" "$profile" >/dev/null 2>&1; then
+      say "PATH: $profile already has it"
+    else
+      printf '\n# 2oolkit\nexport PATH="%s:$PATH"\n' "$bin" >> "$profile"
+      say "PATH: added $bin to $profile — open a new terminal window to use the 2oolkit command"
+    fi
+  fi
+
+  # ── 4. the AI tools ─────────────────────────────────────────────────────────────────────────────────────────────────
+  if [ -z "${TOOLKIT_NO_CONNECT:-}" ]; then
+    say ""
+    if "$bin/2oolkit" connect --yes > "$tmp/connect.out" 2> "$tmp/connect.err"; then
+      say "Connected to the AI tools on this machine (read-only):"
+      sed 's/^/  /' "$tmp/connect.out"
+    else
+      say "Not connected to an AI tool yet:"
+      sed 's/^/  /' "$tmp/connect.err"
+      say "  After installing Claude Code or Codex, run: 2oolkit connect --yes"
+    fi
+  fi
+
+  say ""
+  say "Next:"
+  say "  1. open a new terminal window"
+  say "  2. register your exchange keys:  2oolkit setup"
+  say "  3. start Claude Code or Codex and ask, for example: \"show my balances\""
+  say ""
+  say "Good to know: orders placed through 2oolkit on Hyperliquid and Pacifica pay a builder fee of 1 bp (0.01%)"
+  say "that supports the project. It can be turned off: see \"Builder codes and fees\" in the README,"
+  say "https://github.com/$REPO#builder-codes-and-fees"
+}
+
+# Everything runs from here, so a download that was cut off mid-way runs nothing.
+main "$@"

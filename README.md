@@ -6,12 +6,42 @@ orders, positions and trading bots.
 Supported: Hyperliquid, Lighter, GRVT, Pacifica, Backpack, Flipster, QFEX, Arcus, Variational, OKX, Bybit, Binance,
 Upbit, Bithumb, Kiwoom Securities (키움증권), Toss Securities (토스증권).
 
+## Install
+
+One line, no administrator rights. macOS and Linux, in Terminal:
+
 ```bash
-npx github:haeminmoon/2oolkit-cli exchanges    # run it straight from this repository (the first run builds it; Node 20+, git)
+curl -fsSL https://raw.githubusercontent.com/haeminmoon/2oolkit-cli/main/install.sh | sh
+```
 
-# install the `2oolkit` command: two steps, because npm does not build a repository during a global install
-npm pack github:haeminmoon/2oolkit-cli && npm i -g ./2oolkit-cli-*.tgz
+Windows, in PowerShell:
 
+```powershell
+irm https://raw.githubusercontent.com/haeminmoon/2oolkit-cli/main/install.ps1 | iex
+```
+
+The script (read it first: [install.sh](install.sh), [install.ps1](install.ps1)) does four things:
+
+1. finds Node.js 20+ on the machine, or downloads the official one from nodejs.org for 2oolkit's own use;
+2. downloads the 2oolkit program — one file — from the latest [release](https://github.com/haeminmoon/2oolkit-cli/releases)
+   and checks it against the release's checksum;
+3. creates the `2oolkit` command (in `~/.2oolkit/bin`, added to your PATH);
+4. connects 2oolkit to **Claude Code** and **Codex** when they are installed — read-only.
+
+Then, in a new terminal window:
+
+```bash
+2oolkit setup            # register your exchange keys on a page in your browser; they stay on this computer
+```
+
+and ask the AI tool, for example, "show my balances on OKX". Letting it place orders and run bots is a separate step
+you take yourself: `2oolkit connect --allow-write --yes` (each change is still shown to you and needs your approval).
+Run the install line again to update.
+
+Without the script: `npm i -g https://github.com/haeminmoon/2oolkit-cli/releases/latest/download/2oolkit-cli.tgz`
+(needs Node.js 20+), then `2oolkit connect --yes`.
+
+```bash
 2oolkit exchanges                         # supported exchanges + credential status
 2oolkit okx market ticker BTC-USDT-SWAP
 2oolkit upbit market candles KRW-BTC -i 240m --count 5
@@ -32,8 +62,8 @@ and no fee.
 | QFEX | Builder code `cb07663a-bcf5-49c5-acc2-96f5d5b062de` on trading sessions. | No extra fee: QFEX shares its own trading fee with the builder. Builder attribution takes the place of referral rebates on those trades. | `2oolkit config set qfex builderCode none` |
 | GRVT | Broker tag `2OOLKIT` on orders (attribution only). | Nothing | `2oolkit config set grvt broker none` |
 
-The same defaults apply through `2oolkit mcp`, the Claude Desktop extension (turn them off on the key registration
-page, under the exchange's advanced settings) and the library clients: `HyperliquidClient` options `builder: null`,
+The same defaults apply through `2oolkit mcp` (turn them off on the key registration page, under the exchange's
+advanced settings) and the library clients: `HyperliquidClient` options `builder: null`,
 `referralCode: null`, `autoSetup: false`; `QfexClient` `builderCode: null`; `GrvtClient` `broker: ''`; `PacificaClient`
 attaches a code only when you pass `builderCode`. The dry-run preview of a Hyperliquid order names the builder, the fee
 and the one-time setup before anything is sent.
@@ -96,21 +126,21 @@ running as your user can ask the store the same way this CLI does. Give API keys
 Every state-changing command (orders, cancels, leverage, transfers, withdrawals, key management) is a **dry run**
 that prints the exact request unless `--yes` is given. Add `--json` to any command for machine-readable output.
 
-## MCP (Claude Code, Claude Desktop)
+## AI tools (Claude Code, Codex)
 
-`2oolkit mcp` serves this CLI to an AI client over the Model Context Protocol (stdin/stdout). It uses the profiles
-stored on the machine it runs on; keys never pass through the chat.
+`2oolkit mcp` serves this CLI to an AI tool over the Model Context Protocol (stdin/stdout). It uses the profiles
+stored on the machine it runs on; keys never pass through the chat. `2oolkit connect` registers it with the tools
+installed on the machine, through each tool's own command:
 
 ```bash
-claude mcp add 2oolkit -- 2oolkit mcp                        # Claude Code, this machine, read-only
-claude mcp add 2oolkit -- 2oolkit mcp --allow-write          # + orders, positions and bots, each change confirmed
-claude mcp add 2oolkit-server -- ssh user@host 2oolkit mcp   # the accounts of a server, over SSH (no open port)
+2oolkit connect --yes                  # Claude Code and Codex, whichever is installed: read-only
+2oolkit connect --allow-write --yes    # + orders, positions and bots, each change previewed and confirmed
+2oolkit connect claude --yes           # only one of them
+2oolkit connect --remove --yes         # disconnect
 ```
 
-Claude Desktop: install the extension — `npm run build:mcpb` writes `build/2oolkit-<version>.mcpb`; open that file
-with Claude Desktop (macOS for now). No Node or terminal is needed on the user's side, and "Allow orders" in the
-extension's settings is `--allow-write`. Or by hand in `claude_desktop_config.json`:
-`{ "mcpServers": { "2oolkit": { "command": "2oolkit", "args": ["mcp"] } } }`
+Any other MCP client: run `2oolkit mcp` as a stdio server. The accounts of a server, over SSH and with no open port:
+`claude mcp add 2oolkit-server -- ssh user@host 2oolkit mcp`.
 
 | tool | what it does |
 |---|---|
@@ -167,8 +197,9 @@ const okx = new OkxClient({ apiKey, secretKey, passphrase });
 const ticker = await okx.getTicker({ instId: 'BTC-USDT-SWAP' });
 ```
 
-Add it to a project with `npm i github:haeminmoon/2oolkit-cli` (append `#<tag or commit>` to pin a version); the
-package name stays `@2oolkit/cli`.
+Add it to a project with `npm i https://github.com/haeminmoon/2oolkit-cli/releases/latest/download/2oolkit-cli.tgz`
+(or a version: `…/releases/download/v0.1.0/2oolkit-cli.tgz`), or straight from the repository with
+`npm i github:haeminmoon/2oolkit-cli`; the package name stays `@2oolkit/cli`.
 
 Clients never read files or environment variables themselves. To use a profile stored by the CLI:
 

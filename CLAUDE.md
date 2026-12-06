@@ -6,14 +6,14 @@ module per exchange), a library that trading bots import directly, an MCP server
 
 - TypeScript 5.9, CommonJS output (consuming bots are CJS), Node ≥ 20, tsup build, vitest tests, commander 14.
 - `npm run typecheck` · `npm test` (offline) · `npm run test:live` (public endpoints, `LIVE=1`) · `npm run build` ·
-  `npm run build:mcpb` (Claude Desktop extension → `build/2oolkit-<version>.mcpb`)
+  `npm run build:release` (the files of a release → `build/release/`)
 - `npx tsx src/index.ts <exchange> …` runs the full CLI; `npx tsx src/dev.ts <exchange> …` loads one exchange only.
 
 ## Layout
 
 ```
 src/
-├── index.ts               CLI entry: `exchanges`, `config`, `profiles`, `setup`, `bot`, `mcp`, then one command group per exchange (each with `-P/--profile`)
+├── index.ts               CLI entry: `exchanges`, `config`, `profiles`, `setup`, `connect`, `bot`, `mcp`, then one command group per exchange (each with `-P/--profile`)
 ├── lib.ts                 library exports: core, a namespace per exchange (`okx.*`), main clients by name, `loadCredentials`
 ├── credentials.ts         `loadCredentials(exchange, profile?)` for bots (the only library entry that reads stored keys)
 ├── dev.ts                 single-exchange dev entry
@@ -22,6 +22,7 @@ src/
 ├── commands/setup.ts      `2oolkit setup [exchange]`: key registration page in the browser
 ├── commands/bot.ts        `2oolkit bot install|runtime|strategies|create|set|start|stop|remove|list|status|logs`
 ├── commands/mcp.ts        `2oolkit mcp [--allow-write]`: wires the MCP server to the registry, runner, audit log and key setup
+├── commands/connect.ts    `2oolkit connect [claude|codex] [--allow-write] [--remove]`: registers the MCP server with AI tools
 ├── bot/                   bots: catalog.ts (strategy catalog format + search), runtime.ts (release lookup, verified download),
 │                          store.ts (bot definitions), plan.ts (request → definition or what is undecided),
 │                          launch.ts (environment, settings file, detached process, status, logs), paths.ts
@@ -47,8 +48,9 @@ src/
     └── <id>/              one folder per exchange (contract below). `upbit/` is the model module.
 ```
 
-Outside `src/`: `mcpb/manifest.json` (Claude Desktop extension manifest) and `scripts/build-mcpb.mjs` (builds the extension), and
-`scripts/publish-guard.mjs` with `.githooks/pre-commit` (what may not be committed, see Testing).
+Outside `src/`: `install.sh` / `install.ps1` (what users run), `scripts/build-release.mjs` (the release files),
+`.github/workflows/` (tests on three platforms; a version tag publishes a release), and `scripts/publish-guard.mjs`
+with `.githooks/` (what may not be committed, see Testing).
 
 ## Exchange module contract
 
@@ -172,7 +174,7 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   A new CLI command is reachable through MCP with no MCP change; what it may do is decided by
   `classify()` in `catalog.ts` from its path: reads run; a write runs only if a path segment is one of
   `order|position|algo|twap|stop|conditional`; every other write, and anything under `stream` / `raw` / `raw-ws` at any
-  depth, is blocked. `config`, `profiles`, `setup`, `bot` and `mcp` itself are not under an exchange and so are never
+  depth, is blocked. `config`, `profiles`, `setup`, `connect`, `bot` and `mcp` itself are not under an exchange and so are never
   reachable through these tools.
   Keep it that way: name a new trading write group with one of those segments, and never widen the list to a group
   that moves funds or manages keys (`catalog.test.ts` scans every exposed write for such names).
@@ -190,12 +192,25 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   write to stdout; diagnostics go to stderr.
 - The protocol layer is hand-written on purpose (no runtime dependency in the process that reaches keys).
   `sdk-client.test.ts` drives the real server with the official SDK client, a devDependency used only there.
-- Claude Desktop extension: `scripts/build-mcpb.mjs` compiles the CLI and every dependency into one file (an installed
-  extension has no `node_modules`), writes the licenses of exactly what was compiled in, and packs with the official
-  packer. `mcpb/manifest.json` must list the server's tools and may never declare a `sensitive` setting — keys are not
-  entered in the host's form (`manifest.test.ts`). Its only setting is "Allow orders" → `TOOLKIT_MCP_ALLOW_WRITE`
-  (orders, positions and bot control).
-  `platforms` lists only systems whose keys go to a secret store of the operating system: `darwin` and `win32`.
+- `2oolkit connect` (`commands/connect.ts`) registers the server with the AI command-line tools on the machine (Claude
+  Code, Codex) through each tool's own `mcp add`, by absolute path of this installation (its Node and its entry file),
+  read-only unless `--allow-write`. It is a top-level command, so no AI tool reaches it through the server. A new tool
+  is one entry in `AGENT_TOOLS`; check its real command in a throwaway config folder (`CLAUDE_CONFIG_DIR`,
+  `CODEX_HOME`) before adding it.
+
+### Distribution (`install.sh`, `install.ps1`, `scripts/build-release.mjs`, `.github/workflows/release.yml`)
+- Users install with one line that runs `install.sh` (macOS, Linux) or `install.ps1` (Windows) from this repository.
+  The script uses the machine's Node.js 20+ or downloads the official one from nodejs.org into `~/.2oolkit/app`
+  (checked against nodejs.org's checksums), downloads `2oolkit.cjs` from the release (checked against the release's
+  `SHA256SUMS`), writes the `2oolkit` command into `~/.2oolkit/bin`, puts it on the PATH and runs `2oolkit connect`.
+  No administrator rights; nothing is installed system-wide. Keep both scripts doing the same steps in the same order,
+  each short enough to read before running, and wrapped in one function called on the last line.
+- A release is made by pushing a version tag: the workflow builds on GitHub and publishes `2oolkit.cjs` (the whole CLI
+  in one file, licenses of what is compiled in at its end), `2oolkit-cli.tgz` (the npm package) and `SHA256SUMS`. The
+  tag must equal the version in `package.json`. Nobody uploads a release file by hand.
+- The install scripts run for real on Linux, macOS and Windows in `test.yml` (machine's Node, own Node, a tampered
+  download, Windows PowerShell 5.1 and PowerShell 7). There is no Claude Desktop extension: it was removed in favour of
+  this path (user decision, 2026-12-06).
 
 ### Testing
 - `src/__tests__/setup-env.ts` runs before every test file: empty temp `TOOLKIT_HOME`, credential env vars and
@@ -220,7 +235,7 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   author and committer address is a GitHub no-reply address (`git config publishguard.allowedemail <regex>` widens it
   for one clone). An address in a pushed commit stays public. With several worktrees, point `core.hooksPath` at the
   absolute path of the main checkout's `.githooks`, so branches that predate the hooks are covered as well.
-- Platforms: `.github/workflows/test.yml` runs typecheck, build, the offline suite and the extension build on Linux,
+- Platforms: `.github/workflows/test.yml` runs typecheck, build, the offline suite and the install scripts on Linux,
   macOS and Windows for every push. A test that depends on unix file modes or signals says so with a
   `process.platform` condition; nothing else may skip a platform. The bot tests' stand-in runtime is a script on unix
   and a small compiled executable on Windows (`bot/__tests__/fixture.ts`). `.gitattributes` keeps every checkout on LF.
@@ -255,7 +270,7 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
 - Builder/referral codes have defaults, each exposed as a non-secret setting that turns it off. Where the exchange
   charges a builder fee (Hyperliquid, Pacifica) the default is 1 bp, and the approval the CLI asks for is that fee, not
   more. Everything a default attaches, what it costs and how to turn it off is stated in the README section "Builder
-  codes and fees" and in the extension's description; `fee-disclosure.test.ts` fails when a default is not named there.
+  codes and fees" and in what the install scripts print; `fee-disclosure.test.ts` fails when a default is not named there.
   Change a default, the README table and that test together.
 - Binance is built from the current official docs.
 - ethers is a devDependency bundled into `dist` (`tsup.config.ts` `noExternal`), so consumers never install it or its

@@ -35,7 +35,7 @@
   "scripts": {
     "build": "tsup",
     "prepare": "npm run build",
-    "build:mcpb": "node scripts/build-mcpb.mjs",
+    "build:release": "node scripts/build-release.mjs",
     "dev": "tsx src/index.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

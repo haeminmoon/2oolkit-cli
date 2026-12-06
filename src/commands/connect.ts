@@ -1,0 +1,147 @@
+import { spawnSync } from 'child_process';
+import * as fs from 'fs';
+import { Command } from 'commander';
+import { action, writeCommand } from '../core/cli';
+import { ActionableError } from '../core/errors';
+import { isJson, type OutputOptions } from '../core/output';
+
+/**
+ * `2oolkit connect`: registers this CLI's MCP server (`2oolkit mcp`) with the AI command-line tools installed on this
+ * machine, through each tool's own command, so nobody edits a config file by hand.
+ *
+ * What is registered is this very installation by absolute path — the Node that runs it and its entry file — because
+ * the tool starts the server later, in its own environment, where `2oolkit` may not be on the PATH. Registering again
+ * replaces the earlier entry: that is how orders are turned on (`--allow-write`) or off.
+ */
+export const SERVER_NAME = '2oolkit';
+
+export interface AgentTool {
+  id: 'claude' | 'codex';
+  title: string;
+  bin: string;
+  /** Arguments that register `command` as the server, for every project of this user. */
+  add(command: string[]): string[];
+  remove: string[];
+  /** Where to get the tool, for the message shown when none is installed. */
+  install: string;
+}
+
+export const AGENT_TOOLS: AgentTool[] = [
+  {
+    id: 'claude',
+    title: 'Claude Code',
+    bin: 'claude',
+    add: (command) => ['mcp', 'add', '--scope', 'user', SERVER_NAME, '--', ...command],
+    remove: ['mcp', 'remove', '--scope', 'user', SERVER_NAME],
+    install: 'https://claude.com/claude-code',
+  },
+  {
+    id: 'codex',
+    title: 'Codex',
+    bin: 'codex',
+    add: (command) => ['mcp', 'add', SERVER_NAME, '--', ...command],
+    remove: ['mcp', 'remove', SERVER_NAME],
+    install: 'https://developers.openai.com/codex/cli',
+  },
+];
+
+export type ToolRunner = (bin: string, args: string[]) => { status: number | null; stdout: string; stderr: string; missing: boolean };
+
+/** Quote one argument for cmd.exe: the tools are `.cmd` shims there, which only the shell can start. */
+const quoteForCmd = (arg: string) => `"${arg.replace(/"/g, '\\"')}"`;
+
+const defaultRunner: ToolRunner = (bin, args) => {
+  const windows = process.platform === 'win32';
+  const r = windows
+    ? spawnSync(bin, args.map(quoteForCmd), { encoding: 'utf8', shell: true, windowsHide: true, timeout: 60_000 })
+    : spawnSync(bin, args, { encoding: 'utf8', timeout: 60_000 });
+  const stderr = r.stderr ?? '';
+  // Through cmd.exe a missing program is exit 1 with "is not recognized…"; without a shell it is ENOENT.
+  const missing = (r.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT' || (windows && r.status !== 0 && /is not recognized|cannot find the path/i.test(stderr));
+  return { status: r.status, stdout: r.stdout ?? '', stderr, missing };
+};
+
+/** The command a tool has to run to start this installation's server. */
+export function serverCommand(allowWrite: boolean, execPath = process.execPath, execArgv = process.execArgv, entry = process.argv[1]): string[] {
+  let file = entry;
+  try {
+    file = fs.realpathSync(entry);
+  } catch {
+    // keep what was given
+  }
+  return [execPath, ...execArgv, file, 'mcp', ...(allowWrite ? ['--allow-write'] : [])];
+}
+
+const firstLine = (text: string) =>
+  text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .find(Boolean) ?? '';
+
+export interface ConnectDeps {
+  run?: ToolRunner;
+  command?: (allowWrite: boolean) => string[];
+}
+
+export function registerConnectCommand(program: Command, deps: ConnectDeps = {}): void {
+  const run = deps.run ?? defaultRunner;
+  const commandFor = deps.command ?? ((allowWrite: boolean) => serverCommand(allowWrite));
+
+  writeCommand(program, 'connect [tool]', `Connect 2oolkit to the AI command-line tools on this machine (${AGENT_TOOLS.map((t) => t.title).join(', ')}): registers "2oolkit mcp" with each one found`)
+    .option('--allow-write', 'let the AI place and cancel orders, change positions and control bots; every change is previewed and needs your confirmation. Without it the AI can only read')
+    .option('--remove', 'disconnect instead')
+    .action(
+      action(async (tool: string | undefined, opts: OutputOptions & { allowWrite?: boolean; remove?: boolean; yes?: boolean }) => {
+        if (tool && !AGENT_TOOLS.some((t) => t.id === tool)) throw new ActionableError(`unknown tool "${tool}"`, `one of: ${AGENT_TOOLS.map((t) => t.id).join(', ')} (or none, for every tool that is installed)`);
+        const wanted = AGENT_TOOLS.filter((t) => !tool || t.id === tool);
+        const found = wanted.filter((t) => {
+          const r = run(t.bin, ['--version']);
+          return !r.missing && r.status === 0;
+        });
+        if (found.length === 0) {
+          throw new ActionableError(
+            tool ? `${wanted[0].title} is not installed on this machine (no "${wanted[0].bin}" command)` : 'no AI command-line tool was found on this machine',
+            `install one, then run this again: ${wanted.map((t) => `${t.title} ${t.install}`).join('  /  ')}`,
+          );
+        }
+        const allowWrite = !!opts.allowWrite;
+        const command = commandFor(allowWrite);
+        const access = allowWrite ? 'orders, positions and bots, each change confirmed by you' : 'read-only';
+        if (!opts.yes) {
+          return {
+            dryRun: true,
+            [opts.remove ? 'disconnect' : 'connect']: found.map((t) => t.title),
+            ...(opts.remove ? {} : { access, server: command }),
+            hint: 'add --yes to do it',
+          };
+        }
+
+        const results = found.map((t) => {
+          // A tool refuses a name it already has: take the old entry out first (a missing one is not an error worth showing).
+          const removed = run(t.bin, t.remove);
+          if (opts.remove) return { tool: t.title, connected: false, ...(removed.status === 0 ? {} : { note: firstLine(removed.stderr || removed.stdout) }) };
+          const added = run(t.bin, t.add(command));
+          if (added.status !== 0) return { tool: t.title, connected: false, error: firstLine(added.stderr || added.stdout) || `exit ${added.status}` };
+          return { tool: t.title, connected: true, access };
+        });
+        if (!opts.remove && results.every((r) => !r.connected)) {
+          throw new ActionableError(`could not connect: ${results.map((r) => `${r.tool}: ${'error' in r ? r.error : 'failed'}`).join('; ')}`, `try the tool's own command: ${found[0].bin} ${found[0].add(command).join(' ')}`);
+        }
+        const next = opts.remove
+          ? []
+          : [
+              'register your exchange keys: 2oolkit setup',
+              `start ${results.filter((r) => r.connected).map((r) => r.tool).join(' or ')} and ask, for example: "show my balances"`,
+              allowWrite ? 'to go back to read-only: 2oolkit connect --yes' : 'to let the AI trade as well: 2oolkit connect --allow-write --yes',
+            ];
+        if (isJson(opts)) return { results, ...(next.length ? { next } : {}) };
+        // For a person: one line per tool, then the one thing they may want to change.
+        for (const r of results) {
+          const state = opts.remove ? 'disconnected' : r.connected ? `connected (${access})` : `not connected: ${'error' in r ? r.error : 'failed'}`;
+          console.log(`${r.tool}: ${state}`);
+        }
+        if (next.length) console.log(next[2][0].toUpperCase() + next[2].slice(1));
+        return undefined;
+      }),
+    );
+}

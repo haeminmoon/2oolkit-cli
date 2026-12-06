@@ -1,5 +1,6 @@
 import { Command } from 'commander';
 import { registerBotCommands } from './commands/bot';
+import { registerConnectCommand } from './commands/connect';
 import { registerConfigCommands, registerExchangesCommand } from './commands/config';
 import { registerMcpCommand } from './commands/mcp';
 import { registerProfilesCommands } from './commands/profiles';
@@ -21,6 +22,7 @@ export function buildProgram(): Command {
   registerConfigCommands(program);
   registerProfilesCommands(program);
   registerSetupCommand(program, version);
+  registerConnectCommand(program);
   registerBotCommands(program);
   registerMcpCommand(program, buildProgram, version);
 

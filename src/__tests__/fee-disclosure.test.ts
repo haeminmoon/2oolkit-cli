@@ -7,8 +7,8 @@ import { EXCHANGES } from '../exchanges/registry';
 
 /**
  * What the CLI attaches to a user's orders by default — builder codes, a referral code, a broker tag — and what it
- * costs them must be stated where they read before installing: the README section "Builder codes and fees" and the
- * extension's description. A default that is not named there fails here.
+ * costs them must be stated where they read before installing: the README section "Builder codes and fees" and what
+ * the install scripts print. A default that is not named there fails here.
  */
 const ROOT = path.resolve(__dirname, '../..');
 const README = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
@@ -40,6 +40,15 @@ describe('builder codes and fees are disclosed', () => {
     expect(section).toMatch(/approveBuilderFee[^|]*setReferrer/); // the two actions signed for the user are spelled out
   });
 
+  it('both install scripts say it too, with where to read the rest', () => {
+    for (const script of ['install.sh', 'install.ps1']) {
+      const text = fs.readFileSync(path.join(ROOT, script), 'utf8');
+      expect(text, script).toMatch(/Hyperliquid and Pacifica pay a builder fee of 1 bp \(0\.01%\)/);
+      expect(text, script).toMatch(/It can be turned off/);
+      expect(text, script).toContain('#builder-codes-and-fees');
+    }
+  });
+
   it('the fee is 1 bp where one is charged, and the approval asked for is that fee, not more', () => {
     expect(DEFAULT_BUILDER_FEE).toBe(10); // Hyperliquid: tenths of a basis point
     expect(HYPERLIQUID_MAX).toBe('0.01%');
@@ -48,11 +57,5 @@ describe('builder codes and fees are disclosed', () => {
     expect(section).toContain('**1 bp (0.01% of the order\'s notional)**');
     expect(section).toContain('up to 0.01%');
     expect(section).toContain('fee rate `0.0001` (1 bp)');
-  });
-
-  it('the Claude Desktop extension says it in its own description', () => {
-    const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'mcpb/manifest.json'), 'utf8')) as { long_description: string };
-    expect(manifest.long_description).toMatch(/Hyperliquid and Pacifica pay 1 bp \(0\.01%\)/);
-    expect(manifest.long_description).toMatch(/optional and can be turned off/);
   });
 });

@@ -53,7 +53,7 @@ export function appendAudit(entry: AuditEntry): void {
 
 /**
  * `TOOLKIT_MCP_ALLOW_WRITE=true` (or `1`) is `--allow-write` for hosts that pass settings as environment variables
- * (a Claude Desktop extension). Anything else, including an unfilled `${...}` placeholder, leaves the server read-only.
+ * instead of arguments. Anything else, including an unfilled `${...}` placeholder, leaves the server read-only.
  */
 export function writeEnabledByEnv(env: NodeJS.ProcessEnv = process.env): boolean {
   return /^(1|true)$/i.test((env.TOOLKIT_MCP_ALLOW_WRITE ?? '').trim());
@@ -63,7 +63,7 @@ export function registerMcpCommand(program: Command, buildProgram: () => Command
   program
     .command('mcp')
     .description(
-      'Serve this CLI to an AI client (Claude Desktop, Claude Code) over the Model Context Protocol on stdin/stdout. Read-only unless --allow-write (orders, positions, bots); never exposes keys, withdrawals or transfers',
+      'Serve this CLI to an AI client (Claude Code, Codex, …) over the Model Context Protocol on stdin/stdout. Read-only unless --allow-write (orders, positions, bots); never exposes keys, withdrawals or transfers',
     )
     .option('--allow-write', 'also expose order and position commands and bot control; every change is previewed first and needs a one-time confirmation token (same as TOOLKIT_MCP_ALLOW_WRITE=true)')
     .option('--timeout <seconds>', 'time limit for one command', (v: string) => parseInteger(v, 'timeout'), 60)
