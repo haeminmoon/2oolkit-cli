@@ -381,10 +381,12 @@ describe('2oolkit bot: several bots side by side', () => {
     expect(fs.readFileSync(path.join(botDir('eth'), 'work/setting.env'), 'utf8')).toContain('COIN=ETH\nTRADING_MARGIN=75\n');
     expect(fs.readFileSync(path.join(botDir('btc'), 'work/setting.env'), 'utf8')).not.toContain('TRADING_MARGIN');
     // each log is that bot's own output, with that bot's keys masked
-    await vi.waitFor(async () => expect((await bot('logs', 'eth', '--json')).json().lines.join('\n')).toContain('setting COIN=ETH'), { timeout: 5_000 });
-    const btcLog = (await bot('logs', 'btc', '--json')).json().lines.join('\n');
-    expect(btcLog).toContain('started DEMO_GRID on port');
-    expect(btcLog).not.toContain('COIN=ETH');
+    // (two programs starting at once on a small machine take their time before the first line is out)
+    const logOf = async (name: string) => (await bot('logs', name, '--json')).json().lines.join('\n') as string;
+    await vi.waitFor(async () => expect(await logOf('eth')).toContain('setting COIN=ETH'), { timeout: 20_000, interval: 250 });
+    await vi.waitFor(async () => expect(await logOf('btc')).toContain('started DEMO_GRID on port'), { timeout: 20_000, interval: 250 });
+    expect(await logOf('btc')).not.toContain('COIN=ETH');
+    expect(await logOf('eth')).not.toContain('COIN=BTC');
     // stopping one leaves the other running; removing it removes only its folder
     expect((await bot('stop', 'btc', '--yes', '--json')).json()).toMatchObject({ stopped: true });
     expect([(await row('btc')).state, (await row('eth')).state]).toEqual(['stopped', 'running']);
