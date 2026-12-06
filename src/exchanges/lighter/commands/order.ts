@@ -1,6 +1,5 @@
-import * as fs from 'fs';
 import type { Command } from 'commander';
-import { action, oneOf, parseDecimal, parseInteger, parseJson, readCommand, writeCommand } from '../../../core/cli';
+import { action, oneOf, parseDecimal, parseInteger, parseJson, readCommand, readInputFile, writeCommand } from '../../../core/cli';
 import { ActionableError } from '../../../core/errors';
 import type { LighterClient } from '../client';
 import {
@@ -305,7 +304,7 @@ export function registerOrder(cmd: Command): void {
     ),
   ).action(
     action(async (opts) => {
-      const raw = opts.file ? parseJson(fs.readFileSync(opts.file, 'utf-8'), 'file') : opts.orders;
+      const raw = opts.file ? parseJson(readInputFile(opts.file, '--file'), 'file') : opts.orders;
       if (!Array.isArray(raw) || raw.length === 0) throw new ActionableError('pass --orders or --file with a non-empty JSON array');
       const c = publicClient();
       const built = await buildBatch(c, raw as BatchEntry[], !!opts.round);

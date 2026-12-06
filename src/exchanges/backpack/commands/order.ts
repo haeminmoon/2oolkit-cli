@@ -1,6 +1,5 @@
-import * as fs from 'fs';
 import { Command } from 'commander';
-import { confirmWrite, parseDecimal, parseJson, readCommand, writeCommand } from '../../../core/cli';
+import { confirmWrite, parseDecimal, parseJson, readCommand, readInputFile, writeCommand } from '../../../core/cli';
 import { ActionableError } from '../../../core/errors';
 import {
   ASSET_CLASSES,
@@ -195,7 +194,7 @@ export function registerOrderCommands(cmd: Command): void {
     .action(
       act(async (opts) => {
         exactlyOne(opts.orders, opts.file, '--orders or --file');
-        const raw = opts.orders ?? fs.readFileSync(opts.file, 'utf-8');
+        const raw = opts.orders ?? readInputFile(opts.file, '--file');
         const orders = parseBatchOrders(parseJson(raw, 'orders'));
         if (!confirmWrite(opts, { exchange: ID, action: 'order.batch', request: orders, note: `${orders.length} orders` })) return;
         return privateClient().executeOrders(orders);

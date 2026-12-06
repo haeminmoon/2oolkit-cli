@@ -1,6 +1,5 @@
-import * as fs from 'fs';
 import { Command, InvalidArgumentError } from 'commander';
-import { action, confirmWrite, oneOf, parseDecimal, parseInteger, parseJson, parseTime, readCommand, writeCommand } from '../../../core/cli';
+import { action, confirmWrite, oneOf, parseDecimal, parseInteger, parseJson, parseTime, readCommand, readInputFile, writeCommand } from '../../../core/cli';
 import { requireCredentials, resolveCredentials } from '../../../core/config';
 import { ActionableError } from '../../../core/errors';
 import { OkxClient, type OkxClientOptions } from '../client';
@@ -47,15 +46,7 @@ export const bool = (name: string) => (v: string) => {
 
 /** JSON flag value; `@path` reads the JSON from a file. */
 export const json = (name: string) => (v: string) => {
-  if (v.startsWith('@')) {
-    let text: string;
-    try {
-      text = fs.readFileSync(v.slice(1), 'utf-8');
-    } catch (e) {
-      throw new InvalidArgumentError(`${name}: cannot read ${v.slice(1)}: ${(e as Error).message}`);
-    }
-    return parseJson(text, name);
-  }
+  if (v.startsWith('@')) return parseJson(readInputFile(v.slice(1), name), name);
   return parseJson(v, name);
 };
 

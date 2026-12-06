@@ -9,6 +9,9 @@ import type { ToolDef, ToolResult } from './tools';
  *
  * Handled: initialize, ping, tools/list, tools/call, notifications/initialized, notifications/cancelled.
  * Anything else is "method not found" (no resources, prompts or logging capability is declared).
+ *
+ * One request goes the other way: `elicitation/create`, by which a tool asks the person at the client to approve a
+ * change before it is sent. It is used only with a client that declared the capability at `initialize`.
  */
 export interface McpServerOptions {
   name: string;
@@ -41,8 +44,16 @@ const result = (id: Id, value: unknown): RpcResponse => ({ jsonrpc: '2.0', id, r
 const error = (id: Id | null, code: number, message: string): RpcResponse => ({ jsonrpc: '2.0', id, error: { code, message } });
 const isId = (v: unknown): v is Id => typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v));
 
+/** How long a confirmation dialog may stay unanswered before it counts as "no". */
+const CONFIRM_TIMEOUT_MS = 5 * 60_000;
+
 export class McpServer {
   private readonly inFlight = new Map<Id, AbortController>();
+  /** Requests this server sent and the client has not answered yet. */
+  private readonly asked = new Map<Id, (answer: { result?: unknown; error?: unknown }) => void>();
+  private clientCanElicit = false;
+  private write: ((message: unknown) => void) | undefined;
+  private askSeq = 0;
 
   constructor(private readonly opts: McpServerOptions) {}
 
@@ -50,7 +61,17 @@ export class McpServer {
   async handle(message: unknown): Promise<RpcResponse | undefined> {
     if (message === null || typeof message !== 'object' || Array.isArray(message)) return error(null, INVALID_REQUEST, 'expected a JSON-RPC object');
     const { jsonrpc, id, method, params } = message as RpcMessage;
-    if (method === undefined) return undefined; // a response to something we never asked: ignore
+    if (method === undefined) {
+      // A response: to a question of ours, or to nothing we asked — which is ignored.
+      if (isId(id)) {
+        const answer = this.asked.get(id);
+        if (answer) {
+          this.asked.delete(id);
+          answer(message as { result?: unknown; error?: unknown });
+        }
+      }
+      return undefined;
+    }
     if (jsonrpc !== '2.0' || typeof method !== 'string') return error(isId(id) ? id : null, INVALID_REQUEST, 'expected jsonrpc "2.0" and a method name');
 
     if (id === undefined || id === null) {
@@ -65,6 +86,8 @@ export class McpServer {
     switch (method) {
       case 'initialize': {
         const requested = (params as { protocolVersion?: unknown } | undefined)?.protocolVersion;
+        const capabilities = (params as { capabilities?: unknown } | undefined)?.capabilities;
+        this.clientCanElicit = capabilities !== null && typeof capabilities === 'object' && typeof (capabilities as { elicitation?: unknown }).elicitation === 'object' && (capabilities as { elicitation?: unknown }).elicitation !== null;
         const protocolVersion = typeof requested === 'string' && PROTOCOL_VERSIONS.includes(requested) ? requested : PROTOCOL_VERSIONS[0];
         return result(id, {
           protocolVersion,
@@ -89,7 +112,8 @@ export class McpServer {
         this.inFlight.set(id, controller);
         let out: ToolResult;
         try {
-          out = await tool.handler(args as Record<string, unknown>, { signal: controller.signal });
+          const confirm = this.clientCanElicit && this.write ? (text: string) => this.askToConfirm(text, controller.signal) : undefined;
+          out = await tool.handler(args as Record<string, unknown>, { signal: controller.signal, ...(confirm ? { confirm } : {}) });
         } catch (err) {
           this.opts.log?.(`tool ${tool.name} failed: ${err instanceof Error ? err.message : String(err)}`);
           out = { content: [{ type: 'text', text: JSON.stringify({ error: true, message: `internal error: ${err instanceof Error ? err.message : String(err)}` }) }], isError: true };
@@ -106,6 +130,35 @@ export class McpServer {
   /** Stop every tool call that is still running (the client went away). */
   abortAll(): void {
     for (const c of this.inFlight.values()) c.abort();
+    for (const [id, answer] of this.asked) {
+      this.asked.delete(id);
+      answer({ error: { message: 'the client went away' } });
+    }
+  }
+
+  /**
+   * Show `text` to the person at the client and resolve to whether they approved it. Anything but an explicit
+   * "accept" — declined, dismissed, an error, no answer in time, the call cancelled — is a no.
+   */
+  private askToConfirm(text: string, signal: AbortSignal): Promise<boolean> {
+    const write = this.write;
+    if (!write) return Promise.resolve(false);
+    const id = `confirm-${++this.askSeq}`;
+    return new Promise<boolean>((resolve) => {
+      const done = (approved: boolean) => {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', onAbort);
+        this.asked.delete(id);
+        resolve(approved);
+      };
+      const onAbort = () => done(false);
+      const timer = setTimeout(() => done(false), CONFIRM_TIMEOUT_MS);
+      timer.unref?.();
+      if (signal.aborted) return done(false);
+      signal.addEventListener('abort', onAbort, { once: true });
+      this.asked.set(id, (answer) => done((answer.result as { action?: unknown } | undefined)?.action === 'accept'));
+      write({ jsonrpc: '2.0', id, method: 'elicitation/create', params: { message: text, requestedSchema: { type: 'object', properties: {} } } });
+    });
   }
 
   /**
@@ -116,6 +169,7 @@ export class McpServer {
     const send = (msg: unknown) => {
       output.write(`${JSON.stringify(msg)}\n`);
     };
+    this.write = send;
     const pending = new Set<Promise<void>>();
     const lines = readline.createInterface({ input, crlfDelay: Infinity });
 

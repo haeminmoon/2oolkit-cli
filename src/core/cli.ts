@@ -1,6 +1,7 @@
+import * as fs from 'fs';
 import { Command, InvalidArgumentError } from 'commander';
 import { DEFAULT_PROFILE, activeProfile, listProfiles, setActiveProfile } from './config';
-import { handleError } from './errors';
+import { ActionableError, handleError } from './errors';
 import { isJson, output, toJson, type OutputOptions } from './output';
 
 /**
@@ -180,4 +181,23 @@ export function oneOf<T extends string>(allowed: readonly T[], name = 'value'): 
     if (!allowed.includes(v)) throw new InvalidArgumentError(`${name} must be one of: ${allowed.join(', ')}`);
     return v;
   };
+}
+
+/**
+ * Set for every command the MCP server runs. A command that reads a file named by an option would let an AI tool
+ * read any file of the user by naming it, and have it echoed back in a preview — so under this variable no option
+ * value is ever read from disk.
+ */
+export const NO_FILE_INPUT_ENV = 'TOOLKIT_NO_FILE_INPUT';
+
+/** Read the file (or stdin, given 0) an option names. Every command that takes file input goes through here. */
+export function readInputFile(file: string | 0, option: string): string {
+  if (process.env[NO_FILE_INPUT_ENV]) {
+    throw new ActionableError(`${option}: reading a file is not available through an AI tool`, 'pass the content itself as the value, or run the command in a terminal');
+  }
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch (err) {
+    throw new ActionableError(`${option}: cannot read ${file === 0 ? 'standard input' : file}: ${(err as NodeJS.ErrnoException).code ?? 'error'}`);
+  }
 }

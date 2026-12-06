@@ -10,23 +10,55 @@ import type { Argument, Command, Option } from 'commander';
  */
 export type Access = 'read' | 'write' | 'blocked';
 
-/** Path segments that make a command unreachable, read or write, at any depth (`binance margin stream user`). */
+const KEYS_AND_LOGINS = 'key, login and session commands can show or change credentials; use the CLI';
+
+/**
+ * Path segments that make a command unreachable, read or write, at any depth (`binance margin stream user`). A read
+ * is not harmless by being a read: one that prints a token or a derived key hands it to the model.
+ */
 const NEVER_SEGMENTS: Record<string, string> = {
   stream: 'streams run until stopped; use the CLI',
   raw: '`raw` can call any endpoint, including withdrawals; use the CLI',
   'raw-ws': '`raw-ws` can send any request; use the CLI',
+  apikey: KEYS_AND_LOGINS,
+  'api-key': KEYS_AND_LOGINS,
+  'api-keys': KEYS_AND_LOGINS,
+  'special-key': KEYS_AND_LOGINS,
+  auth: KEYS_AND_LOGINS,
+  agent: KEYS_AND_LOGINS,
+  twofa: KEYS_AND_LOGINS,
+  session: KEYS_AND_LOGINS,
+  login: KEYS_AND_LOGINS,
+  logout: KEYS_AND_LOGINS,
+  export: 'exports are for the person at the machine; use the CLI',
 };
 
-/** A write is exposed only when one of its path segments is one of these (order entry and position management). */
+/**
+ * A write is exposed only when it sits in one of these groups (order entry and position management). The word has to
+ * name a group: a command that merely is called `stop` in some other group does not qualify.
+ */
 const TRADING_SEGMENTS = new Set(['order', 'position', 'algo', 'twap', 'stop', 'conditional']);
+
+/**
+ * Writes inside a trading group that are not trading: they move value between accounts or change a setting of the
+ * whole account. Keyed by the last two path segments, optionally after the exchange id.
+ */
+const NEVER_COMMANDS: Record<string, string> = {
+  'position move': 'moving positions between accounts is a transfer; use the CLI',
+  'okx position mode': 'the position mode applies to the whole account; use the CLI',
+  'backpack position leverage': 'this leverage limit applies to the whole account; use the CLI',
+};
 
 const BLOCKED_WRITE = 'moving funds, managing keys and account-level settings are not available through MCP; use the CLI';
 
-export function classify(path: string[], isWrite: boolean): { access: Access; reason?: string } {
+export function classify(path: string[], isWrite: boolean, exchange?: string): { access: Access; reason?: string } {
   const never = path.find((segment) => NEVER_SEGMENTS[segment] !== undefined);
   if (never) return { access: 'blocked', reason: NEVER_SEGMENTS[never] };
   if (!isWrite) return { access: 'read' };
-  if (path.some((segment) => TRADING_SEGMENTS.has(segment))) return { access: 'write' };
+  const tail = path.slice(-2).join(' ');
+  const blocked = NEVER_COMMANDS[tail] ?? (exchange ? NEVER_COMMANDS[`${exchange} ${tail}`] : undefined);
+  if (blocked) return { access: 'blocked', reason: blocked };
+  if (path.slice(0, -1).some((segment) => TRADING_SEGMENTS.has(segment))) return { access: 'write' };
   return { access: 'blocked', reason: BLOCKED_WRITE };
 }
 
@@ -71,6 +103,12 @@ export interface CommandInfo {
 /** Options the server sets itself; a caller can never pass them. */
 export const RESERVED_OPTIONS = new Set(['yes', 'output', 'json', 'profile', 'help', 'version']);
 
+/**
+ * Options an AI tool is not offered, on any command: reading a local file into a request, and borrowing as a side
+ * effect of an order. They stay available to the person at the terminal.
+ */
+export const WITHHELD_OPTIONS = new Set(['file', 'auto-borrow', 'auto-borrow-repay', 'auto-lend', 'auto-lend-redeem', 'side-effect-type', 'auto-repay-at-cancel', 'credit', 'credit-deal']);
+
 function optionInfo(o: Option): OptionInfo {
   return {
     name: o.name(),
@@ -106,9 +144,9 @@ function leaves(cmd: Command, exchange: string, prefix: string[], out: CommandIn
       command: path.join(' '),
       description: sub.description(),
       isWrite,
-      ...classify(path, isWrite),
+      ...classify(path, isWrite, exchange),
       positional: sub.registeredArguments.map(positionalInfo),
-      options: sub.options.filter((o) => !RESERVED_OPTIONS.has(o.name())).map(optionInfo),
+      options: sub.options.filter((o) => !RESERVED_OPTIONS.has(o.name()) && !WITHHELD_OPTIONS.has(o.name())).map(optionInfo),
     });
   }
 }

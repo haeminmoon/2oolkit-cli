@@ -16,13 +16,22 @@ export interface ToolDef {
   description: string;
   inputSchema: Record<string, unknown>;
   annotations: { readOnlyHint: boolean; destructiveHint?: boolean; idempotentHint?: boolean; openWorldHint: boolean };
-  handler: (args: Record<string, unknown>, ctx: { signal?: AbortSignal }) => Promise<ToolResult>;
+  handler: (args: Record<string, unknown>, ctx: ToolContext) => Promise<ToolResult>;
+}
+
+/**
+ * What a tool call gets from the connection it arrived on. `confirm` is there only when the client can show a dialog
+ * to the person (MCP elicitation): it resolves to whether they approved the text shown.
+ */
+export interface ToolContext {
+  signal?: AbortSignal;
+  confirm?: (message: string) => Promise<boolean>;
 }
 
 /** One line of the write log: every preview and every executed request. */
 export interface AuditEntry {
   time: string;
-  step: 'preview' | 'execute' | 'result';
+  step: 'preview' | 'execute' | 'result' | 'declined';
   exchange: string;
   profile?: string;
   command: string;
@@ -49,6 +58,12 @@ export interface ToolsOptions {
   keySetup?: (target: { exchange?: string; profile?: string }) => Promise<{ expiresInMinutes: number; pageLoaded: boolean }>;
   /** Add the bot tools: `find_bots`, `list_bots` and — with `allowWrite` — `run_bot`. */
   bots?: boolean;
+  /**
+   * A change is sent only after the person approves it in a dialog this server shows through the client. With a
+   * client that cannot show one, changes are refused — unless this is set: then the client's own approval prompt for
+   * the tool call is the only human step, which the person has to keep switched on themselves.
+   */
+  trustClientApproval?: boolean;
   now?: () => number;
 }
 
@@ -88,6 +103,23 @@ export function shapeOutput(stdout: string): unknown {
   return { truncated: true, text: compact.slice(0, MAX_RESULT_CHARS), hint: 'result cut; use the command’s filter or pagination options to narrow it' };
 }
 
+/**
+ * The text of the confirmation dialog: what would be done, as the preview printed it. Control characters are dropped
+ * and the length is bounded — it is shown to a person who has to be able to read all of it.
+ */
+export function describeForPerson(question: string, preview: Record<string, unknown>): string {
+  const clean = (v: unknown) => String(v).replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, '');
+  const lines = [`2oolkit — ${question}`];
+  for (const key of ['exchange', 'profile', 'command', 'action', 'bot', 'strategy', 'note']) {
+    if (preview[key] !== undefined && typeof preview[key] !== 'object') lines.push(`${key}: ${clean(preview[key])}`);
+  }
+  const detail = Object.fromEntries(Object.entries(preview).filter(([k, v]) => !['dryRun', 'exchange', 'profile', 'command', 'action', 'note', 'hint', 'ready'].includes(k) && v !== undefined));
+  let body = clean(JSON.stringify(detail, null, 1));
+  if (body.length > 3_000) body = `${body.slice(0, 3_000)}\n… (cut: ${body.length} characters in all — decline and ask for a smaller request if you cannot see all of it)`;
+  if (body !== '{}') lines.push(body);
+  return lines.join('\n');
+}
+
 /** What a failed CLI run printed, as data: the JSON error of `--json` mode when there is one, else the text. */
 function errorOf(r: RunResult, timeoutMs: number): ToolResult {
   if (r.aborted) return fail('cancelled');
@@ -98,7 +130,10 @@ function errorOf(r: RunResult, timeoutMs: number): ToolResult {
   if (start >= 0) {
     try {
       const parsed = JSON.parse(stderr.slice(start)) as Record<string, unknown>;
-      return text({ ...parsed, error: parsed.error ?? true, exitCode: r.code }, true);
+      // An error is cut like any other result: an exchange decides how long its error body is.
+      const whole = { ...parsed, error: parsed.error ?? true, exitCode: r.code };
+      if (JSON.stringify(whole).length <= MAX_RESULT_CHARS) return text(whole, true);
+      return text({ error: true, message: String(parsed.message ?? 'the command failed').slice(0, 4_000), ...(parsed.hint ? { hint: String(parsed.hint).slice(0, 1_000) } : {}), exitCode: r.code, truncated: true }, true);
     } catch {
       // not JSON after all: fall through to the plain text
     }
@@ -143,7 +178,20 @@ const COMMAND_INPUT = {
 export function createTools(opts: ToolsOptions): ToolDef[] {
   const { catalog, run, allowWrite, timeoutMs, audit } = opts;
   const now = opts.now ?? Date.now;
-  const pending = new Map<string, { hash: string; expires: number }>();
+  const pending = new Map<string, { hash: string; expires: number; summary: string }>();
+  const trustClientApproval = !!opts.trustClientApproval;
+
+  /**
+   * The step between a valid token and sending: the person, not the model, says yes. A token only proves the model
+   * repeats the request it previewed; the model can present it by itself.
+   */
+  const NO_DIALOG =
+    'this AI tool cannot show 2oolkit’s confirmation dialog, so nobody but the AI would be confirming a change. Run the command yourself in a terminal (with --yes), or — only if the AI tool asks you before every tool call and you keep that on — reconnect with: 2oolkit connect --allow-write --trust-client-approval --yes';
+  const canConfirm = (ctx: ToolContext) => ctx.confirm !== undefined || trustClientApproval;
+  const personApproves = async (ctx: ToolContext, summary: string): Promise<'approved' | 'declined'> => {
+    if (!ctx.confirm) return 'approved'; // only reachable with trustClientApproval: checked before a token is issued
+    return (await ctx.confirm(summary)) ? 'approved' : 'declined';
+  };
 
   const unknownExchange = (exchange: unknown) => fail(`unknown exchange ${JSON.stringify(exchange)}`, { exchanges: catalog.exchanges() });
 
@@ -283,14 +331,17 @@ export function createTools(opts: ToolsOptions): ToolDef[] {
           if (!shaped || typeof shaped !== 'object' || (shaped as { dryRun?: unknown }).dryRun !== true) {
             return fail('the command did not produce a dry-run preview; nothing was sent and it cannot be confirmed through MCP', { output: shaped });
           }
-          const confirmToken = randomBytes(12).toString('base64url');
-          pending.set(confirmToken, { hash: hashOf(execute), expires: now() + TOKEN_TTL_MS });
           const { hint: _cliHint, ...rest } = shaped as Record<string, unknown>;
+          if (!canConfirm(ctx)) return text({ ...rest, sent: false, next: `Nothing was sent, and it cannot be sent from here: ${NO_DIALOG}` });
+          const confirmToken = randomBytes(12).toString('base64url');
+          pending.set(confirmToken, { hash: hashOf(execute), expires: now() + TOKEN_TTL_MS, summary: describeForPerson('Send this request?', { ...rest, command: info.command }) });
           return text({
             ...rest,
             sent: false,
             confirm_token: confirmToken,
-            next: 'Nothing was sent. Show this request (exchange, profile, action, request) to the user. Only if they explicitly approve it, call run_write again with the same arguments and this confirm_token.',
+            next: ctx.confirm
+              ? 'Nothing was sent. Show this request (exchange, profile, action, request) to the user. If they want it sent, call run_write again with the same arguments and this confirm_token: the user is then asked to approve it in a dialog, and it is sent only if they do.'
+              : 'Nothing was sent. Show this request (exchange, profile, action, request) to the user. Only if they explicitly approve it, call run_write again with the same arguments and this confirm_token.',
           });
         }
 
@@ -298,6 +349,11 @@ export function createTools(opts: ToolsOptions): ToolDef[] {
         if (!known) return fail('unknown or expired confirm_token; call run_write without a token to get a fresh preview');
         if (known.hash !== hashOf(execute)) return fail('this confirm_token belongs to a different request; the arguments must be identical to the previewed ones. Preview again.');
         pending.delete(token as string);
+        if (!canConfirm(ctx)) return fail(`not sent: ${NO_DIALOG}`);
+        if ((await personApproves(ctx, known.summary)) === 'declined') {
+          audit({ time: stamp(), step: 'declined', ...entry });
+          return fail('not sent: the user did not approve it in the confirmation dialog. Do not retry unless they ask for it again.');
+        }
         audit({ time: stamp(), step: 'execute', ...entry }); // recorded before anything is sent; throws → not sent
         const r = await run(execute, { timeoutMs, signal: ctx.signal });
         try {
@@ -361,6 +417,6 @@ export function createTools(opts: ToolsOptions): ToolDef[] {
       },
     });
   }
-  if (opts.bots) tools.push(...createBotTools({ run, allowWrite, timeoutMs, audit, now, text, fail, errorOf, shapeOutput }));
+  if (opts.bots) tools.push(...createBotTools({ run, allowWrite, timeoutMs, audit, now, text, fail, errorOf, shapeOutput, canConfirm, personApproves, noDialog: NO_DIALOG, describe: describeForPerson }));
   return tools;
 }

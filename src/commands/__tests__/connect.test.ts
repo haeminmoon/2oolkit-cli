@@ -46,7 +46,7 @@ async function connect(tools: ReturnType<typeof fakeTools>, ...argv: string[]) {
   err.length = 0;
   process.exitCode = 0;
   const program = new Command('2oolkit').exitOverride();
-  registerConnectCommand(program, { run: tools.run, command: (allowWrite) => [...SERVER, ...(allowWrite ? ['--allow-write'] : [])] });
+  registerConnectCommand(program, { run: tools.run, command: (a) => [...SERVER, ...(a.allowWrite ? ['--allow-write'] : []), ...(a.trustClientApproval ? ['--trust-client-approval'] : [])] });
   await program.parseAsync(['node', '2oolkit', 'connect', ...argv]);
   const text = out.join('\n');
   return { text, err: err.join('\n'), code: process.exitCode ?? 0, json: () => JSON.parse(text) };
@@ -85,7 +85,14 @@ describe('2oolkit connect', () => {
     const tools = fakeTools(['claude']);
     const r = await connect(tools, '--allow-write', '--yes', '--json');
     expect(tools.changes()[1].args).toEqual(['mcp', 'add', '--scope', 'user', '2oolkit', '--', ...SERVER, '--allow-write']);
-    expect(r.json().results).toEqual([{ tool: 'Claude Code', connected: true, access: 'orders, positions and bots, each change confirmed by you' }]);
+    expect(r.json().results).toEqual([{ tool: 'Claude Code', connected: true, access: 'orders, positions and bots; each change is sent only after you approve it in a dialog' }]);
+
+    // a tool that cannot show the dialog: the person has to say that its own prompt is what they rely on
+    const trusted = fakeTools(['codex']);
+    const t = await connect(trusted, '--allow-write', '--trust-client-approval', '--yes', '--json');
+    expect(trusted.changes()[1].args).toEqual(['mcp', 'add', '2oolkit', '--', ...SERVER, '--allow-write', '--trust-client-approval']);
+    expect(t.json().results[0].access).toMatch(/otherwise only by the tool’s own prompt for each call/);
+    expect((await connect(fakeTools(['codex']), '--trust-client-approval', '--yes')).err).toMatch(/only applies together with --allow-write/);
     expect(r.json().next.join(' ')).toContain('to go back to read-only: 2oolkit connect --yes');
   });
 
@@ -138,8 +145,10 @@ describe('2oolkit connect', () => {
 
   it('registers this installation by absolute path: the Node that runs it and its entry file', () => {
     const entry = path.join(os.tmpdir(), 'does-not-exist', 'index.js');
-    expect(serverCommand(false, '/n/node', [], entry)).toEqual(['/n/node', entry, 'mcp']);
-    expect(serverCommand(true, '/n/node', ['--import', 'x'], entry)).toEqual(['/n/node', '--import', 'x', entry, 'mcp', '--allow-write']);
+    expect(serverCommand({ allowWrite: false }, '/n/node', [], entry)).toEqual(['/n/node', entry, 'mcp']);
+    expect(serverCommand({ allowWrite: true }, '/n/node', ['--import', 'x'], entry)).toEqual(['/n/node', '--import', 'x', entry, 'mcp', '--allow-write']);
+    expect(serverCommand({ allowWrite: true, trustClientApproval: true }, '/n/node', [], entry)).toEqual(['/n/node', entry, 'mcp', '--allow-write', '--trust-client-approval']);
+    expect(serverCommand({ allowWrite: false, trustClientApproval: true }, '/n/node', [], entry)).toEqual(['/n/node', entry, 'mcp']);
   });
 });
 

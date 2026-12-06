@@ -1,4 +1,5 @@
 import { spawn } from 'child_process';
+import { NO_FILE_INPUT_ENV } from '../core/cli';
 
 export interface RunResult {
   /** Exit code; `null` when the process was killed. */
@@ -24,7 +25,7 @@ const MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
 export function childProcessRunner(entry: string = process.argv[1], execArgv: string[] = process.execArgv): CliRunner {
   return (argv, { timeoutMs, signal }) =>
     new Promise<RunResult>((resolve) => {
-      const child = spawn(process.execPath, [...execArgv, entry, ...argv], { stdio: ['ignore', 'pipe', 'pipe'], env: process.env });
+      const child = spawn(process.execPath, [...execArgv, entry, ...argv], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, [NO_FILE_INPUT_ENV]: '1' } });
       const out: Buffer[] = [];
       const err: Buffer[] = [];
       let size = 0;
@@ -69,4 +70,26 @@ export function childProcessRunner(entry: string = process.argv[1], execArgv: st
       child.on('error', (e) => finish(null, `could not start the CLI: ${e.message}`));
       child.on('close', (code) => finish(code));
     });
+}
+
+/**
+ * At most `max` commands at a time; the rest wait their turn. A tool call is one child process, and nothing else
+ * bounds how many a client starts at once.
+ */
+export function limitConcurrency(run: CliRunner, max = 4): CliRunner {
+  let active = 0;
+  const waiting: Array<() => void> = [];
+  const release = () => {
+    active -= 1;
+    waiting.shift()?.();
+  };
+  return async (argv, opts) => {
+    if (active >= max) await new Promise<void>((resolve) => waiting.push(resolve));
+    active += 1;
+    try {
+      return await run(argv, opts);
+    } finally {
+      release();
+    }
+  };
 }

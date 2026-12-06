@@ -3,6 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { addOkxProfile, installFakeRuntime, KEYS } from '../../bot/__tests__/fixture';
 import { stopBot } from '../../bot/launch';
@@ -16,7 +17,11 @@ import { listBots } from '../../bot/store';
 const ROOT = path.resolve(__dirname, '../../..');
 const textOf = (r: unknown) => JSON.parse((r as { content: Array<{ text: string }> }).content[0].text);
 
-function connect(home: string, extraArgs: string[] = []) {
+/**
+ * `dialog` makes the client one that can show a confirmation dialog to its user (MCP elicitation) and answers it:
+ * the texts it was shown are collected in `asked`. Without it the client declares no such capability.
+ */
+function connect(home: string, extraArgs: string[] = [], dialog?: (text: string) => 'accept' | 'decline' | 'cancel') {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined) env[k] = v;
   const transport = new StdioClientTransport({
@@ -26,25 +31,43 @@ function connect(home: string, extraArgs: string[] = []) {
     env: { ...env, TOOLKIT_HOME: home, TOOLKIT_SECRET_STORE: 'file', TOOLKIT_NO_BROWSER: '1' },
     stderr: 'ignore',
   });
-  const client = new Client({ name: 'sdk-conformance', version: '0.0.0' });
-  return { client, ready: client.connect(transport) };
+  const asked: string[] = [];
+  const client = new Client({ name: 'sdk-conformance', version: '0.0.0' }, dialog ? { capabilities: { elicitation: {} } } : undefined);
+  if (dialog) {
+    client.setRequestHandler(ElicitRequestSchema, async (request) => {
+      asked.push(request.params.message);
+      return { action: dialog(request.params.message) };
+    });
+  }
+  return { client, asked, ready: client.connect(transport) };
 }
 
 describe('2oolkit mcp with the reference client', () => {
   let home: string;
   let readOnly: Client;
+  /** Writes enabled, with a user who approves what the dialog shows. */
   let writable: Client;
+  let asked: string[];
+  /** Writes enabled, with a user who says no. */
+  let declining: Client;
+  /** Writes enabled, but a client that cannot show a dialog. */
+  let dialogless: Client;
 
   beforeAll(async () => {
     home = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-sdk-'));
     const a = connect(home);
-    const b = connect(home, ['--allow-write']);
-    await Promise.all([a.ready, b.ready]);
+    const b = connect(home, ['--allow-write'], () => 'accept');
+    const c = connect(home, ['--allow-write'], () => 'decline');
+    const d = connect(home, ['--allow-write']);
+    await Promise.all([a.ready, b.ready, c.ready, d.ready]);
     readOnly = a.client;
     writable = b.client;
+    asked = b.asked;
+    declining = c.client;
+    dialogless = d.client;
   }, 60_000);
   afterAll(async () => {
-    await Promise.allSettled([readOnly?.close(), writable?.close()]);
+    await Promise.allSettled([readOnly?.close(), writable?.close(), declining?.close(), dialogless?.close()]);
     fs.rmSync(home, { recursive: true, force: true });
   });
 
@@ -117,6 +140,84 @@ describe('2oolkit mcp with the reference client', () => {
     if (process.platform !== 'win32') expect(fs.statSync(path.join(home, 'mcp-audit.log')).mode & 0o777).toBe(0o600);
   }, 60_000);
 
+  it('a change is sent only after the person approves it in a dialog the server shows through the client', async () => {
+    const order = { exchange: 'okx', command: 'order place', options: { symbol: 'BTC-USDT', side: 'buy', type: 'limit', qty: '0.001', price: '50000' } };
+
+    // approved: the dialog showed the previewed request, and the command went on (it stops at the missing key)
+    asked.length = 0;
+    const preview = textOf(await writable.callTool({ name: 'run_write', arguments: order }));
+    expect(asked).toEqual([]);
+    const sent = await writable.callTool({ name: 'run_write', arguments: { ...order, confirm_token: preview.confirm_token } });
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatch(/^2oolkit — Send this request\?\nexchange: okx\n/);
+    expect(asked[0]).toContain('"instId": "BTC-USDT"');
+    expect(textOf(sent).message).toMatch(/missing credentials/); // past the gate: the CLI itself ran with --yes
+
+    // declined: nothing runs
+    const p2 = textOf(await declining.callTool({ name: 'run_write', arguments: order }));
+    const refused = await declining.callTool({ name: 'run_write', arguments: { ...order, confirm_token: p2.confirm_token } });
+    expect(refused.isError).toBe(true);
+    expect(textOf(refused).message).toMatch(/not sent: the user did not approve it in the confirmation dialog/);
+
+    // a client that cannot show a dialog gets the preview and no way to send
+    const p3 = textOf(await dialogless.callTool({ name: 'run_write', arguments: order }));
+    expect(p3).toMatchObject({ dryRun: true, sent: false });
+    expect(p3.confirm_token).toBeUndefined();
+    expect(p3.next).toMatch(/cannot be sent from here/);
+    const log = fs.readFileSync(path.join(home, 'mcp-audit.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l).step);
+    expect(log.filter((step: string) => step === 'declined')).toHaveLength(1);
+  }, 120_000);
+
+  it('an AI tool cannot make a command read a file, nor run a command that shows a token or a key', async () => {
+    // A file the user can read, shaped like what a JSON option accepts: its content must not come back in a preview.
+    const stolen = path.join(home, 'cache-like.json');
+    fs.writeFileSync(stolen, JSON.stringify([{ algoId: 'MADE-UP-TOKEN-IN-A-FILE-0001', instId: 'BTC-USDT' }]));
+    for (const call of [
+      { exchange: 'okx', command: 'algo cancel', options: { orders: `@${stolen}` } },
+      { exchange: 'okx', command: 'order place', options: { symbol: 'BTC-USDT', side: 'buy', type: 'limit', qty: '1', price: '1', extra: `@${stolen}` } },
+      { exchange: 'pacifica', command: 'order batch', options: { actions: `@${stolen}` } },
+    ]) {
+      const r = await writable.callTool({ name: 'run_write', arguments: call });
+      expect(r.isError, call.command).toBe(true);
+      expect(JSON.stringify(r.content), call.command).toMatch(/reading a file is not available through an AI tool/);
+      expect(JSON.stringify(r.content), call.command).not.toContain('MADE-UP-TOKEN-IN-A-FILE');
+    }
+    // `--file` is not offered at all
+    const file = await writable.callTool({ name: 'run_write', arguments: { exchange: 'backpack', command: 'order batch', options: { file: stolen } } });
+    expect(file.isError).toBe(true);
+    expect(textOf(file).message).toMatch(/has no option "file"/);
+
+    // commands that print a credential or change a login are not reads an AI tool gets, read-only server or not
+    for (const [exchange, command] of [
+      ['toss', 'auth token'],
+      ['toss', 'auth clear'],
+      ['kiwoom', 'auth token'],
+      ['arcus', 'apikey derive'],
+      ['arcus', 'apikey generate'],
+      ['lighter', 'apikey auth-token'],
+      ['lighter', 'apikey generate'],
+      ['grvt', 'account session'],
+      ['grvt', 'account logout'],
+    ]) {
+      for (const client of [readOnly, writable]) {
+        const r = await client.callTool({ name: 'run_read', arguments: { exchange, command } });
+        expect(r.isError, `${exchange} ${command}`).toBe(true);
+        expect(textOf(r).message, `${exchange} ${command}`).toMatch(/can show or change credentials; use the CLI/);
+      }
+    }
+    // a transfer between accounts filed under "position", and stops of things that are not orders
+    for (const [exchange, command] of [
+      ['bybit', 'position move'],
+      ['okx', 'grid stop'],
+      ['okx', 'dca stop'],
+      ['bybit', 'strategy stop'],
+    ]) {
+      const r = await writable.callTool({ name: 'run_write', arguments: { exchange, command } });
+      expect(r.isError, `${exchange} ${command}`).toBe(true);
+      expect(textOf(r).message, `${exchange} ${command}`).toMatch(/use the CLI/);
+    }
+  }, 120_000);
+
   it.skipIf(!process.env.LIVE)('run_read returns live public market data', async () => {
     const r = await readOnly.callTool({ name: 'run_read', arguments: { exchange: 'upbit', command: 'market ticker', positional: ['KRW-BTC'] } });
     expect(r.isError).toBeFalsy();
@@ -159,7 +260,7 @@ describe('2oolkit mcp bots with the reference client', () => {
       addOkxProfile('main', KEYS.main);
       addOkxProfile('sub1', KEYS.sub1);
     });
-    const c = connect(home, ['--allow-write']);
+    const c = connect(home, ['--allow-write'], () => 'accept');
     await c.ready;
     client = c.client;
   }, 60_000);

@@ -18,6 +18,16 @@ describe('MCP access policy', () => {
     expect(classify(['raw'], true).access).toBe('blocked');
     expect(classify(['raw-ws'], true).access).toBe('blocked');
     expect(classify(['margin', 'stream', 'user'], false).access).toBe('blocked'); // a stream nested under another group
+    // a read that prints a token or a key is not harmless: key, login and session commands are unreachable
+    for (const p of [['auth', 'token'], ['apikey', 'derive'], ['apikey', 'list'], ['subaccount', 'api-key', 'list'], ['margin', 'special-key', 'get'], ['agent', 'list'], ['twofa', 'status'], ['account', 'session'], ['account', 'logout'], ['account', 'export']]) {
+      expect(classify(p, false).access, p.join(' ')).toBe('blocked');
+    }
+    // the trading word has to name a group, and a transfer does not become trading by living under "position"
+    expect(classify(['grid', 'stop'], true).access).toBe('blocked');
+    expect(classify(['strategy', 'stop'], true).access).toBe('blocked');
+    expect(classify(['stop', 'create'], true).access).toBe('write');
+    expect(classify(['position', 'move'], true).access).toBe('blocked');
+    expect(classify(['futures', 'position', 'move'], true).access).toBe('blocked');
   });
 
   it('describes commands from the command tree (options the server sets itself are hidden)', () => {
@@ -53,6 +63,19 @@ describe('MCP access policy over the real CLI', () => {
     expect(exposed.filter((c) => sensitive.test(c))).toEqual([]);
     expect(exposed.length).toBeGreaterThan(150);
     for (const c of all.filter((x) => x.access === 'write')) expect(c.isWrite, `${c.exchange} ${c.command}`).toBe(true);
+  });
+
+  it('no exposed command, read or write, is about keys, logins or exports, takes a file, or borrows as a side effect', () => {
+    const exposed = all.filter((c) => c.access !== 'blocked');
+    // A new command lands here when its name suggests it shows or changes a credential. Either block its group in
+    // `classify` or, when it truly shows nothing secret, rename it — do not add an exception for a name like these.
+    const credential = /(^| )(auth|api-?keys?|apikey|special-key|agent|twofa|session|login|logout|export|derive|generate|sign|credentials?|secret|password)( |$)/;
+    expect(exposed.filter((c) => credential.test(c.command)).map((c) => `${c.exchange} ${c.command}`)).toEqual([]);
+    const secretOption = /secret|passphrase|password|private-key|recovery|totp|two-factor|^file$|borrow|^auto-lend|side-effect|^credit/;
+    expect(exposed.flatMap((c) => c.options.filter((o) => secretOption.test(o.name)).map((o) => `${c.exchange} ${c.command} --${o.name}`))).toEqual([]);
+    // An option that names another account or an address turns a trade into a transfer.
+    const destination = /(^|-)(uid|address|recipient|destination|to-account|to-sub)(-|$)/;
+    expect(all.filter((c) => c.access === 'write').flatMap((c) => c.options.filter((o) => destination.test(o.name)).map((o) => `${c.exchange} ${c.command} --${o.name}`))).toEqual([]);
   });
 
   it('no state-changing command is ever classified as a read, and streams/raw are unreachable', () => {

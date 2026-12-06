@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'crypto';
 import { isValidProfileName } from '../core/config';
 import { isValidBotName } from '../bot/paths';
 import type { CliRunner, RunResult } from './runner';
-import type { AuditEntry, ToolDef, ToolResult } from './tools';
+import type { AuditEntry, ToolContext, ToolDef, ToolResult } from './tools';
 
 /**
  * Bot tools. Like the exchange tools they only run this CLI (`2oolkit bot …`) in a child process, but with a fixed
@@ -20,6 +20,12 @@ export interface BotToolsKit {
   fail: (message: string, extra?: Record<string, unknown>) => ToolResult;
   errorOf: (r: RunResult, timeoutMs: number) => ToolResult;
   shapeOutput: (stdout: string) => unknown;
+  /** Whether a change can be confirmed by a person on this connection (a dialog, or the trusted client prompt). */
+  canConfirm: (ctx: ToolContext) => boolean;
+  personApproves: (ctx: ToolContext, summary: string) => Promise<'approved' | 'declined'>;
+  noDialog: string;
+  /** The text of the confirmation dialog for a preview. */
+  describe: (question: string, preview: Record<string, unknown>) => string;
 }
 
 const TOKEN_TTL_MS = 5 * 60_000;
@@ -111,7 +117,7 @@ export function botArgv(action: BotAction, args: Record<string, unknown>): strin
 
 export function createBotTools(kit: BotToolsKit): ToolDef[] {
   const { run, timeoutMs, text, fail, errorOf, shapeOutput } = kit;
-  const pending = new Map<string, { hash: string; expires: number }>();
+  const pending = new Map<string, { hash: string; expires: number; summary: string }>();
   const hashOf = (argv: string[]) => createHash('sha256').update(JSON.stringify(argv)).digest('hex');
 
   /** A CLI run as a tool result: its JSON on success; on failure its JSON result when it printed one, else the error. */
@@ -242,8 +248,9 @@ export function createBotTools(kit: BotToolsKit): ToolDef[] {
           if (rest.ready === false) {
             return text({ ...rest, done: false, next: 'Not ready: nothing was changed and there is nothing to confirm yet. Ask the user for each item in `needs` (which account for a slot — offer the listed choices; a value for a setting), then call run_bot again with them. Do not choose for the user.' });
           }
+          if (!kit.canConfirm(ctx)) return text({ ...rest, done: false, next: `Nothing was changed, and it cannot be done from here: ${kit.noDialog}` });
           const confirmToken = randomBytes(12).toString('base64url');
-          pending.set(confirmToken, { hash: hashOf(execute), expires: kit.now() + TOKEN_TTL_MS });
+          pending.set(confirmToken, { hash: hashOf(execute), expires: kit.now() + TOKEN_TTL_MS, summary: kit.describe(`${action} this bot?`, { ...rest, command: `bot ${action}` }) });
           return text({
             ...rest,
             done: false,
@@ -256,6 +263,11 @@ export function createBotTools(kit: BotToolsKit): ToolDef[] {
         if (!known) return fail('unknown or expired confirm_token; call run_bot without a token to get a fresh preview');
         if (known.hash !== hashOf(execute)) return fail('this confirm_token belongs to a different request; the arguments must be identical to the previewed ones. Preview again.');
         pending.delete(token as string);
+        if (!kit.canConfirm(ctx)) return fail(`nothing was changed: ${kit.noDialog}`);
+        if ((await kit.personApproves(ctx, known.summary)) === 'declined') {
+          kit.audit({ time: stamp(), step: 'declined', ...entry });
+          return fail('nothing was changed: the user did not approve it in the confirmation dialog. Do not retry unless they ask for it again.');
+        }
         kit.audit({ time: stamp(), step: 'execute', ...entry }); // recorded before anything changes; throws → nothing is done
         const r = await run(execute, { timeoutMs, signal: ctx.signal });
         try {

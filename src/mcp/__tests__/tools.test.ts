@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { createTools, MAX_RESULT_CHARS, shapeOutput, type AuditEntry, type ToolDef, type ToolResult } from '../tools';
+import { createTools, describeForPerson, MAX_RESULT_CHARS, shapeOutput, type AuditEntry, type ToolDef, type ToolResult } from '../tools';
+import { limitConcurrency } from '../runner';
 import { demoCatalog, fakeRunner } from './fixture';
 
 const PREVIEW = JSON.stringify({ dryRun: true, exchange: 'demo', action: 'order.place', request: { symbol: 'BTC-USDT', qty: '1' }, profile: 'demo:corp', hint: 'add --yes to send' });
 
-function setup(over: { allowWrite?: boolean; respond?: Parameters<typeof fakeRunner>[0]; auditFails?: () => boolean; keySetup?: (target: { exchange?: string; profile?: string }) => Promise<{ expiresInMinutes: number; pageLoaded: boolean }> } = {}) {
+function setup(over: { allowWrite?: boolean; respond?: Parameters<typeof fakeRunner>[0]; auditFails?: () => boolean; /** `dialog` answers the confirmation dialog; absent = a client that cannot show one */ dialog?: (text: string) => boolean; /** default true, so tests about tokens need no dialog */ trust?: boolean; keySetup?: (target: { exchange?: string; profile?: string }) => Promise<{ expiresInMinutes: number; pageLoaded: boolean }> } = {}) {
   const runner = fakeRunner(over.respond ?? ((argv) => (argv.includes('--yes') ? { stdout: '{"ordId":"1"}' } : argv.includes('place') ? { stdout: PREVIEW } : { stdout: '[{"a":1}]' })));
   const audit: AuditEntry[] = [];
   let clock = 1_800_000_000_000;
@@ -20,13 +21,24 @@ function setup(over: { allowWrite?: boolean; respond?: Parameters<typeof fakeRun
     },
     now: () => clock,
     keySetup: over.keySetup,
+    trustClientApproval: over.trust ?? true,
   });
+  const shown: string[] = [];
+  const dialog = over.dialog;
+  const ctx = dialog
+    ? {
+        confirm: async (text: string) => {
+          shown.push(text);
+          return dialog(text);
+        },
+      }
+    : {};
   const tool = (name: string): ToolDef => tools.find((t) => t.name === name)!;
   const call = async (name: string, args: Record<string, unknown>) => {
-    const r: ToolResult = await tool(name).handler(args, {});
+    const r: ToolResult = await tool(name).handler(args, ctx);
     return { isError: !!r.isError, data: JSON.parse(r.content[0].text), extra: r.content.slice(1).map((c) => c.text) };
   };
-  return { tools, call, audit, calls: runner.calls, advance: (ms: number) => void (clock += ms) };
+  return { tools, call, audit, calls: runner.calls, shown, advance: (ms: number) => void (clock += ms) };
 }
 
 const ORDER = { exchange: 'demo', command: 'order place', profile: 'corp', options: { symbol: 'BTC-USDT', qty: '1' } };
@@ -97,6 +109,15 @@ describe('MCP tools: run_read', () => {
     expect((await setup({ respond: () => ({ code: null, timedOut: true }) }).call('run_read', { exchange: 'demo', command: 'account balance' })).data.message).toBe('timed out after 60s');
     expect((await setup({ respond: () => ({ code: null, overflow: true }) }).call('run_read', { exchange: 'demo', command: 'account balance' })).data.message).toMatch(/printed more than this server accepts/);
     expect((await setup({ respond: () => ({ code: null, aborted: true }) }).call('run_read', { exchange: 'demo', command: 'account balance' })).data.message).toBe('cancelled');
+  });
+
+  it('an oversized error is cut too: an exchange decides how long its error body is', async () => {
+    const respond = () => ({ code: 1, stderr: JSON.stringify({ error: true, message: 'm'.repeat(10_000), data: 'x'.repeat(MAX_RESULT_CHARS * 3) }) });
+    const r = await setup({ respond }).call('run_read', { exchange: 'demo', command: 'account balance' });
+    expect(r.isError).toBe(true);
+    expect(r.data.truncated).toBe(true);
+    expect(r.data.message).toHaveLength(4_000);
+    expect(r.data.data).toBeUndefined();
   });
 
   it('cuts oversized results to whole rows and says so', () => {
@@ -231,5 +252,79 @@ describe('MCP tools: open_key_setup', () => {
     const r = await call('open_key_setup', { exchange: 'demo' });
     expect(r).toMatchObject({ isError: true, data: { message: 'could not open a browser on the computer this server runs on: no display' } });
     expect(r.data.hint).toMatch(/2oolkit setup/);
+  });
+});
+
+describe('MCP tools: who confirms a change', () => {
+  it('with a client that can show a dialog, the person approves there — a token alone sends nothing', async () => {
+    const t = setup({ trust: false, dialog: () => true });
+    const preview = await t.call('run_write', ORDER);
+    expect(preview.data.next).toMatch(/the user is then asked to approve it in a dialog/);
+    expect(t.shown).toEqual([]); // nothing is asked for a preview
+    const sent = await t.call('run_write', { ...ORDER, confirm_token: preview.data.confirm_token });
+    expect(sent.data).toMatchObject({ sent: true });
+    // what the person saw is the previewed request itself
+    expect(t.shown).toHaveLength(1);
+    expect(t.shown[0]).toMatch(/^2oolkit — Send this request\?\nexchange: demo\nprofile: demo:corp\ncommand: order place\naction: order\.place\n/);
+    expect(t.shown[0]).toContain('"symbol": "BTC-USDT"');
+    expect(t.audit.map((e) => e.step)).toEqual(['preview', 'execute', 'result']);
+  });
+
+  it('declined or dismissed: nothing is sent, the token is used up, and it is on record', async () => {
+    const t = setup({ trust: false, dialog: () => false });
+    const preview = await t.call('run_write', ORDER);
+    const refused = await t.call('run_write', { ...ORDER, confirm_token: preview.data.confirm_token });
+    expect(refused.isError).toBe(true);
+    expect(refused.data.message).toMatch(/not sent: the user did not approve it in the confirmation dialog/);
+    expect(t.calls.filter((argv) => argv.includes('--yes'))).toEqual([]);
+    expect(t.audit.map((e) => e.step)).toEqual(['preview', 'declined']);
+    expect((await t.call('run_write', { ...ORDER, confirm_token: preview.data.confirm_token })).data.message).toMatch(/unknown or expired confirm_token/);
+  });
+
+  it('with a client that cannot show a dialog, a change is refused: no token is even issued', async () => {
+    const t = setup({ trust: false });
+    const preview = await t.call('run_write', ORDER);
+    expect(preview.data).toMatchObject({ dryRun: true, sent: false });
+    expect(preview.data.confirm_token).toBeUndefined();
+    expect(preview.data.next).toMatch(/cannot be sent from here: this AI tool cannot show 2oolkit’s confirmation dialog/);
+    expect(preview.data.next).toMatch(/2oolkit connect --allow-write --trust-client-approval --yes/);
+    expect(t.calls.filter((argv) => argv.includes('--yes'))).toEqual([]);
+  });
+
+  it('unless the person chose to rely on the client’s own prompt: then the token is the last step, as before', async () => {
+    const t = setup({ trust: true });
+    const preview = await t.call('run_write', ORDER);
+    expect(preview.data.next).toMatch(/Only if they explicitly approve it/);
+    expect((await t.call('run_write', { ...ORDER, confirm_token: preview.data.confirm_token })).data).toMatchObject({ sent: true });
+  });
+
+  it('the dialog text has no control characters and is cut when it is too long to read', async () => {
+    const text = describeForPerson('Send this request?', { exchange: 'demo', command: 'order place', note: 'a\u001b[31mb\u202ec', request: { x: 'y'.repeat(5_000) } });
+    expect(text).toContain('note: a[31mbc');
+    expect(text).toMatch(/… \(cut: \d+ characters in all/);
+    expect(text.length).toBeLessThan(3_400);
+  });
+});
+
+describe('MCP runner: how many commands at once', () => {
+  it('runs at most four at a time and the rest in turn', async () => {
+    let active = 0;
+    let peak = 0;
+    const release: Array<() => void> = [];
+    const run = limitConcurrency(async () => {
+      active += 1;
+      peak = Math.max(peak, active);
+      await new Promise<void>((resolve) => release.push(resolve));
+      active -= 1;
+      return { code: 0, stdout: '', stderr: '', timedOut: false, aborted: false, overflow: false };
+    }, 4);
+    const all = Array.from({ length: 10 }, () => run([], { timeoutMs: 1_000 }));
+    for (let done = 0; done < 10; done += 1) {
+      await new Promise((r) => setTimeout(r, 5));
+      expect(active).toBeLessThanOrEqual(4);
+      release.shift()!();
+    }
+    await Promise.all(all);
+    expect(peak).toBe(4);
   });
 });

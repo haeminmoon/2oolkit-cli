@@ -6,7 +6,7 @@ import { demoCatalog, fakeRunner } from './fixture';
 const READY = JSON.stringify({ dryRun: true, action: 'bot.create+start', ready: true, bot: { name: 'grid1', strategy: 'DEMO_GRID', accounts: [{ slot: 'okx', account: 'okx:main', keyId: 'made…0001' }], settings: { COIN: 'BTC' } }, hint: 'add --yes to do it' });
 const NOT_READY = JSON.stringify({ dryRun: true, action: 'bot.create', ready: false, bot: { name: 'grid1' }, needs: [{ what: 'account', name: 'okx', choices: [{ profile: 'main' }, { profile: 'sub1' }] }], hint: 'add --yes to do it' });
 
-function setup(over: { allowWrite?: boolean; respond?: Parameters<typeof fakeRunner>[0]; auditFails?: () => boolean } = {}) {
+function setup(over: { allowWrite?: boolean; respond?: Parameters<typeof fakeRunner>[0]; auditFails?: () => boolean; dialog?: (text: string) => boolean; trust?: boolean } = {}) {
   const runner = fakeRunner(over.respond ?? ((argv) => (argv.includes('--yes') ? { stdout: '{"created":true,"started":true,"name":"grid1"}' } : { stdout: READY })));
   const audit: AuditEntry[] = [];
   let clock = 1_800_000_000_000;
@@ -22,13 +22,24 @@ function setup(over: { allowWrite?: boolean; respond?: Parameters<typeof fakeRun
     },
     now: () => clock,
     bots: true,
+    trustClientApproval: over.trust ?? true,
   });
+  const shown: string[] = [];
+  const dialog = over.dialog;
+  const ctx = dialog
+    ? {
+        confirm: async (text: string) => {
+          shown.push(text);
+          return dialog(text);
+        },
+      }
+    : {};
   const tool = (name: string): ToolDef => tools.find((t) => t.name === name)!;
   const call = async (name: string, args: Record<string, unknown>) => {
-    const r: ToolResult = await tool(name).handler(args, {});
+    const r: ToolResult = await tool(name).handler(args, ctx);
     return { isError: !!r.isError, data: JSON.parse(r.content[0].text), extra: r.content.slice(1).map((c) => c.text) };
   };
-  return { tools, call, audit, calls: runner.calls, advance: (ms: number) => void (clock += ms) };
+  return { tools, call, shown, audit, calls: runner.calls, advance: (ms: number) => void (clock += ms) };
 }
 
 const CREATE = { action: 'create', name: 'grid1', strategy: 'DEMO_GRID', accounts: { okx: 'main' }, settings: { COIN: 'BTC', LEVERAGE: 3, USE_HEDGE: true }, start: true };
@@ -202,5 +213,34 @@ describe('MCP bot tools: looking', () => {
     expect((await s.call('list_bots', { name: 'grid1', log_lines: 0 })).data).toEqual({ bot: { name: 'grid1', state: 'running', settings: { COIN: 'BTC' } } });
     expect((await s.call('list_bots', { name: '../etc' })).data.message).toMatch(/`name` must be/);
     expect((await s.call('list_bots', { name: 'grid1', log_lines: 9999 })).data.message).toMatch(/0 to 200/);
+  });
+});
+
+describe('MCP bot tools: who confirms a change', () => {
+  const START = { action: 'start', name: 'grid1' };
+
+  it('the person approves in the dialog, which shows the previewed plan; a refusal changes nothing', async () => {
+    const yes = setup({ trust: false, dialog: () => true });
+    const preview = await yes.call('run_bot', START);
+    expect(preview.data.confirm_token).toMatch(/^[A-Za-z0-9_-]{16}$/);
+    expect((await yes.call('run_bot', { ...START, confirm_token: preview.data.confirm_token })).isError).toBe(false);
+    expect(yes.shown).toHaveLength(1);
+    expect(yes.shown[0]).toMatch(/^2oolkit — start this bot\?\ncommand: bot start\n/);
+
+    const no = setup({ trust: false, dialog: () => false });
+    const p2 = await no.call('run_bot', START);
+    const refused = await no.call('run_bot', { ...START, confirm_token: p2.data.confirm_token });
+    expect(refused.isError).toBe(true);
+    expect(refused.data.message).toMatch(/nothing was changed: the user did not approve it/);
+    expect(no.calls.filter((argv) => argv.includes('--yes'))).toEqual([]);
+  });
+
+  it('a client that cannot show the dialog gets no token, unless the person relies on its own prompt', async () => {
+    const none = setup({ trust: false });
+    const preview = await none.call('run_bot', START);
+    expect(preview.data.confirm_token).toBeUndefined();
+    expect(preview.data.next).toMatch(/cannot be done from here: this AI tool cannot show 2oolkit’s confirmation dialog/);
+    const trusted = setup({ trust: true });
+    expect((await trusted.call('run_bot', START)).data.confirm_token).toMatch(/^[A-Za-z0-9_-]{16}$/);
   });
 });

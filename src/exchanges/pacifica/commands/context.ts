@@ -1,6 +1,5 @@
-import * as fs from 'fs';
 import { Command, InvalidArgumentError } from 'commander';
-import { oneOf, parseDecimal, parseInteger, parseTime, readCommand } from '../../../core/cli';
+import { oneOf, parseDecimal, parseInteger, parseTime, readCommand, readInputFile } from '../../../core/cli';
 import { resolveCredentials } from '../../../core/config';
 import { ActionableError, ExchangeError } from '../../../core/errors';
 import { isJson, type OutputOptions } from '../../../core/output';
@@ -195,8 +194,8 @@ export function parseAddress(name: string) {
 /** Read JSON from an inline string, `@path` or `-` (stdin). */
 export function readJsonArg(value: string, name: string): unknown {
   let text = value;
-  if (value === '-') text = fs.readFileSync(0, 'utf8');
-  else if (value.startsWith('@')) text = fs.readFileSync(value.slice(1), 'utf8');
+  if (value === '-') text = readInputFile(0, name);
+  else if (value.startsWith('@')) text = readInputFile(value.slice(1), name);
   try {
     return JSON.parse(text);
   } catch {

@@ -62,14 +62,14 @@ const defaultRunner: ToolRunner = (bin, args) => {
 };
 
 /** The command a tool has to run to start this installation's server. */
-export function serverCommand(allowWrite: boolean, execPath = process.execPath, execArgv = process.execArgv, entry = process.argv[1]): string[] {
+export function serverCommand(access: { allowWrite: boolean; trustClientApproval?: boolean }, execPath = process.execPath, execArgv = process.execArgv, entry = process.argv[1]): string[] {
   let file = entry;
   try {
     file = fs.realpathSync(entry);
   } catch {
     // keep what was given
   }
-  return [execPath, ...execArgv, file, 'mcp', ...(allowWrite ? ['--allow-write'] : [])];
+  return [execPath, ...execArgv, file, 'mcp', ...(access.allowWrite ? ['--allow-write'] : []), ...(access.allowWrite && access.trustClientApproval ? ['--trust-client-approval'] : [])];
 }
 
 const firstLine = (text: string) =>
@@ -80,18 +80,19 @@ const firstLine = (text: string) =>
 
 export interface ConnectDeps {
   run?: ToolRunner;
-  command?: (allowWrite: boolean) => string[];
+  command?: (access: { allowWrite: boolean; trustClientApproval: boolean }) => string[];
 }
 
 export function registerConnectCommand(program: Command, deps: ConnectDeps = {}): void {
   const run = deps.run ?? defaultRunner;
-  const commandFor = deps.command ?? ((allowWrite: boolean) => serverCommand(allowWrite));
+  const commandFor = deps.command ?? ((access: { allowWrite: boolean; trustClientApproval: boolean }) => serverCommand(access));
 
   writeCommand(program, 'connect [tool]', `Connect 2oolkit to the AI command-line tools on this machine (${AGENT_TOOLS.map((t) => t.title).join(', ')}): registers "2oolkit mcp" with each one found`)
-    .option('--allow-write', 'let the AI place and cancel orders, change positions and control bots; every change is previewed and needs your confirmation. Without it the AI can only read')
+    .option('--allow-write', 'let the AI place and cancel orders, change positions and control bots; every change is previewed and sent only after you approve it in a dialog. Without it the AI can only read')
+    .option('--trust-client-approval', 'with --allow-write, for an AI tool that cannot show that dialog: rely on the tool’s own approval prompt for each call instead (keep that prompt on — nothing else asks you)')
     .option('--remove', 'disconnect instead')
     .action(
-      action(async (tool: string | undefined, opts: OutputOptions & { allowWrite?: boolean; remove?: boolean; yes?: boolean }) => {
+      action(async (tool: string | undefined, opts: OutputOptions & { allowWrite?: boolean; trustClientApproval?: boolean; remove?: boolean; yes?: boolean }) => {
         if (tool && !AGENT_TOOLS.some((t) => t.id === tool)) throw new ActionableError(`unknown tool "${tool}"`, `one of: ${AGENT_TOOLS.map((t) => t.id).join(', ')} (or none, for every tool that is installed)`);
         const wanted = AGENT_TOOLS.filter((t) => !tool || t.id === tool);
         const found = wanted.filter((t) => {
@@ -105,8 +106,14 @@ export function registerConnectCommand(program: Command, deps: ConnectDeps = {})
           );
         }
         const allowWrite = !!opts.allowWrite;
-        const command = commandFor(allowWrite);
-        const access = allowWrite ? 'orders, positions and bots, each change confirmed by you' : 'read-only';
+        const trustClientApproval = allowWrite && !!opts.trustClientApproval;
+        if (opts.trustClientApproval && !allowWrite) throw new ActionableError('--trust-client-approval only applies together with --allow-write');
+        const command = commandFor({ allowWrite, trustClientApproval });
+        const access = !allowWrite
+          ? 'read-only'
+          : trustClientApproval
+            ? 'orders, positions and bots; approved in a dialog where the tool can show one, otherwise only by the tool’s own prompt for each call'
+            : 'orders, positions and bots; each change is sent only after you approve it in a dialog';
         if (!opts.yes) {
           return {
             dryRun: true,

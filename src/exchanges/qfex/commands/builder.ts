@@ -1,17 +1,12 @@
-import { readFileSync } from 'fs';
 import { InvalidArgumentError, type Command } from 'commander';
-import { action, confirmWrite, parseInteger, readCommand, writeCommand } from '../../../core/cli';
+import { action, confirmWrite, parseInteger, readCommand, readInputFile, writeCommand } from '../../../core/cli';
 import { buildBuilderReportQuery, buildBuilderWalletKeyBody, buildBuilderWalletMessageQuery } from '../client';
 import { ID, parseIso, parseUuid, privateClient, publicClient, rows } from './shared';
 
 /** `--message` text, or `@path` to read it from a file (the SIWE message spans several lines). */
 export function readMessageArg(value: string): string {
   if (!value.startsWith('@')) return value;
-  try {
-    return readFileSync(value.slice(1), 'utf8').replace(/\r?\n$/, '');
-  } catch (err) {
-    throw new InvalidArgumentError(`cannot read message file ${value.slice(1)}: ${(err as Error).message}`);
-  }
+  return readInputFile(value.slice(1), '--message').replace(/\r?\n$/, '');
 }
 
 const limit = (v: string) => {

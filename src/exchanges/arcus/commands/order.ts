@@ -1,6 +1,5 @@
-import * as fs from 'fs';
 import { type Command, InvalidArgumentError } from 'commander';
-import { action, confirmWrite, oneOf, parseDecimal, parseInteger, parseJson, parseList, parseTime, readCommand, writeCommand } from '../../../core/cli';
+import { action, confirmWrite, oneOf, parseDecimal, parseInteger, parseJson, parseList, parseTime, readCommand, readInputFile, writeCommand } from '../../../core/cli';
 import { ActionableError } from '../../../core/errors';
 import type { ArcusClient } from '../client';
 import {
@@ -241,7 +240,7 @@ function clean<T extends object>(obj: T): T {
 function readJsonArray(inline: unknown, file: string | undefined, what: string): Record<string, unknown>[] {
   let data: unknown = inline;
   const opts = { file };
-  if (opts.file) data = parseJson(fs.readFileSync(opts.file, 'utf-8'), '--file');
+  if (opts.file) data = parseJson(readInputFile(opts.file, '--file'), '--file');
   if (data && typeof data === 'object' && !Array.isArray(data) && Array.isArray((data as Record<string, unknown>)[what])) {
     data = (data as Record<string, unknown>)[what];
   }
@@ -362,7 +361,7 @@ export function registerOrderCommands(cmd: Command): void {
   ).action(
     action(async (opts) => {
       const orders = readJsonArray(opts.orders, opts.file, 'orders').map((o) => normalizeOrderJson(o, { accountIndex: opts.accountIndex }));
-      const fileGrouping = opts.file ? (parseJson(fs.readFileSync(opts.file, 'utf-8')) as { grouping?: BatchGrouping }).grouping : undefined;
+      const fileGrouping = opts.file ? (parseJson(readInputFile(opts.file, '--file')) as { grouping?: BatchGrouping }).grouping : undefined;
       const batch: BatchPlaceOrdersParams = { orders, grouping: opts.grouping ?? fileGrouping };
       if (!confirmWrite(opts, { exchange: ID, action: 'order.batchPlace', request: batch })) return;
       const client = makeClient(opts);
