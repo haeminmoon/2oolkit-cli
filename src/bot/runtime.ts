@@ -72,14 +72,17 @@ function assertSupportedVersion(version: string): void {
 }
 
 /** The latest release, or the one of `version`, with its files and their digests. */
-export async function fetchRelease(opts: { repo?: string; version?: string; fetchImpl?: FetchLike } = {}): Promise<ReleaseInfo> {
+export async function fetchRelease(opts: { repo?: string; version?: string; fetchImpl?: FetchLike; timeoutMs?: number } = {}): Promise<ReleaseInfo> {
   const repo = opts.repo ?? releaseRepo();
   const fetchImpl = opts.fetchImpl ?? (fetch as FetchLike);
   if (opts.version !== undefined && !RUNTIME_VERSION.test(opts.version)) throw new ActionableError(`not a runtime version: "${opts.version}"`, 'versions look like 1.2.3');
   const url = `https://api.github.com/repos/${repo}/releases/${opts.version ? `tags/v${opts.version}` : 'latest'}`;
   let res: Response;
   try {
-    res = await fetchImpl(url, { headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': '2oolkit-cli' } });
+    res = await fetchImpl(url, {
+      headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': '2oolkit-cli' },
+      ...(opts.timeoutMs ? { signal: AbortSignal.timeout(opts.timeoutMs) } : {}),
+    });
   } catch (err) {
     throw new ActionableError(`could not reach the release server: ${(err as Error).message}`, 'check the network connection and try again');
   }
@@ -169,6 +172,14 @@ export function currentRuntime(): InstalledRuntime | undefined {
   return installedRuntimes().pop();
 }
 
+/**
+ * Whether the selected version was asked for by number (`bot install --version <x>`). Bots then stay on it: a start does
+ * not move them to a newer release until `bot install` is run without a version.
+ */
+export function runtimePinned(): boolean {
+  return readJsonFile<{ pinned?: unknown }>(path.join(runtimeRoot(), 'current.json'))?.pinned === true;
+}
+
 export function requireRuntime(): InstalledRuntime {
   const runtime = currentRuntime();
   if (!runtime) throw new ActionableError('the bot runtime is not installed on this computer', '2oolkit bot install');
@@ -196,6 +207,8 @@ export interface DownloadState {
   pid: number;
   updatedAt: string;
   error?: string;
+  /** The bot that starts when this download is done (a start that found a newer release). */
+  startsBot?: string;
 }
 
 const downloadStateFile = () => path.join(runtimeRoot(), 'download.json');
@@ -315,6 +328,8 @@ export interface InstallOptions {
   arch?: string;
   onProgress?: (received: number, total: number) => void;
   now?: () => Date;
+  /** The version was asked for by number: bots stay on it instead of moving to a newer release when they start. */
+  pin?: boolean;
 }
 
 export interface InstallPlan {
@@ -413,7 +428,7 @@ export async function installRuntime(opts: InstallOptions): Promise<InstalledRun
       fs.rmSync(target, { recursive: true, force: true });
       await renameSettled(staging, target);
     }
-    writePrivateFile(path.join(root, 'current.json'), `${JSON.stringify({ version: release.version })}\n`);
+    writePrivateFile(path.join(root, 'current.json'), `${JSON.stringify({ version: release.version, ...(opts.pin ? { pinned: true } : {}) })}\n`);
     return { ...readRuntime(release.version)!, alreadyInstalled: plan.alreadyInstalled };
   } finally {
     fs.rmSync(staging, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });

@@ -6,7 +6,7 @@ import { addOkxProfile, fakeReleaseServer, KEYS, tempHome, TEST_REPO, writeCatal
 import { botStatus, stopBot } from '../../bot/launch';
 import { botDir } from '../../bot/paths';
 import { setConfigValue } from '../../core/config';
-import { readDownloadState } from '../../bot/runtime';
+import { currentRuntime, readDownloadState, runtimePinned } from '../../bot/runtime';
 import { listBots } from '../../bot/store';
 import { EXCHANGES } from '../../exchanges/registry';
 import { buildProgram } from '../../index';
@@ -125,8 +125,9 @@ describe('2oolkit bot: runtime', () => {
     expect((await bot('install', '--yes', '--background', '--json')).json()).toMatchObject({ started: true, version: '9.9.9' });
     // every option of the second run carries its value in the same argument: `--version 9.9.9` in two arguments is
     // what the whole program once took for its own `--version` flag — it printed the CLI's version and installed nothing
-    expect(spawned).toEqual([{ args: ['bot', 'install', '--yes', '--version=9.9.9'], logFile: path.join(home, 'bots', 'runtime', 'install.log') }]);
-    for (const arg of spawned[0].args.filter((a) => a.startsWith('--'))) expect(arg === '--yes' || arg.includes('=')).toBe(true);
+    // (--no-pin: the version was not asked for by number, so bots still move to a newer one when they start)
+    expect(spawned).toEqual([{ args: ['bot', 'install', '--yes', '--version=9.9.9', '--no-pin'], logFile: path.join(home, 'bots', 'runtime', 'install.log') }]);
+    for (const arg of spawned[0].args.filter((a) => a.startsWith('--'))) expect(arg === '--yes' || arg === '--no-pin' || arg.includes('=')).toBe(true);
     expect(server.downloads()).toBe(0);
     expect((await bot('runtime', '--json')).json()).toMatchObject({ download: { state: 'downloading', version: '9.9.9', percent: 0 } });
     expect((await install()).err).toMatch(/already being downloaded \(0%\)/);
@@ -225,6 +226,92 @@ describe('2oolkit bot: a bot from definition to removal', () => {
     const args = ['-s', 'DEMO_GRID_V2', '-a', 'okx=main', '--set', 'COIN=ETH', '--yes', '--json'];
     expect((await bot('create', ...args)).json()).toMatchObject({ created: true, name: 'demo-grid-v2-1' });
     expect((await bot('create', ...args)).json()).toMatchObject({ created: true, name: 'demo-grid-v2-2' });
+  });
+
+  describe('a newer bot version when a bot is started', () => {
+    // Run by hand, the bot program looks for a newer release, fetches it and runs that. For a bot this CLI starts,
+    // the CLI does the same (the program's own updating is off: it would start again outside the CLI, without keys).
+    const newer = () => (server = fakeReleaseServer({ version: '9.9.10', withCatalog: true }));
+    const create = () => bot('create', 'grid1', '-s', 'DEMO_GRID', '-a', 'okx=sub1', '--set', 'COIN=BTC', '--yes', '--json');
+    const stop = () => bot('stop', 'grid1', '--yes', '--json');
+
+    it('is downloaded and verified first, then the bot runs it; nothing newer, nothing downloaded', async () => {
+      await create();
+      newer();
+      expect((await bot('start', 'grid1', '--json')).json()).toMatchObject({ dryRun: true, action: 'bot.start', runtimeUpdate: { from: '9.9.9', to: '9.9.10' } });
+      expect(server.downloads()).toBe(0); // a preview fetches nothing
+      expect((await bot('start', 'grid1', '--yes', '--json')).json()).toMatchObject({ started: true, runtime: '9.9.10' });
+      const fetched = server.downloads();
+      expect(fetched).toBeGreaterThan(0);
+      expect(currentRuntime()?.version).toBe('9.9.10');
+      expect(botStatus('grid1')).toMatchObject({ state: 'running', version: '9.9.10' });
+      await stop();
+      expect((await bot('start', 'grid1', '--json')).json().runtimeUpdate).toBeUndefined();
+      expect((await bot('start', 'grid1', '--yes', '--json')).json()).toMatchObject({ started: true, runtime: '9.9.10' });
+      expect(server.downloads()).toBe(fetched);
+    });
+
+    it('--no-update, or a version that was asked for by number, keeps the installed one — the release server is not even asked', async () => {
+      await create();
+      newer();
+      expect((await bot('start', 'grid1', '--no-update', '--yes', '--json')).json()).toMatchObject({ started: true, runtime: '9.9.9' });
+      expect(server.calls).toEqual([]);
+      await stop();
+
+      server = fakeReleaseServer({ withCatalog: true });
+      expect((await bot('install', '--version', '9.9.9', '--json')).json().request.pinned).toMatch(/stay on this version/);
+      await bot('install', '--version', '9.9.9', '--yes', '--json');
+      expect(runtimePinned()).toBe(true);
+      newer();
+      expect((await bot('start', 'grid1', '--json')).json().runtimeUpdate).toBeUndefined();
+      expect((await bot('start', 'grid1', '--yes', '--json')).json()).toMatchObject({ started: true, runtime: '9.9.9' });
+      expect(server.calls).toEqual([]);
+      await stop();
+
+      // `bot install` without a version follows the latest again
+      await install();
+      expect(runtimePinned()).toBe(false);
+      expect(currentRuntime()?.version).toBe('9.9.10');
+    });
+
+    it('a release server that does not answer, or a download that fails, is said — and the bot starts with the installed version', async () => {
+      await create();
+      server = { ...fakeReleaseServer({ withCatalog: true }), fetchImpl: async () => Promise.reject(new Error('getaddrinfo ENOTFOUND api.github.com')) };
+      const offline = (await bot('start', 'grid1', '--yes', '--json')).json();
+      expect(offline).toMatchObject({ started: true, runtime: '9.9.9' });
+      expect(offline.notes.join(' ')).toMatch(/could not look for a newer bot version .*ENOTFOUND.*this start uses 9\.9\.9/);
+      await stop();
+
+      const next = fakeReleaseServer({ version: '9.9.10', withCatalog: true });
+      server = { ...next, fetchImpl: async (url, init) => (url.includes('/releases/download/') ? new Response('gone', { status: 500 }) : next.fetchImpl(url, init)) };
+      const failed = (await bot('start', 'grid1', '--yes', '--json')).json();
+      expect(failed).toMatchObject({ started: true, runtime: '9.9.9' });
+      expect(failed.notes.join(' ')).toMatch(/bot version 9\.9\.10 could not be downloaded .*this start uses 9\.9\.9/);
+      expect(currentRuntime()?.version).toBe('9.9.9');
+      expect((await bot('runtime', '--json')).json()).toMatchObject({ download: { state: 'failed', version: '9.9.10' } });
+    });
+
+    it('--background (what an AI tool uses): the call returns at once; a detached run of this CLI downloads and then starts the bot', async () => {
+      await create();
+      newer();
+      expect((await bot('start', 'grid1', '--yes', '--background', '--json')).json()).toMatchObject({ started: false, updating: true, name: 'grid1', runtime: '9.9.10' });
+      expect(spawned).toEqual([{ args: ['bot', 'start', '--yes', '--json', '--', 'grid1'], logFile: path.join(home, 'bots', 'runtime', 'install.log') }]);
+      expect(server.downloads()).toBe(0);
+      expect(botStatus('grid1').state).not.toBe('running');
+      expect((await bot('status', 'grid1', '--json')).json()).toMatchObject({ state: 'updating', update: expect.stringMatching(/bot version 9\.9\.10 is being downloaded \(0%\)/) });
+      expect((await bot('list', '--json')).json()).toMatchObject([{ name: 'grid1', state: 'updating' }]);
+      // started again meanwhile: no second download — the installed version runs now, the new one from the next start
+      const meanwhile = (await bot('start', 'grid1', '--yes', '--background', '--json')).json();
+      expect(meanwhile).toMatchObject({ started: true, runtime: '9.9.9' });
+      expect(meanwhile.notes.join(' ')).toMatch(/bot version 9\.9\.10 is being downloaded \(0%\); this start uses 9\.9\.9, the next one the new version/);
+      expect(spawned).toHaveLength(1);
+    });
+
+    it('--background with nothing newer starts the bot in the same call', async () => {
+      await create();
+      expect((await bot('start', 'grid1', '--yes', '--background', '--json')).json()).toMatchObject({ started: true, runtime: '9.9.9' });
+      expect(spawned).toEqual([]);
+    });
   });
 
   it('a bot that ends right after starting is a failure, with what it printed', async () => {

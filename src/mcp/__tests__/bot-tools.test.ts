@@ -114,7 +114,7 @@ describe('MCP bot tools: preview, then the same request with a token', () => {
     expect(done.data).toEqual({ done: true, result: { created: true, started: true, name: 'grid1' } });
     // before it is done the preview is taken once more: it has to say what the first one said
     expect(s.calls[1]).toEqual(s.calls[0]);
-    expect(s.calls[2]).toEqual(['bot', 'create', '--strategy=DEMO_GRID', '--account=okx=main', '--set=COIN=BTC', '--set=LEVERAGE=3', '--set=USE_HEDGE=true', '--start', '--yes', '--json', '--', 'grid1']);
+    expect(s.calls[2]).toEqual(['bot', 'create', '--strategy=DEMO_GRID', '--account=okx=main', '--set=COIN=BTC', '--set=LEVERAGE=3', '--set=USE_HEDGE=true', '--start', '--yes', '--background', '--json', '--', 'grid1']); // --background: a newer bot version, if there is one, is fetched after the call returned
     expect(s.calls).toHaveLength(3);
     expect(s.audit.map((a) => [a.step, a.exchange, a.command, a.ok])).toEqual([
       ['preview', 'bot', 'bot create', true],
@@ -192,6 +192,20 @@ describe('MCP bot tools: preview, then the same request with a token', () => {
     expect(s.calls.filter((c) => c.includes('--yes'))).toEqual([]);
   });
 
+  it('a start is run with --background: a newer bot version is fetched after the call returned, and the result says the bot is not up yet', async () => {
+    const s = setup({
+      respond: (argv) => ({
+        stdout: argv.includes('--yes')
+          ? '{"started":false,"updating":true,"name":"grid1","runtime":"9.9.10","sizeMB":460}'
+          : '{"dryRun":true,"action":"bot.start","ready":true,"bot":{"name":"grid1","runtime":"9.9.9"},"runtimeUpdate":{"from":"9.9.9","to":"9.9.10","sizeMB":460}}',
+      }),
+    });
+    const preview = (await s.call('run_bot', { action: 'start', name: 'grid1' })).data;
+    expect(preview.runtimeUpdate).toMatchObject({ from: '9.9.9', to: '9.9.10' }); // the person sees the new version before approving
+    expect((await s.call('run_bot', { action: 'start', name: 'grid1', confirm_token: preview.confirm_token })).data).toMatchObject({ done: true, result: { started: false, updating: true, runtime: '9.9.10' } });
+    expect(s.calls[s.calls.length - 1]).toEqual(['bot', 'start', '--yes', '--background', '--json', '--', 'grid1']);
+  });
+
   it('install downloads in the background, so the call returns before a large file is in', async () => {
     const s = setup({ respond: (argv) => ({ stdout: argv.includes('--yes') ? '{"started":true,"version":"9.9.9"}' : '{"dryRun":true,"action":"bot.install","request":{"version":"9.9.9","sizeMB":460}}' }) });
     const { confirm_token } = (await s.call('run_bot', { action: 'install' })).data;
@@ -199,7 +213,7 @@ describe('MCP bot tools: preview, then the same request with a token', () => {
     expect(s.calls).toEqual([
       ['bot', 'install', '--json'],
       ['bot', 'install', '--json'], // the second look, right before it is done
-      ['bot', 'install', '--version=9.9.9', '--yes', '--background', '--json'], // the version the preview named, not "the latest" once more
+      ['bot', 'install', '--version=9.9.9', '--no-pin', '--yes', '--background', '--json'], // the version the preview named, not "the latest" once more — and not kept for good: nobody asked for it by number
     ]);
     // a version the user asked for is passed as it was
     const { confirm_token: second } = (await s.call('run_bot', { action: 'install', version: '9.9.9' })).data;

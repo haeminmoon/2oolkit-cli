@@ -200,7 +200,12 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   covers URL, JSON, base64 and hex forms of a value (`redact`).
 - Process: started detached in `instances/<name>/work/` through a hard link of the executable (the runtime locates
   its folder by its own path), on a free port, with `AUTO_UPDATE=false`; one start at a time per bot (`start.lock`);
-  no runtime older than `MIN_RUNTIME_VERSION` (earlier ones update themselves). `start` waits `DEFAULT_SETTLE_MS` and
+  no runtime older than `MIN_RUNTIME_VERSION` (earlier ones update themselves). What the runtime's own updating does
+  for a bot run by hand, the CLI does at a start (`newerRelease` in `commands/bot.ts`): a newer release is downloaded
+  through the same verified install and the bot starts with it — in the same call, or with `--background` (what
+  `run_bot` passes) by a detached run of this CLI while the bot shows as `updating`. Not when a version was asked
+  for by number (`bot install --version`, `runtimePinned`) or with `--no-update`; a release server that does not
+  answer or a failed download is a note, and the installed version starts. `start` waits `DEFAULT_SETTLE_MS` and
   reports a bot that ended meanwhile as a failure with its last lines. State is `run.json` + a check that the pid
   still runs that executable in that folder (`isOurs`); a record whose log is outside the bot's `logs/` is ignored. `stop` signals the process group, then kills it; the runtime has no shutdown step, so open
   orders and positions stay — every stop says so.

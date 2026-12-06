@@ -213,7 +213,7 @@ export function createBotTools(kit: BotToolsKit): ToolDef[] {
       name: 'run_bot',
       title: 'Install the bot runtime, or create / start / stop / change / remove a bot',
       description:
-        'Change bots on the user’s computer. Actions: "install" (download the bot runtime, verified against its release checksum; runs in the background — watch list_bots), "create" (bind a strategy to accounts and settings under a name; `start: true` also starts it), "start", "stop", "set" (change settings/accounts), "remove". Two steps like run_write: (1) call without `confirm_token` — nothing changes; you get exactly what would happen. If that preview has `needs` (an account to choose, a setting to give), ask the user for exactly those and preview again — never pick an account or a value yourself. (2) Show the complete preview (strategy, each account, settings) to the user and only after they approve call again with the same arguments plus the token. Starting a trading bot places real orders without further confirmation. Stopping does not close open orders or positions: check them with run_read afterwards.',
+        'Change bots on the user’s computer. Actions: "install" (download the bot runtime, verified against its release checksum; runs in the background — watch list_bots), "create" (bind a strategy to accounts and settings under a name; `start: true` also starts it), "start" (when a newer bot version exists the preview says so under `runtimeUpdate`: it is downloaded first and the bot starts when that is done — the result then has `updating: true` and list_bots shows the bot as `updating`), "stop", "set" (change settings/accounts), "remove". Two steps like run_write: (1) call without `confirm_token` — nothing changes; you get exactly what would happen. If that preview has `needs` (an account to choose, a setting to give), ask the user for exactly those and preview again — never pick an account or a value yourself. (2) Show the complete preview (strategy, each account, settings) to the user and only after they approve call again with the same arguments plus the token. Starting a trading bot places real orders without further confirmation. Stopping does not close open orders or positions: check them with run_read afterwards.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -242,7 +242,9 @@ export function createBotTools(kit: BotToolsKit): ToolDef[] {
           throw err;
         }
         const at = previewArgv.indexOf('--json');
-        const execute = [...previewArgv.slice(0, at), '--yes', ...(action === 'install' ? ['--background'] : []), ...previewArgv.slice(at)];
+        // a download takes minutes: the call returns at once, also when a start finds a newer bot version to fetch first
+        const downloads = action === 'install' || action === 'start' || (action === 'create' && previewArgv.includes('--start'));
+        const execute = [...previewArgv.slice(0, at), '--yes', ...(downloads ? ['--background'] : []), ...previewArgv.slice(at)];
         const { confirm_token: token, ...request } = args;
         const entry = { exchange: 'bot', command: `bot ${action}`, options: request };
         const stamp = () => new Date(kit.now()).toISOString();
@@ -291,7 +293,8 @@ export function createBotTools(kit: BotToolsKit): ToolDef[] {
         // preview named, not whatever is latest a moment later.
         const shownVersion = (restNow.request as { version?: unknown } | undefined)?.version;
         const pinned = action === 'install' && !execute.some((a) => a.startsWith('--version=')) && typeof shownVersion === 'string' && /^\d{1,4}\.\d{1,4}\.\d{1,6}$/.test(shownVersion);
-        const toRun = pinned ? [...execute.slice(0, 2), `--version=${shownVersion}`, ...execute.slice(2)] : execute;
+        // the version that was shown is the one installed; it was not asked for by number, so bots still follow newer releases
+        const toRun = pinned ? [...execute.slice(0, 2), `--version=${shownVersion}`, '--no-pin', ...execute.slice(2)] : execute;
         kit.audit({ time: stamp(), step: 'execute', ...entry }); // recorded before anything changes; throws → nothing is done
         const r = await run(toRun, { timeoutMs, signal: ctx.signal });
         try {

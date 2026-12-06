@@ -261,6 +261,11 @@ downloads it, binds a strategy to accounts by profile name, and starts, watches 
 - **The program's own port**: the bot program serves an HTTP port for each bot, and that port has no login. Where it
   answers is up to the program; `bot start`, `bot status` and `bot list` check and say so when it answers to other
   machines on your network. Run bots on a computer behind a firewall or on a network you trust.
+- **Updates**: when you start a bot, 2oolkit looks for a newer version of the bot program, downloads and verifies
+  it first, and starts the bot with it (`bot start` shows `runtimeUpdate` in its preview). A bot that is already
+  running keeps its version until it is started again. `--no-update` starts what is installed; a version installed
+  by number (`bot install --version 1.0.70`) is kept until `bot install` is run without one. If the release server
+  cannot be reached, the bot starts with the installed version and says so.
 - A bot runs detached: it survives the terminal or AI client that started it, and stops when the machine sleeps or
   restarts.
 

@@ -22,9 +22,12 @@ import {
   readDownloadState,
   releaseRepo,
   requireRuntime,
+  runtimePinned,
   writeDownloadState,
   type DownloadState,
   type FetchLike,
+  type InstallPlan,
+  type ReleaseInfo,
 } from '../bot/runtime';
 import { deleteBot, findBot, listBots, loadBot, saveBot, suggestBotName, type BotDefinition } from '../bot/store';
 import { EXCHANGES } from '../exchanges/registry';
@@ -70,6 +73,14 @@ const pair = (what: string, pattern: RegExp) => (value: string, previous: Record
 };
 const collect = (value: string, previous: string[] = []) => [...previous, value];
 const megabytes = (bytes: number) => Math.round(bytes / (1024 * 1024));
+/** How long a start waits for the release server before it goes on with the installed version. */
+const UPDATE_CHECK_MS = 8_000;
+/** A newer release than the installed one (`plan`), or why it could not be looked for (`note`). */
+interface PendingUpdate {
+  release?: ReleaseInfo;
+  plan?: InstallPlan;
+  note?: string;
+}
 const percent = (s: DownloadState) => (s.totalBytes > 0 ? Math.floor((s.receivedBytes / s.totalBytes) * 100) : 0);
 
 function downloadView(s: DownloadState | undefined) {
@@ -176,7 +187,97 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
     return { runtime, catalog: loadCatalog(runtime), bots: listBots() };
   };
 
-  async function start(def: BotDefinition) {
+  /** Download a release, verified, with its progress written where `bot runtime`, `bot status` and `list_bots` read it. */
+  async function fetchRuntime(release: ReleaseInfo, plan: InstallPlan, extra: { catalogFile?: string; pin?: boolean; startsBot?: string } = {}) {
+    const state = (patch: Partial<DownloadState>): DownloadState => ({
+      state: 'downloading',
+      version: plan.version,
+      asset: plan.asset.name,
+      receivedBytes: 0,
+      totalBytes: plan.asset.size,
+      pid: process.pid,
+      updatedAt: new Date().toISOString(),
+      ...(extra.startsBot ? { startsBot: extra.startsBot } : {}),
+      ...patch,
+    });
+    let last = 0;
+    ensurePrivateDir(runtimeRoot());
+    writeDownloadState(state({}));
+    try {
+      const installed = await installRuntime({
+        release,
+        catalogFile: extra.catalogFile,
+        pin: extra.pin,
+        fetchImpl: deps.fetchImpl,
+        onProgress: (received, total) => {
+          const now = Date.now();
+          if (now - last < 500 && received < total) return;
+          last = now;
+          writeDownloadState(state({ receivedBytes: received }));
+          if (process.stderr.isTTY) process.stderr.write(`\rdownloading ${megabytes(received)} / ${megabytes(total)} MB`);
+        },
+      });
+      if (process.stderr.isTTY) process.stderr.write('\n');
+      writeDownloadState(state({ state: 'done', receivedBytes: plan.asset.size }));
+      return installed;
+    } catch (err) {
+      writeDownloadState(state({ state: 'failed', error: err instanceof Error ? err.message : String(err) }));
+      throw err;
+    }
+  }
+
+  /**
+   * What the bot program does for itself when it is run by hand — look for a newer release, fetch it, run that — is
+   * done here for a bot this CLI starts (the program's own updating is off: it would replace itself and start again
+   * outside this CLI, without the keys). Nothing is looked for when updating was declined (`--no-update`) or a
+   * version was asked for by number; an unreachable release server is a note, never a reason not to start.
+   */
+  async function newerRelease(declined: boolean): Promise<PendingUpdate> {
+    const current = requireRuntime();
+    if (declined || runtimePinned()) return {};
+    try {
+      const release = await fetchRelease({ fetchImpl: deps.fetchImpl, timeoutMs: UPDATE_CHECK_MS });
+      if (!isOlderVersion(current.version, release.version)) return {};
+      return { release, plan: planInstall({ release }) };
+    } catch (err) {
+      return { note: `could not look for a newer bot version (${err instanceof Error ? err.message : String(err)}); this start uses ${current.version}` };
+    }
+  }
+  const updateView = (update: PendingUpdate) =>
+    update.plan
+      ? { runtimeUpdate: { from: requireRuntime().version, to: update.plan.version, sizeMB: megabytes(update.plan.asset.size), note: 'a newer bot version: it is downloaded and checked against its release first, then the bot starts with it' } }
+      : {};
+
+  async function start(def: BotDefinition, how: { update?: boolean; background?: boolean } = {}) {
+    const notes: string[] = [];
+    const update = await newerRelease(how.update === false);
+    if (update.note) notes.push(update.note);
+    if (update.release && update.plan) {
+      const to = update.plan.version;
+      const other = readDownloadState();
+      if (other?.state === 'downloading' && other.pid !== process.pid) {
+        notes.push(`bot version ${other.version} is being downloaded (${percent(other)}%); this start uses ${requireRuntime().version}, the next one the new version`);
+      } else if (how.background) {
+        // The download takes minutes: a second, detached run of this CLI fetches it and then starts the bot.
+        ensurePrivateDir(runtimeRoot());
+        const pid = (deps.spawnSelf ?? spawnSelfDetached)(['bot', 'start', '--yes', '--json', '--', def.name], path.join(runtimeRoot(), 'install.log'));
+        writeDownloadState({ state: 'downloading', version: to, asset: update.plan.asset.name, receivedBytes: 0, totalBytes: update.plan.asset.size, pid, updatedAt: new Date().toISOString(), startsBot: def.name });
+        return {
+          started: false,
+          updating: true,
+          name: def.name,
+          runtime: to,
+          sizeMB: megabytes(update.plan.asset.size),
+          note: `bot version ${to} is downloaded first; ${def.name} starts when that is done — \`2oolkit bot status ${def.name}\` shows how far it is`,
+        };
+      } else {
+        try {
+          await fetchRuntime(update.release, update.plan, { startsBot: def.name });
+        } catch (err) {
+          notes.push(`bot version ${to} could not be downloaded (${err instanceof Error ? err.message : String(err)}); this start uses ${requireRuntime().version}`);
+        }
+      }
+    }
     const { runtime, catalog } = context();
     const strategy = resolveStrategy(catalog, def.strategy, Object.keys(def.accounts));
     const result = await startBot(def, { runtime, strategy, modules, settleMs: deps.settleMs });
@@ -187,6 +288,7 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
       return {
         started: true,
         name: def.name,
+        ...(notes.length ? { notes } : {}),
         strategy: strategy.id,
         pid: result.pid,
         port: result.port,
@@ -209,12 +311,15 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
   }
 
   writeCommand(bot, 'install', 'Download the bot runtime for this computer and verify it against the checksum of its release')
-    .option('--version <version>', 'a specific runtime version (default: the latest release)')
+    .option('--version <version>', 'a specific runtime version (default: the latest release); bots then stay on it instead of moving to a newer one when they start')
+    .option('--no-pin', 'with --version: bots still move to a newer release when they start')
     .option('--catalog <file>', 'strategy catalog file, for a release that does not include one')
     .option('--background', 'return at once and download in the background (progress: `2oolkit bot runtime`)')
     .action(
-      action(async (opts: WriteOpts & { version?: string; catalog?: string; background?: boolean }) => {
+      action(async (opts: WriteOpts & { version?: string; catalog?: string; background?: boolean; pin?: boolean }) => {
         const catalogFile = opts.catalog ? path.resolve(opts.catalog) : undefined;
+        // a version asked for by number is kept: starts do not move bots to a newer release
+        const pin = opts.version !== undefined && opts.pin !== false;
         const release = await fetchRelease({ version: opts.version, fetchImpl: deps.fetchImpl });
         const plan = planInstall({ release, catalogFile });
         const request = {
@@ -225,6 +330,7 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
           source: `https://github.com/${release.repo}/releases/tag/${release.tag}`,
           catalog: plan.catalog === 'file' ? catalogFile : plan.catalog === 'release' ? 'included in the release' : 'none: the program is installed alone, and you name the strategy and its settings when you create a bot',
           ...(plan.alreadyInstalled ? { alreadyInstalled: true } : {}),
+          ...(pin ? { pinned: 'bots stay on this version when they start, until `2oolkit bot install` is run without --version' } : {}),
         };
         // Installing selects the version that new starts use: going back to an older one is said, never silent.
         const current = currentRuntime();
@@ -240,40 +346,20 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
 
         if (opts.background && !plan.alreadyInstalled) {
           // each option and its value as one argument: nothing after the option name can be taken for something else
-          const args = ['bot', 'install', '--yes', `--version=${plan.version}`, ...(catalogFile ? [`--catalog=${catalogFile}`] : [])];
+          const args = ['bot', 'install', '--yes', `--version=${plan.version}`, ...(pin ? [] : ['--no-pin']), ...(catalogFile ? [`--catalog=${catalogFile}`] : [])];
           const pid = (deps.spawnSelf ?? spawnSelfDetached)(args, path.join(runtimeRoot(), 'install.log'));
           writeDownloadState(state({ pid }));
           return { started: true, version: plan.version, sizeMB: request.sizeMB, note: 'downloading in the background; check progress with `2oolkit bot runtime`' };
         }
 
-        let last = 0;
-        writeDownloadState(state({}));
-        try {
-          const installed = await installRuntime({
-            release,
-            catalogFile,
-            fetchImpl: deps.fetchImpl,
-            onProgress: (received, total) => {
-              const now = Date.now();
-              if (now - last < 500 && received < total) return;
-              last = now;
-              writeDownloadState(state({ receivedBytes: received }));
-              if (process.stderr.isTTY) process.stderr.write(`\rdownloading ${megabytes(received)} / ${megabytes(total)} MB`);
-            },
-          });
-          if (process.stderr.isTTY) process.stderr.write('\n');
-          writeDownloadState(state({ state: 'done', receivedBytes: plan.asset.size }));
-          return {
-            installed: true,
-            version: installed.version,
-            verified: `sha256 ${installed.sha256.slice(0, 16)}…`,
-            ...strategyList(loadCatalog(installed)),
-            ...(installed.alreadyInstalled ? { note: plan.catalog === 'none' ? 'this version was already installed' : 'this version was already installed; its catalog was refreshed' } : {}),
-          };
-        } catch (err) {
-          writeDownloadState(state({ state: 'failed', error: err instanceof Error ? err.message : String(err) }));
-          throw err;
-        }
+        const installed = await fetchRuntime(release, plan, { catalogFile, pin });
+        return {
+          installed: true,
+          version: installed.version,
+          verified: `sha256 ${installed.sha256.slice(0, 16)}…`,
+          ...strategyList(loadCatalog(installed)),
+          ...(installed.alreadyInstalled ? { note: plan.catalog === 'none' ? 'this version was already installed' : 'this version was already installed; its catalog was refreshed' } : {}),
+        };
       }),
     );
 
@@ -333,8 +419,10 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
     .option('--set <NAME=VALUE>', 'a setting (repeatable)', pair('<NAME>=<VALUE>', /^[A-Za-z0-9_]+$/))
     .option('--settings-file <file>', 'take the settings (and TRADING_TYPE) from a setting.env file. Keys in it are not copied: they come from the account you name')
     .option('--start', 'start it right after creating it')
+    .option('--no-update', 'with --start: start with the installed bot version without looking for a newer one')
+    .option('--background', 'with --start, when a newer bot version is downloaded first: return at once, the bot starts when the download is done')
     .action(
-      action(async (nameArg: string | undefined, opts: WriteOpts & { strategy?: string; account?: Record<string, string>; set?: Record<string, string>; settingsFile?: string; start?: boolean }) => {
+      action(async (nameArg: string | undefined, opts: WriteOpts & { strategy?: string; account?: Record<string, string>; set?: Record<string, string>; settingsFile?: string; start?: boolean; update?: boolean; background?: boolean }) => {
         const { runtime, catalog, bots } = context();
         const fromFile = opts.settingsFile ? settingsFromFile(readInputFile(opts.settingsFile, '--settings-file')) : undefined;
         const strategyId = opts.strategy ?? fromFile?.strategy;
@@ -347,13 +435,15 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
         if (fromFile?.leftOut.length) {
           plan.warnings.push(`not taken from ${opts.settingsFile}: ${fromFile.leftOut.join(', ')} — keys are never copied into a bot's settings. They come from the account you name (--account <exchange>=<profile>); register them with \`2oolkit profiles import ${opts.settingsFile}\` or \`2oolkit setup\``);
         }
-        if (!opts.yes) return preview(opts, { action: opts.start ? 'bot.create+start' : 'bot.create', ...planView(name, plan, modules, bots, runtime.version), note: opts.start ? startNote(plan.strategy) : undefined });
+        const update: PendingUpdate = opts.start && !opts.yes ? await newerRelease(opts.update === false) : {};
+        if (update.note) plan.warnings.push(update.note);
+        if (!opts.yes) return preview(opts, { action: opts.start ? 'bot.create+start' : 'bot.create', ...planView(name, plan, modules, bots, runtime.version), ...updateView(update), note: opts.start ? startNote(plan.strategy) : undefined });
         if (plan.needs.length) throw needsError(plan);
         const now = new Date().toISOString();
         const def: BotDefinition = { name, strategy: strategy.id, accounts: plan.accounts, settings: plan.settings, createdAt: now, updatedAt: now };
         saveBot(def);
         writeSettingsFile(def);
-        if (opts.start) return { created: true, ...(await start(def)) };
+        if (opts.start) return { created: true, ...(await start(def, { update: opts.update, background: opts.background })) };
         return { created: true, name, strategy: strategy.id, accounts: plan.accounts, hint: `start it with \`2oolkit bot start ${name} --yes\`` };
       }),
     );
@@ -393,9 +483,11 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
       }),
     );
 
-  writeCommand(bot, 'start <name>', 'Start a bot in the background with the keys of its accounts')
+  writeCommand(bot, 'start <name>', 'Start a bot in the background with the keys of its accounts. A newer bot version is downloaded first')
+    .option('--no-update', 'start with the installed bot version without looking for a newer one')
+    .option('--background', 'when a newer bot version is downloaded first: return at once, the bot starts when the download is done')
     .action(
-      action(async (name: string, opts: WriteOpts) => {
+      action(async (name: string, opts: WriteOpts & { update?: boolean; background?: boolean }) => {
         const def = loadBot(name);
         const { runtime, catalog, bots } = context();
         const plan = planBot({ strategy: def.strategy }, { catalog, modules, bots, current: def });
@@ -403,12 +495,13 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
         if (status.state === 'running') throw new ActionableError(`bot ${name} is already running`, `2oolkit bot stop ${name} --yes`);
         const sameAccount = runningOnSameAccounts(def);
         if (!opts.yes) {
+          const update = await newerRelease(opts.update === false);
           const view = planView(name, plan, modules, bots, runtime.version);
-          const warnings = [...(view.warnings ?? []), ...(sameAccount.length ? [`running now on the same account: ${sameAccount.join(', ')}`] : [])];
-          return preview(opts, { action: 'bot.start', ...view, ...(warnings.length ? { warnings } : {}), note: startNote(plan.strategy) });
+          const warnings = [...(view.warnings ?? []), ...(sameAccount.length ? [`running now on the same account: ${sameAccount.join(', ')}`] : []), ...(update.note ? [update.note] : [])];
+          return preview(opts, { action: 'bot.start', ...view, ...updateView(update), ...(warnings.length ? { warnings } : {}), note: startNote(plan.strategy) });
         }
         if (plan.needs.length) throw needsError(plan);
-        return start(def);
+        return start(def, { update: opts.update, background: opts.background });
       }),
     );
 
@@ -445,7 +538,10 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
     return Promise.all(
       rows.map(async ({ def, status }) => {
         const open = status.state === 'running' && status.port ? await probe(status.port) : [];
-        return { ...statusRow(def, status), ...(open.length ? { network: networkWarning(status.port!, open) } : {}) };
+        // a start that found a newer bot version: the bot is not running yet, its download is
+        const download = status.state === 'running' ? undefined : readDownloadState();
+        const updating = download?.state === 'downloading' && download.startsBot === def.name ? { state: 'updating', update: `bot version ${download.version} is being downloaded (${percent(download)}%); the bot starts when that is done` } : {};
+        return { ...statusRow(def, status), ...updating, ...(open.length ? { network: networkWarning(status.port!, open) } : {}) };
       }),
     );
   };
