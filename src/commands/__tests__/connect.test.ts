@@ -152,8 +152,8 @@ describe('2oolkit connect: starting real programs on this platform', () => {
     dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'connect tools '));
     for (const name of ['claude', 'codex']) {
       if (process.platform === 'win32') {
-        // one argument per line; `%~1` drops the quotes the argument travelled in
-        fs.writeFileSync(path.join(dir, `${name}.cmd`), `@echo off\r\necho --call-->> "%~dp0${name}.txt"\r\n:next\r\nif "%~1"=="" goto done\r\necho %~1>> "%~dp0${name}.txt"\r\nshift\r\ngoto next\r\n:done\r\nexit /b 0\r\n`);
+        // one argument per line; `%~1` drops the quotes the argument travelled in, `shift /1` keeps %0 (this file) in place
+        fs.writeFileSync(path.join(dir, `${name}.cmd`), `@echo off\r\necho --call-->> "%~dp0${name}.txt"\r\n:next\r\nif "%~1"=="" goto done\r\necho %~1>> "%~dp0${name}.txt"\r\nshift /1\r\ngoto next\r\n:done\r\nexit /b 0\r\n`);
       } else {
         fs.writeFileSync(path.join(dir, name), `#!/bin/sh\necho --call-- >> "$(dirname "$0")/${name}.txt"\nfor a in "$@"; do echo "$a" >> "$(dirname "$0")/${name}.txt"; done\n`, { mode: 0o755 });
       }
