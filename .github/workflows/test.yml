@@ -26,8 +26,10 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
         node: [20, 22]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ matrix.node }}
           cache: npm
@@ -44,8 +46,10 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -67,6 +71,8 @@ jobs:
 
           TOOLKIT_INSTALL_DIR="$RUNNER_TEMP/own" TOOLKIT_OWN_NODE=1 sh install.sh
           test -x "$RUNNER_TEMP/own/app/node"
+          # a second run keeps the Node.js it installed
+          TOOLKIT_INSTALL_DIR="$RUNNER_TEMP/own" TOOLKIT_OWN_NODE=1 sh install.sh | grep -F "2oolkit's own is up to date"
           { cat "$HOME/.profile" "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.zshrc" 2>/dev/null || true; } | grep -F "$RUNNER_TEMP/own/bin"
           # a machine with no Node.js on its PATH at all
           env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" TOOLKIT_HOME="$RUNNER_TEMP/keys" "$RUNNER_TEMP/own/bin/2oolkit" --version
@@ -78,6 +84,10 @@ jobs:
           sleep 2
           if TOOLKIT_DOWNLOAD_BASE=http://127.0.0.1:8766 TOOLKIT_INSTALL_DIR="$RUNNER_TEMP/tampered" TOOLKIT_NO_PATH=1 sh install.sh; then echo "a tampered download was installed"; exit 1; fi
           test ! -e "$RUNNER_TEMP/tampered/app/2oolkit.cjs"
+          test ! -e "$RUNNER_TEMP/tampered/app/2oolkit.cjs.new"
+          # a folder name that could start a command in the files the script writes is refused
+          if TOOLKIT_INSTALL_DIR="$RUNNER_TEMP/a\$(touch $RUNNER_TEMP/INJECTED)b" TOOLKIT_NO_PATH=1 sh install.sh; then echo "an unsafe folder was accepted"; exit 1; fi
+          test ! -e "$RUNNER_TEMP/INJECTED"
 
       - name: install.ps1 — Windows PowerShell 5.1, the way a user runs it
         if: runner.os == 'Windows'
@@ -100,6 +110,9 @@ jobs:
           Get-Content -Raw .\install.ps1 | Invoke-Expression
           if (-not (Test-Path "$env:RUNNER_TEMP\own\app\node.exe")) { throw 'node.exe was not installed' }
           if (([Environment]::GetEnvironmentVariable('Path', 'User') -split ';') -notcontains "$env:RUNNER_TEMP\own\bin") { throw 'the PATH setting was not changed' }
+          # a second run keeps the Node.js it installed and adds nothing to the PATH twice
+          Get-Content -Raw .\install.ps1 | Invoke-Expression
+          if (@(([Environment]::GetEnvironmentVariable('Path', 'User') -split ';') | Where-Object { $_ -eq "$env:RUNNER_TEMP\own\bin" }).Count -ne 1) { throw 'the PATH entry was added twice' }
           # a machine with no Node.js on its PATH at all
           $env:Path = "$env:SystemRoot\System32;$env:RUNNER_TEMP\own\bin"
           & 2oolkit --version

@@ -3,6 +3,7 @@
  *
  *   npx tsx src/dev.ts upbit market ticker KRW-BTC
  */
+import './core/no-optional-addons'; // must stay first: see the file
 import { Command } from 'commander';
 import type { ExchangeModule } from './core/types';
 import { installPipeGuard } from './core/output';

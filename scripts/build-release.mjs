@@ -23,8 +23,21 @@ fs.rmSync(stage, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
 
 // ─── the single file ────────────────────────────────────────────────────────────────────────────────────────────────
+// `ws` asks for two optional native add-ons with a plain require(). Left in the file, Node would look for them in
+// every folder above wherever the file is — `/tmp/node_modules` while it is being installed, `C:\\node_modules` on
+// Windows — and run what another user of the machine put there. They are replaced by a module that is not there,
+// which is what `ws` expects when the add-ons are not installed.
+const noOptionalAddons = {
+  name: 'no-optional-addons',
+  setup(b) {
+    b.onResolve({ filter: /^(bufferutil|utf-8-validate)$/ }, (args) => ({ path: args.path, namespace: 'not-installed' }));
+    b.onLoad({ filter: /.*/, namespace: 'not-installed' }, (args) => ({ contents: `throw new Error(${JSON.stringify(`${args.path} is not part of this file`)});` }));
+  },
+};
+
 await build({
   config: false,
+  esbuildPlugins: [noOptionalAddons],
   entry: { '2oolkit': path.join(root, 'src/index.ts') },
   format: ['cjs'],
   target: 'node20',
@@ -59,6 +72,17 @@ for (const dir of [...packageDirs].sort()) {
 }
 const built = fs.readdirSync(stage).find((f) => /^2oolkit\.c?js$/.test(f));
 const code = fs.readFileSync(path.join(stage, built), 'utf8').replace(/^#!.*\n/, '');
+// The file must load nothing from disk but Node's own modules: whatever else it asked for would be looked up in the
+// folders above it.
+const builtin = new Set((await import('node:module')).builtinModules.flatMap((m) => [m, `node:${m}`]));
+const outside = [...new Set([...code.matchAll(/\brequire\((['"])([^'"]+)\1\)/g)].map((m) => m[2]).filter((m) => !builtin.has(m)))];
+if (outside.length) throw new Error(`2oolkit.cjs would load from disk: ${outside.join(', ')} — compile it in or replace it (see noOptionalAddons)`);
+if (/\brequire\((?!['"])/.test(code.replace(/__require\(|typeof require|require\.(resolve|main|cache)/g, ''))) {
+  // a require() whose argument is computed cannot be checked; none is expected in this program
+  const at = code.search(/\brequire\((?!['"])/);
+  throw new Error(`2oolkit.cjs has a require() with a computed argument near: ${code.slice(Math.max(0, at - 60), at + 80).replace(/\s+/g, ' ')}`);
+}
+
 // A license text must not be able to end the comment it is carried in.
 const comment = notices.join('\n').replace(/\*\//g, '* /');
 fs.writeFileSync(path.join(out, '2oolkit.cjs'), `${code.trimEnd()}\n\n/*\n${comment}\n*/\n`);

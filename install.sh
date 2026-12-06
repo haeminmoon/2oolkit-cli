@@ -6,8 +6,9 @@
 # What it does, in this order. Nothing needs administrator rights and nothing outside ~/.2oolkit is written,
 # except one line in your shell profile and the entry the AI tools keep for 2oolkit.
 #
-#   1. Finds Node.js 20 or newer. If there is none, downloads the official Node.js program for this machine from
-#      nodejs.org into ~/.2oolkit/app, checked against the checksums nodejs.org publishes. Only 2oolkit uses it.
+#   1. Finds Node.js 22 or newer. If there is none, downloads the official Node.js program for this machine from
+#      nodejs.org into ~/.2oolkit/app, checked against the checksums nodejs.org publishes. Only 2oolkit uses it,
+#      and running this script again brings it up to date.
 #   2. Downloads the 2oolkit program (one file) from this project's GitHub release and checks it against the
 #      checksum published with that release.
 #   3. Creates the `2oolkit` command in ~/.2oolkit/bin and puts that folder on your PATH.
@@ -16,7 +17,7 @@
 #
 # Settings, as environment variables:
 #   TOOLKIT_VERSION       a release tag such as v0.1.0 (default: the latest release)
-#   TOOLKIT_INSTALL_DIR   where to install (default: ~/.2oolkit)
+#   TOOLKIT_INSTALL_DIR   where to install, an absolute path (default: ~/.2oolkit)
 #   TOOLKIT_OWN_NODE=1    download Node.js for 2oolkit even if this machine has one
 #   TOOLKIT_NO_PATH=1     do not touch the shell profile
 #   TOOLKIT_NO_CONNECT=1  do not connect to the AI tools
@@ -26,7 +27,8 @@
 set -eu
 
 REPO="haeminmoon/2oolkit-cli"
-NODE_LINE="latest-v22.x"
+NODE_LINE="latest-v24.x"
+MIN_NODE=22
 
 say() { printf '%s\n' "$*"; }
 fail() {
@@ -44,13 +46,26 @@ sha256_of() {
   fi
 }
 
-# usage: fetch <url> <file> — follows redirects, fails on an HTTP error, never prints the body
+# usage: fetch <url> <file> — https only, redirects included; fails on an HTTP error; never prints the body.
+# Plain http is accepted for one case alone: files served from this very machine while trying the script out.
 fetch() {
-  curl --fail --location --silent --show-error --proto '=https,http' "$1" --output "$2" || fail "could not download $1"
+  case "$1" in
+    http://127.0.0.1:* | http://localhost:*) proto='=http' ;;
+    *) proto='=https' ;;
+  esac
+  curl --fail --location --silent --show-error --proto "$proto" --proto-redir "$proto" "$1" --output "$2" || fail "could not download $1"
 }
 
-node_is_new_enough() {
-  [ "$("$1" -p 'Number(process.versions.node.split(".")[0]) >= 20 ? "yes" : "no"' 2>/dev/null)" = "yes" ]
+node_major() { "$1" -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0; }
+node_is_new_enough() { [ "$(node_major "$1")" -ge "$MIN_NODE" ] 2>/dev/null; }
+
+# A path that ends up inside double quotes in the command file and the shell profile must not be able to close the
+# quotes or start a substitution there.
+safe_for_quotes() {
+  case "$1" in
+    *'"'* | *'$'* | *'`'* | *'\'*) return 1 ;;
+  esac
+  [ "$(printf '%s' "$1" | wc -l | tr -d ' ')" = "0" ]
 }
 
 main() {
@@ -68,40 +83,55 @@ main() {
   esac
 
   root="${TOOLKIT_INSTALL_DIR:-$HOME/.2oolkit}"
+  case "$root" in
+    /*) ;;
+    *) fail "the install folder must be an absolute path, got: $root" ;;
+  esac
+  safe_for_quotes "$root" || fail "the install folder has a character this script will not write into a command file (\", \$, \` or \\): choose another with TOOLKIT_INSTALL_DIR"
+
+  version="${TOOLKIT_VERSION:-latest}"
+  if [ "$version" != "latest" ]; then
+    printf '%s' "$version" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' || fail "TOOLKIT_VERSION must be a release tag such as v0.1.0, got: $version"
+  fi
+
   app="$root/app"
   bin="$root/bin"
   tmp="$(mktemp -d)"
-  trap 'rm -rf "$tmp"' EXIT
+  trap 'rm -rf "$tmp"; rm -f "$app/2oolkit.cjs.new" "$bin/2oolkit.new" 2>/dev/null' EXIT
   mkdir -p "$app" "$bin"
   chmod 700 "$root" 2>/dev/null || true
 
   # ── 1. Node.js ──────────────────────────────────────────────────────────────────────────────────────────────────────
   node=""
-  if [ -z "${TOOLKIT_OWN_NODE:-}" ] && command -v node >/dev/null 2>&1 && node_is_new_enough "$(command -v node)"; then
+  if [ -z "${TOOLKIT_OWN_NODE:-}" ] && command -v node >/dev/null 2>&1 && node_is_new_enough "$(command -v node)" && safe_for_quotes "$(command -v node)"; then
     node="$(command -v node)"
     say "Node.js: using the one on this machine ($("$node" --version), $node)"
-  elif [ -z "${TOOLKIT_OWN_NODE:-}" ] && [ -x "$app/node" ] && node_is_new_enough "$app/node"; then
-    node="$app/node"
-    say "Node.js: using the one installed for 2oolkit earlier ($("$node" --version))"
   else
-    say "Node.js: downloading the official program for $os-$arch from nodejs.org (for 2oolkit only) ..."
+    # 2oolkit's own Node.js: installed the first time, and replaced whenever nodejs.org has a newer one of this line.
     fetch "https://nodejs.org/dist/$NODE_LINE/SHASUMS256.txt" "$tmp/node-sums"
-    line="$(grep -E " node-v[0-9.]+-$os-$arch\.tar\.gz\$" "$tmp/node-sums" | head -n 1)"
+    line="$(grep -E "^[0-9a-f]{64}  node-v[0-9]+\.[0-9]+\.[0-9]+-$os-$arch\.tar\.gz\$" "$tmp/node-sums" | head -n 1)"
     [ -n "$line" ] || fail "nodejs.org lists no Node.js for $os-$arch"
     want="${line%% *}"
     file="${line##* }"
-    fetch "https://nodejs.org/dist/$NODE_LINE/$file" "$tmp/node.tar.gz"
-    [ "$(sha256_of "$tmp/node.tar.gz")" = "$want" ] || fail "the Node.js download does not match the checksum nodejs.org publishes"
-    tar -xzf "$tmp/node.tar.gz" -C "$tmp" "${file%.tar.gz}/bin/node"
-    mv -f "$tmp/${file%.tar.gz}/bin/node" "$app/node"
-    chmod 755 "$app/node"
+    latest="${file#node-}"
+    latest="${latest%%-*}"
+    if [ -x "$app/node" ] && [ "$("$app/node" --version 2>/dev/null)" = "$latest" ]; then
+      say "Node.js: 2oolkit's own is up to date ($latest)"
+    else
+      say "Node.js: downloading the official $latest for $os-$arch from nodejs.org (for 2oolkit only) ..."
+      fetch "https://nodejs.org/dist/$NODE_LINE/$file" "$tmp/node.tar.gz"
+      [ "$(sha256_of "$tmp/node.tar.gz")" = "$want" ] || fail "the Node.js download does not match the checksum nodejs.org publishes"
+      tar -xzf "$tmp/node.tar.gz" -C "$tmp" "${file%.tar.gz}/bin/node"
+      rm -f "$app/node"
+      mv -f "$tmp/${file%.tar.gz}/bin/node" "$app/node"
+      chmod 755 "$app/node"
+      node_is_new_enough "$app/node" || fail "the downloaded Node.js does not run on this machine"
+      say "Node.js: $latest installed in $app"
+    fi
     node="$app/node"
-    node_is_new_enough "$node" || fail "the downloaded Node.js does not run on this machine"
-    say "Node.js: $("$node" --version) installed in $app"
   fi
 
   # ── 2. the 2oolkit program ──────────────────────────────────────────────────────────────────────────────────────────
-  version="${TOOLKIT_VERSION:-latest}"
   if [ "$version" = "latest" ]; then
     base="https://github.com/$REPO/releases/latest/download"
   else
@@ -109,26 +139,47 @@ main() {
   fi
   base="${TOOLKIT_DOWNLOAD_BASE:-$base}" # for trying the script against files that are not released yet
   say "2oolkit: downloading from $base ..."
+  # The program is downloaded into its own folder (which only you can write to), checked, tried, and only then put
+  # in place of the one that is there.
+  rm -f "$app/2oolkit.cjs.new"
   fetch "$base/SHA256SUMS" "$tmp/SHA256SUMS"
-  fetch "$base/2oolkit.cjs" "$tmp/2oolkit.cjs"
-  want="$(awk '$2 == "2oolkit.cjs" { print $1 }' "$tmp/SHA256SUMS")"
-  [ -n "$want" ] || fail "the release publishes no checksum for 2oolkit.cjs"
-  [ "$(sha256_of "$tmp/2oolkit.cjs")" = "$want" ] || fail "the 2oolkit download does not match the checksum of its release"
-  installed="$("$node" "$tmp/2oolkit.cjs" --version 2>/dev/null)" || fail "the downloaded program does not start with $node"
-  mv -f "$tmp/2oolkit.cjs" "$app/2oolkit.cjs"
+  fetch "$base/2oolkit.cjs" "$app/2oolkit.cjs.new"
+  want="$(awk '$2 == "2oolkit.cjs" { print $1 }' "$tmp/SHA256SUMS" | head -n 1)"
+  printf '%s' "$want" | grep -Eq '^[0-9a-f]{64}$' || fail "the release publishes no checksum for 2oolkit.cjs"
+  [ "$(sha256_of "$app/2oolkit.cjs.new")" = "$want" ] || fail "the 2oolkit download does not match the checksum of its release"
+  installed="$("$node" "$app/2oolkit.cjs.new" --version 2>/dev/null)" || fail "the downloaded program does not start with $node"
+  mv -f "$app/2oolkit.cjs.new" "$app/2oolkit.cjs"
   chmod 644 "$app/2oolkit.cjs"
 
   # ── 3. the command ──────────────────────────────────────────────────────────────────────────────────────────────────
-  printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$node" "$app/2oolkit.cjs" > "$bin/2oolkit"
-  chmod 755 "$bin/2oolkit"
+  rm -f "$bin/2oolkit.new"
+  printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$node" "$app/2oolkit.cjs" > "$bin/2oolkit.new"
+  chmod 755 "$bin/2oolkit.new"
+  mv -f "$bin/2oolkit.new" "$bin/2oolkit" # replaces what is there (a link included) instead of writing through it
   say "2oolkit $installed installed: $bin/2oolkit"
 
   on_path="no"
   case ":$PATH:" in *":$bin:"*) on_path="yes" ;; esac
   if [ "$on_path" = "no" ] && [ -z "${TOOLKIT_NO_PATH:-}" ]; then
+    # The file the shell already reads. Creating ~/.bash_profile next to an existing ~/.profile would make bash stop
+    # reading the latter.
     case "${SHELL:-}" in
       */zsh) profile="$HOME/.zshrc" ;;
-      */bash) if [ "$os" = "darwin" ]; then profile="$HOME/.bash_profile"; else profile="$HOME/.bashrc"; fi ;;
+      */bash)
+        if [ "$os" = "darwin" ]; then
+          if [ -f "$HOME/.bash_profile" ]; then
+            profile="$HOME/.bash_profile"
+          elif [ -f "$HOME/.bash_login" ]; then
+            profile="$HOME/.bash_login"
+          elif [ -f "$HOME/.profile" ]; then
+            profile="$HOME/.profile"
+          else
+            profile="$HOME/.bash_profile"
+          fi
+        else
+          profile="$HOME/.bashrc"
+        fi
+        ;;
       *) profile="$HOME/.profile" ;;
     esac
     if [ -f "$profile" ] && grep -F "$bin" "$profile" >/dev/null 2>&1; then

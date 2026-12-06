@@ -5,8 +5,9 @@
 # What it does, in this order. Nothing needs administrator rights and nothing outside %USERPROFILE%\.2oolkit is
 # written, except your own PATH setting and the entry the AI tools keep for 2oolkit.
 #
-#   1. Finds Node.js 20 or newer. If there is none, downloads the official node.exe from nodejs.org into
-#      %USERPROFILE%\.2oolkit\app, checked against the checksums nodejs.org publishes. Only 2oolkit uses it.
+#   1. Finds Node.js 22 or newer. If there is none, downloads the official node.exe from nodejs.org into
+#      %USERPROFILE%\.2oolkit\app, checked against the checksums nodejs.org publishes. Only 2oolkit uses it,
+#      and running this script again brings it up to date.
 #   2. Downloads the 2oolkit program (one file) from this project's GitHub release and checks it against the
 #      checksum published with that release.
 #   3. Creates the `2oolkit` command in %USERPROFILE%\.2oolkit\bin and puts that folder on your PATH.
@@ -29,25 +30,32 @@ function Install-2oolkit {
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
   $repo = 'haeminmoon/2oolkit-cli'
-  $nodeLine = 'latest-v22.x'
+  $nodeLine = 'latest-v24.x'
+  $minNode = 22
 
   function Say([string]$text) { Write-Host $text }
   function Fail([string]$text) { throw "2oolkit was not installed: $text" }
+  # https only, redirects included. Plain http is accepted for one case alone: files served from this very machine
+  # while trying the script out.
   function Fetch([string]$url, [string]$file) {
-    try { Invoke-WebRequest -Uri $url -OutFile $file -UseBasicParsing } catch { Fail "could not download $url ($($_.Exception.Message))" }
+    if ($url -notmatch '^https://' -and $url -notmatch '^http://(127\.0\.0\.1|localhost):') { Fail "refusing to download over an address that is not https: $url" }
+    try { Invoke-WebRequest -Uri $url -OutFile $file -UseBasicParsing -MaximumRedirection 5 } catch { Fail "could not download $url ($($_.Exception.Message))" }
   }
   function Sha256([string]$file) { (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLowerInvariant() }
   function NewEnough([string]$exe) {
     # No quotes inside the expression: Windows PowerShell drops them on the way to a program.
-    try { return ([int]((& $exe -p 'process.versions.node' 2>$null) -split '\.')[0] -ge 20) } catch { return $false }
+    try { return ([int]((& $exe -p 'process.versions.node' 2>$null) -split '\.')[0] -ge $minNode) } catch { return $false }
   }
 
   $arch = switch ($env:PROCESSOR_ARCHITECTURE) { 'AMD64' { 'x64' } 'ARM64' { 'arm64' } default { Fail "unsupported processor: $($env:PROCESSOR_ARCHITECTURE)" } }
   $root = if ($env:TOOLKIT_INSTALL_DIR) { $env:TOOLKIT_INSTALL_DIR } else { Join-Path $env:USERPROFILE '.2oolkit' }
   $app = Join-Path $root 'app'
   $bin = Join-Path $root 'bin'
+  $version = if ($env:TOOLKIT_VERSION) { $env:TOOLKIT_VERSION } else { 'latest' }
+  if ($version -ne 'latest' -and $version -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$') { Fail "TOOLKIT_VERSION must be a release tag such as v0.1.0, got: $version" }
   $tmp = Join-Path ([IO.Path]::GetTempPath()) ("2oolkit-install-" + [Guid]::NewGuid().ToString('N'))
   New-Item -ItemType Directory -Force -Path $app, $bin, $tmp | Out-Null
+  $incoming = Join-Path $app '2oolkit.cjs.new'
 
   try {
     # -- 1. Node.js ----------------------------------------------------------------------------------------------------
@@ -56,40 +64,47 @@ function Install-2oolkit {
     if ($systemNode -and (NewEnough $systemNode)) {
       $node = $systemNode
       Say "Node.js: using the one on this machine ($(& $node --version), $node)"
-    } elseif (-not $env:TOOLKIT_OWN_NODE -and (Test-Path -LiteralPath $ownNode) -and (NewEnough $ownNode)) {
-      $node = $ownNode
-      Say "Node.js: using the one installed for 2oolkit earlier ($(& $node --version))"
     } else {
-      Say "Node.js: downloading the official program for win-$arch from nodejs.org (for 2oolkit only) ..."
+      # 2oolkit's own Node.js: installed the first time, and replaced whenever nodejs.org has a newer one of this line.
       $sums = Join-Path $tmp 'node-sums.txt'
       Fetch "https://nodejs.org/dist/$nodeLine/SHASUMS256.txt" $sums
-      $line = Get-Content -LiteralPath $sums | Where-Object { $_ -match "^[0-9a-f]{64}\s+win-$arch/node\.exe$" } | Select-Object -First 1
-      if (-not $line) { Fail "nodejs.org lists no node.exe for win-$arch" }
-      $want = ($line -split '\s+')[0]
-      $download = Join-Path $tmp 'node.exe'
-      Fetch "https://nodejs.org/dist/$nodeLine/win-$arch/node.exe" $download
-      if ((Sha256 $download) -ne $want) { Fail 'the Node.js download does not match the checksum nodejs.org publishes' }
-      Move-Item -Force -LiteralPath $download -Destination $ownNode
+      $lines = Get-Content -LiteralPath $sums
+      $line = $lines | Where-Object { $_ -match "^[0-9a-f]{64}\s+win-$arch/node\.exe$" } | Select-Object -First 1
+      $named = $lines | Where-Object { $_ -match "^[0-9a-f]{64}\s+node-(v[0-9]+\.[0-9]+\.[0-9]+)-win-$arch\.zip$" } | Select-Object -First 1
+      if (-not $line -or -not $named) { Fail "nodejs.org lists no node.exe for win-$arch" }
+      $latest = [regex]::Match($named, 'node-(v[0-9]+\.[0-9]+\.[0-9]+)-').Groups[1].Value
+      $have = if (Test-Path -LiteralPath $ownNode) { try { & $ownNode --version 2>$null } catch { '' } } else { '' }
+      if ($have -eq $latest) {
+        Say "Node.js: 2oolkit's own is up to date ($latest)"
+      } else {
+        Say "Node.js: downloading the official $latest for win-$arch from nodejs.org (for 2oolkit only) ..."
+        $want = ($line -split '\s+')[0]
+        $download = Join-Path $tmp 'node.exe'
+        Fetch "https://nodejs.org/dist/$nodeLine/win-$arch/node.exe" $download
+        if ((Sha256 $download) -ne $want) { Fail 'the Node.js download does not match the checksum nodejs.org publishes' }
+        Move-Item -Force -LiteralPath $download -Destination $ownNode
+        if (-not (NewEnough $ownNode)) { Fail 'the downloaded Node.js does not run on this machine' }
+        Say "Node.js: $latest installed in $app"
+      }
       $node = $ownNode
-      if (-not (NewEnough $node)) { Fail 'the downloaded Node.js does not run on this machine' }
-      Say "Node.js: $(& $node --version) installed in $app"
     }
 
     # -- 2. the 2oolkit program ------------------------------------------------------------------------------------------
-    $version = if ($env:TOOLKIT_VERSION) { $env:TOOLKIT_VERSION } else { 'latest' }
     $base = if ($version -eq 'latest') { "https://github.com/$repo/releases/latest/download" } else { "https://github.com/$repo/releases/download/$version" }
     if ($env:TOOLKIT_DOWNLOAD_BASE) { $base = $env:TOOLKIT_DOWNLOAD_BASE } # for trying the script against files that are not released yet
     Say "2oolkit: downloading from $base ..."
+    # The program is downloaded into its own folder (which only you can write to), checked, tried, and only then put
+    # in place of the one that is there.
     $sumsFile = Join-Path $tmp 'SHA256SUMS'
-    $program = Join-Path $tmp '2oolkit.cjs'
+    Remove-Item -Force -LiteralPath $incoming -ErrorAction SilentlyContinue
     Fetch "$base/SHA256SUMS" $sumsFile
-    Fetch "$base/2oolkit.cjs" $program
+    Fetch "$base/2oolkit.cjs" $incoming
     $entry = Get-Content -LiteralPath $sumsFile | Where-Object { $_ -match '^[0-9a-f]{64}\s+2oolkit\.cjs$' } | Select-Object -First 1
     if (-not $entry) { Fail 'the release publishes no checksum for 2oolkit.cjs' }
-    if ((Sha256 $program) -ne ($entry -split '\s+')[0]) { Fail 'the 2oolkit download does not match the checksum of its release' }
-    $installed = & $node $program --version 2>$null
+    if ((Sha256 $incoming) -ne ($entry -split '\s+')[0]) { Fail 'the 2oolkit download does not match the checksum of its release' }
+    $installed = & $node $incoming --version 2>$null
     if ($LASTEXITCODE -ne 0 -or -not $installed) { Fail "the downloaded program does not start with $node" }
-    Move-Item -Force -LiteralPath $program -Destination (Join-Path $app '2oolkit.cjs')
+    Move-Item -Force -LiteralPath $incoming -Destination (Join-Path $app '2oolkit.cjs')
 
     # -- 3. the command --------------------------------------------------------------------------------------------------
     # The command file names its neighbours relative to itself, so a profile folder with non-English letters is no problem.
@@ -100,12 +115,20 @@ function Install-2oolkit {
     Say "2oolkit $installed installed: $command"
 
     if (-not $env:TOOLKIT_NO_PATH) {
-      $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-      $parts = @($userPath -split ';' | Where-Object { $_ })
+      # The PATH of your account, read and written in the form it is stored in: entries such as %JAVA_HOME%\bin stay
+      # as they are instead of being frozen to what they expand to today.
+      $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+      $stored = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+      $parts = @($stored -split ';' | Where-Object { $_ })
       if ($parts -notcontains $bin) {
-        [Environment]::SetEnvironmentVariable('Path', (($parts + $bin) -join ';'), 'User')
+        $kind = if ($stored) { $key.GetValueKind('Path') } else { [Microsoft.Win32.RegistryValueKind]::ExpandString }
+        $key.SetValue('Path', (($parts + $bin) -join ';'), $kind)
+        # tell running programs that the environment changed, so a new PowerShell window sees the new PATH
+        [Environment]::SetEnvironmentVariable('TOOLKIT_PATH_CHANGED', '1', 'User')
+        [Environment]::SetEnvironmentVariable('TOOLKIT_PATH_CHANGED', $null, 'User')
         Say "PATH: added $bin - open a new PowerShell window to use the 2oolkit command"
       }
+      $key.Close()
       if (@($env:Path -split ';') -notcontains $bin) { $env:Path = "$env:Path;$bin" }
     }
 
@@ -138,6 +161,7 @@ function Install-2oolkit {
     Say "https://github.com/$repo#builder-codes-and-fees"
   } finally {
     Remove-Item -Recurse -Force -LiteralPath $tmp -ErrorAction SilentlyContinue
+    Remove-Item -Force -LiteralPath $incoming -ErrorAction SilentlyContinue
   }
 }
 

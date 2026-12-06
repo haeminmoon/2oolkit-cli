@@ -1,3 +1,4 @@
+import './core/no-optional-addons'; // must stay first: see the file
 import { Command } from 'commander';
 import { registerBotCommands } from './commands/bot';
 import { registerConnectCommand } from './commands/connect';
