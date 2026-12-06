@@ -34,6 +34,7 @@ import type {
   QfexWsError,
 } from './types';
 import { stringifyWire } from './wire';
+import { guarded, isObject } from '../../core/ws-guard';
 
 /**
  * Authenticated trade WebSocket (wss://trade.qfex.com) — the only way to place, modify and cancel orders on QFEX.
@@ -371,7 +372,7 @@ export class QfexTradeSession extends EventEmitter {
       ws.send(JSON.stringify(auth));
       this.startWatchdog(ws);
     });
-    ws.on('message', (data) => {
+    ws.on('message', guarded((data) => {
       if (this.ws !== ws) return;
       this.lastSeenAt = Date.now();
       let msg: unknown;
@@ -381,7 +382,9 @@ export class QfexTradeSession extends EventEmitter {
         return; // non-JSON frame
       }
       this.dispatch(msg);
-    });
+    }, (err) => {
+        if (this.listenerCount('error') > 0) this.emit('error', err);
+      }));
     ws.on('ping', () => {
       this.lastSeenAt = Date.now();
     });
@@ -501,6 +504,8 @@ export class QfexTradeSession extends EventEmitter {
     if (QUERY_KINDS.has(frame.kind) && this.consumeOrphan(frame.kind)) return;
 
     const consumed = this.matchPending(frame);
+    // Listeners (this class's own order tracking among them) read fields of what they are given.
+    if (frame.kind !== 'error' && !isObject(frame.data)) return;
     switch (frame.kind) {
       case 'order':
         this.emit('order', frame.data as QfexOrderResponse);

@@ -11,6 +11,7 @@ import type {
   TossStreamSubscription,
 } from './types';
 import { isKrSymbol } from './util';
+import { guarded } from '../../core/ws-guard';
 
 /**
  * Toss realtime WebSocket (AsyncAPI: https://openapi.tossinvest.com/openapi-docs/latest/asyncapi.json).
@@ -185,7 +186,9 @@ export class TossStream extends EventEmitter {
         this.emit('open');
         resolve();
       });
-      ws.on('message', (data: unknown) => this.handle(String(data)));
+      ws.on('message', guarded((data: unknown) => this.handle(String(data)), (err) => {
+        if (this.listenerCount('error') > 0) this.emit('error', err);
+      }));
       ws.on('error', (err: Error) => {
         failure = err;
         if (opened) this.emitError(err);

@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import WebSocket from 'ws';
 import { parseJsonLossless } from './json';
+import { guarded } from '../../core/ws-guard';
 
 /**
  * Bithumb WebSocket (https://apidocs.bithumb.com/reference/기본-정보).
@@ -80,7 +81,7 @@ export function openBithumbStream(opts: BithumbStreamOptions): BithumbStream {
     if (every > 0) ping = setInterval(() => socket.readyState === WebSocket.OPEN && socket.ping(), every);
     opts.onOpen?.();
   });
-  socket.on('message', (data: WebSocket.RawData) => {
+  socket.on('message', guarded((data: WebSocket.RawData) => {
     const text = Array.isArray(data) ? Buffer.concat(data).toString('utf-8') : Buffer.from(data as ArrayBuffer).toString('utf-8');
     let msg: unknown;
     try {
@@ -95,7 +96,7 @@ export function openBithumbStream(opts: BithumbStreamOptions): BithumbStream {
     }
     if ((msg as { status?: string } | null)?.status === 'UP') return;
     opts.onMessage(msg);
-  });
+  }, (err) => opts.onError?.(err)));
   socket.on('unexpected-response', (_req, res) => {
     let body = '';
     res.on('data', (c: Buffer) => (body += c.toString()));

@@ -1,6 +1,7 @@
 import WebSocket from 'ws';
 import Decimal from 'decimal.js';
 import type { LighterSignedTx } from './types';
+import { guarded, isObject } from '../../core/ws-guard';
 
 /**
  * Lighter WebSocket client (https://docs.lighter.xyz/api/websocket).
@@ -124,10 +125,10 @@ export class LighterWsClient {
       // subscribe anyway if "connected" never arrives (protocol drift must not hang silently)
       this.fallbackTimer = setTimeout(() => this.onSession(), SESSION_FALLBACK_MS);
     });
-    ws.on('message', (data) => {
+    ws.on('message', guarded((data) => {
       if (this.ws === ws) this.onRaw(data.toString());
       else if (this.draining?.ws === ws) this.onDrainingRaw(data.toString());
-    });
+    }, (err) => this.opts.onError?.({ message: err.message })));
     ws.on('error', (err) => {
       if (this.ws !== ws) return;
       this.opts.onError?.({ message: err.message });
@@ -163,9 +164,20 @@ export class LighterWsClient {
     else this.readyWaiters = waiters; // keep waiting: the reconnect may succeed
   }
 
+  /** When the server last announced a shutdown (within the last minute): a streak of them slows reconnecting down. */
+  private shutdownNotices: number[] = [];
+
   private scheduleReconnect(fast = false): void {
     if (this.reconnectTimer) return;
-    const delay = fast ? 0 : Math.min(30_000, 1000 * 2 ** this.attempt++);
+    let delay = fast ? 0 : Math.min(30_000, 1000 * 2 ** this.attempt++);
+    if (fast) {
+      // "Reconnect at once" is right for one planned shutdown. A server that announces one on every new connection
+      // would otherwise be reconnected to hundreds of times a second.
+      const now = Date.now();
+      this.shutdownNotices = [...this.shutdownNotices.filter((t) => now - t < 60_000), now];
+      const streak = this.shutdownNotices.length;
+      if (streak > 1) delay = Math.min(30_000, 500 * 2 ** (streak - 1));
+    }
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = undefined;
       if (!this.stopped) this.open();
@@ -194,6 +206,7 @@ export class LighterWsClient {
       this.opts.onError?.({ message: 'non-JSON frame', raw: text });
       return;
     }
+    if (!isObject(msg)) return; // valid JSON that is not an object: nothing to act on
     const type = typeof msg.type === 'string' ? msg.type : '';
     if (type === 'connected') {
       this.onSession();

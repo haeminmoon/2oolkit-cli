@@ -4,6 +4,7 @@ import { ActionableError } from '../../core/errors';
 import { DEFAULT_EXPIRES_OFFSET_SEC, FLIPSTER_WS_PATH, FLIPSTER_WS_URL, KLINE_INTERVALS } from './constants';
 import { flipsterAuthHeaders } from './signing';
 import type { FlipsterCredentials, KlineInterval, StreamMessage } from './types';
+import { guarded } from '../../core/ws-guard';
 
 /**
  * Flipster WebSocket client (wss://trading-api.flipster.io/api/v1/stream).
@@ -142,7 +143,7 @@ export class FlipsterStream extends EventEmitter {
         if (this.pongTimer) clearTimeout(this.pongTimer);
         this.pongTimer = null;
       });
-      ws.on('message', (data: WebSocket.RawData) => {
+      ws.on('message', guarded((data: WebSocket.RawData) => {
         this.lastFrameAt = Date.now();
         const text = data.toString();
         let msg: unknown;
@@ -152,7 +153,9 @@ export class FlipsterStream extends EventEmitter {
           msg = text;
         }
         this.emit('message', msg);
-      });
+      }, (err) => {
+        if (this.listenerCount('error') > 0) this.emit('error', err);
+      }));
       ws.on('error', (err: Error) => {
         if (!opened) reject(err);
         else if (this.listenerCount('error') > 0) this.emit('error', err);

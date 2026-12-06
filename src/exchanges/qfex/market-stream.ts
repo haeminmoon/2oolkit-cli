@@ -2,6 +2,7 @@ import { EventEmitter } from 'events';
 import WebSocket from 'ws';
 import { QFEX_ENDPOINTS, type QfexCandleResolution, type QfexMdsChannel } from './constants';
 import { QfexDisconnectedError, QfexTimeoutError } from './errors';
+import { guarded } from '../../core/ws-guard';
 
 /**
  * Public market-data WebSocket (wss://mds.qfex.com). No authentication.
@@ -159,7 +160,7 @@ export class QfexMarketStream extends EventEmitter {
       this.startWatchdog(ws);
       this.emit('open');
     });
-    ws.on('message', (data) => {
+    ws.on('message', guarded((data) => {
       if (this.ws !== ws) return;
       this.lastSeenAt = Date.now();
       let msg: unknown;
@@ -169,7 +170,9 @@ export class QfexMarketStream extends EventEmitter {
         return;
       }
       for (const m of Array.isArray(msg) ? msg : [msg]) this.dispatch(m);
-    });
+    }, (err) => {
+        if (this.listenerCount('error') > 0) this.emit('error', err);
+      }));
     ws.on('ping', () => {
       this.lastSeenAt = Date.now();
     });

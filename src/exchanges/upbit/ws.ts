@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import WebSocket from 'ws';
 import { parseJsonLossless } from './json';
+import { guarded } from '../../core/ws-guard';
 
 /**
  * Upbit WebSocket (https://docs.upbit.com/kr/reference/websocket-guide).
@@ -105,7 +106,7 @@ export function openUpbitStream(opts: UpbitStreamOptions): UpbitStream {
     if (every > 0) ping = setInterval(() => socket.readyState === WebSocket.OPEN && socket.ping(), every);
     opts.onOpen?.();
   });
-  socket.on('message', (data: WebSocket.RawData) => {
+  socket.on('message', guarded((data: WebSocket.RawData) => {
     const text = Array.isArray(data) ? Buffer.concat(data).toString('utf-8') : Buffer.from(data as ArrayBuffer).toString('utf-8');
     let msg: unknown;
     try {
@@ -120,7 +121,7 @@ export function openUpbitStream(opts: UpbitStreamOptions): UpbitStream {
     }
     if ((msg as { status?: string } | null)?.status === 'UP') return;
     opts.onMessage(msg);
-  });
+  }, (err) => opts.onError?.(err)));
   socket.on('unexpected-response', (_req, res) => {
     let body = '';
     res.on('data', (c: Buffer) => (body += c.toString()));

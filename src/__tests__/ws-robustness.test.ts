@@ -5,9 +5,17 @@
  */
 import { WebSocketServer } from 'ws';
 import { afterEach, describe, expect, it } from 'vitest';
-import { OkxWebSocket } from '../exchanges/okx';
+import * as fs from 'fs';
+import * as path from 'path';
+import { guarded } from '../core/ws-guard';
+import { ArcusWsClient } from '../exchanges/arcus/ws';
 import { BackpackWebSocket } from '../exchanges/backpack';
+import { GrvtWsClient } from '../exchanges/grvt/ws';
+import { HyperliquidWsClient } from '../exchanges/hyperliquid/ws';
+import { LighterWsClient } from '../exchanges/lighter/ws';
+import { OkxWebSocket } from '../exchanges/okx';
 import { PacificaWsClient } from '../exchanges/pacifica';
+import { QfexTradeSession } from '../exchanges/qfex/trade';
 
 type FrameHandler = { feed: (text: string) => void; on: (ev: 'error', fn: (e: Error) => void) => unknown };
 
@@ -30,6 +38,96 @@ describe('WebSocket clients survive malformed frames', () => {
       expect(errors).toHaveLength(1);
     });
   }
+});
+
+/**
+ * Valid JSON is not the same as a frame a handler can reach into. Each of these once ended the process when it
+ * arrived on a socket nobody had attached an error listener to.
+ */
+const HOSTILE_FRAMES = ['null', '1', '"x"', 'true', '[]', '{}', '{"channel":"error","data":"boom"}', '{"channel":"open"}', '{"channel":"post"}', '{"channel":"post","data":null}', '{"id":null,"event":"error"}', '{"error":null}', '{"order_response":null}', '{"type":null}'];
+
+describe('WebSocket clients survive valid JSON they did not expect', () => {
+  const feeders: Array<{ name: string; feed: (text: string) => void }> = [
+    ...clients.map(({ name, make }) => ({ name, feed: (t: string) => make().feed(t) })),
+    { name: 'arcus', feed: (t) => (new ArcusWsClient() as unknown as { handle(t: string): void }).handle(t) },
+    { name: 'grvt', feed: (t) => (new GrvtWsClient({} as ConstructorParameters<typeof GrvtWsClient>[0]) as unknown as { handle(t: string): void }).handle(t) },
+    { name: 'lighter', feed: (t) => (new LighterWsClient({} as ConstructorParameters<typeof LighterWsClient>[0]) as unknown as { onRaw(t: string): void }).onRaw(t) },
+    { name: 'hyperliquid', feed: (t) => (new HyperliquidWsClient() as unknown as { handleRaw(t: string): void }).handleRaw(t) },
+    {
+      name: 'qfex',
+      feed: (t) => {
+        // made-up keys: nothing connects; a listener that reads its argument stands for the session's own order tracking
+        const session = new QfexTradeSession({ apiKey: 'made-up-key-id', secretKey: 'made-up-secret-value' });
+        session.on('order', (o: { order_id: string }) => void o.order_id);
+        session.on('fill', (f: { order_id: string }) => void f.order_id);
+        (session as unknown as { dispatch(m: unknown): void }).dispatch(JSON.parse(t));
+      },
+    },
+  ];
+  for (const { name, feed } of feeders) {
+    it(`${name}: no error listener, ${HOSTILE_FRAMES.length} frames, nothing throws`, () => {
+      for (const frame of HOSTILE_FRAMES) expect(() => feed(frame), frame).not.toThrow();
+    });
+  }
+
+  it('pacifica: a channel named like one of the client’s own events does not become that event', () => {
+    const c = new PacificaWsClient();
+    const got: unknown[] = [];
+    c.on('close', (...a: unknown[]) => got.push(['close', a]));
+    c.on('error', (e: Error) => got.push(['error', e.message]));
+    const feed = (t: string) => (c as unknown as { handleText(t: string): void }).handleText(t);
+    feed('{"channel":"close","data":1000}');
+    feed('{"channel":"error","data":"rate limited"}');
+    expect(got).toEqual([['error', '[pacifica] rate limited']]);
+  });
+});
+
+describe('every socket hands its frames to a guarded handler', () => {
+  it('guarded: a handler that throws does not throw out of the callback; the problem is reported, also when reporting throws', () => {
+    const reported: string[] = [];
+    const h = guarded(
+      (x: number) => {
+        if (x > 1) throw new Error(`boom ${x}`);
+      },
+      (e) => {
+        reported.push(e.message);
+        if (e.message === 'boom 3') throw new Error('the listener is broken too');
+      },
+    );
+    expect(() => [1, 2, 3].forEach((x) => h(x))).not.toThrow();
+    expect(reported).toEqual(['boom 2', 'boom 3']);
+    const strings = guarded(
+      () => {
+        throw 'not an Error'; // eslint-disable-line @typescript-eslint/only-throw-error
+      },
+      (e) => reported.push(e.message),
+    );
+    strings();
+    expect(reported[2]).toBe('not an Error');
+  });
+
+  it('no exchange client registers a raw frame handler without it', () => {
+    const root = path.resolve(__dirname, '../exchanges');
+    const bare: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const file = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          // command code listens to the clients' own events, which are emitted from inside a guarded handler
+          if (entry.name !== '__tests__' && entry.name !== 'commands') walk(file);
+        } else if (entry.name.endsWith('.ts') && !entry.name.startsWith('commands')) {
+          fs.readFileSync(file, 'utf8')
+            .split('\n')
+            .forEach((line, i) => {
+              if (/^\s*(\*|\/\/)/.test(line)) return;
+              if (/\b(ws|socket)\.on\('message',/.test(line) && !line.includes("on('message', guarded(")) bare.push(`${path.relative(root, file)}:${i + 1}`);
+            });
+        }
+      }
+    };
+    walk(root);
+    expect(bare).toEqual([]);
+  });
 });
 
 describe('pacifica compressed stream: frames after close() are ignored', () => {

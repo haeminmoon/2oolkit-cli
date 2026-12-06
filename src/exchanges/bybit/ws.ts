@@ -3,6 +3,7 @@ import WebSocket from 'ws';
 import { BYBIT_WS_HOST, DEFAULT_RECV_WINDOW, type BybitEnv } from './constants';
 import { buildWsAuthMessage, type BybitSignType } from './signing';
 import type { BybitWsTradeOp, BybitWsTradeRequest } from './types';
+import { guarded } from '../../core/ws-guard';
 
 /**
  * Bybit V5 WebSocket (docs /v5/ws/connect, /v5/websocket/*).
@@ -179,7 +180,7 @@ export class BybitWebSocket extends EventEmitter {
         }
       });
 
-      ws.on('message', (raw: WebSocket.RawData) => {
+      ws.on('message', guarded((raw: WebSocket.RawData) => {
         let msg: any;
         try {
           msg = JSON.parse(raw.toString());
@@ -207,7 +208,9 @@ export class BybitWebSocket extends EventEmitter {
         }
         this.emit('message', msg);
         if (isWsDataPush(msg)) this.emit('data', msg);
-      });
+      }, (err) => {
+        if (this.listenerCount('error') > 0) this.emit('error', err);
+      }));
 
       ws.on('error', (err: Error) => {
         // an 'error' event without listeners would throw; surface it only when someone listens

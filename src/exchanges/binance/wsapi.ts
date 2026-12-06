@@ -5,6 +5,7 @@ import { binanceHosts, type BinanceEnv } from './constants';
 import type { CmAlgoOrderParams, CmModifyOrderParams, CmNewOrderParams } from './coinm';
 import type { UmAlgoOrderParams, UmModifyOrderParams, UmNewOrderParams } from './futures';
 import { BinanceSigner, canonicalFilter, signWsParams, type BinanceParams } from './signing';
+import { guarded } from '../../core/ws-guard';
 import type {
   SpotCancelReplaceParams, SpotLegacyOcoParams, SpotNewOrderParams, SpotOcoListParams, SpotOpoListParams, SpotOpocoListParams,
   SpotOtoListParams, SpotOtocoListParams, SpotSorOrderParams, SpotSymbolStatus,
@@ -198,7 +199,7 @@ export class BinanceWsApi {
         opened = true;
         resolve();
       });
-      socket.on('message', (data) => this.onMessage(data));
+      socket.on('message', guarded((data) => this.onMessage(data), () => undefined));
       socket.on('error', (err) => {
         if (!opened) reject(err);
         this.opts.onError?.(err);

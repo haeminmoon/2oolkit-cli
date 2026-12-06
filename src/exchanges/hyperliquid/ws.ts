@@ -2,6 +2,7 @@ import { inflateRawSync } from 'zlib';
 import WebSocket from 'ws';
 import { HYPERLIQUID_WS_URLS, type HyperliquidEnv } from './constants';
 import type { ExchangeRequestBody } from './types';
+import { guarded, isObject } from '../../core/ws-guard';
 
 /**
  * Hyperliquid WebSocket client (docs: Websocket → Subscriptions, Post requests, Timeouts and heartbeats).
@@ -124,7 +125,7 @@ export class HyperliquidWsClient {
         for (const s of this.subs) this.send({ method: 'subscribe', subscription: s.subscription });
         resolve();
       });
-      ws.on('message', (raw) => this.handleRaw(raw.toString()));
+      ws.on('message', guarded((raw) => this.handleRaw(raw.toString()), () => undefined));
       ws.on('error', (err) => {
         if (this.connecting) {
           this.connecting = undefined;
@@ -162,6 +163,7 @@ export class HyperliquidWsClient {
     if (!msg || typeof msg !== 'object' || msg.channel === 'pong' || msg.channel === 'subscriptionResponse') return;
     if (msg.channel === 'post') {
       const d = msg.data as { id: number; response: { type: string; payload: unknown } };
+      if (!isObject(d) || !isObject(d.response)) return; // a `post` frame without its payload: nothing to match
       const p = this.pending.get(d.id);
       if (p) {
         clearTimeout(p.timer);

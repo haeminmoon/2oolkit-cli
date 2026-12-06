@@ -3,6 +3,7 @@ import WebSocket from 'ws';
 import { OKX_WS_BUSINESS_CHANNELS, OKX_WS_BUSINESS_LOGIN_CHANNELS, OKX_WS_PRIVATE_CHANNELS } from './constants';
 import { okxWsLoginArgs, type OkxAuthCredentials } from './signing';
 import type { OkxWsArg } from './types';
+import { guarded, isObject } from '../../core/ws-guard';
 
 /**
  * Minimal OKX V5 WebSocket client (https://www.okx.com/docs-v5/en/#overview-websocket).
@@ -101,7 +102,9 @@ export class OkxWebSocket extends EventEmitter {
         this.emit('open');
         resolve();
       });
-      ws.on('message', (raw) => this.onFrame(raw.toString()));
+      ws.on('message', guarded((raw) => this.onFrame(raw.toString()), (err) => {
+        if (this.listenerCount('error') > 0) this.emit('error', err);
+      }));
       ws.on('error', (err) => {
         if (!opened) reject(err);
         else if (this.listenerCount('error') > 0) this.emit('error', err);
@@ -212,6 +215,7 @@ export class OkxWebSocket extends EventEmitter {
       if (this.listenerCount('error') > 0) this.emit('error', new Error(`OKX WebSocket: unparsable frame: ${text.slice(0, 200)}`));
       return;
     }
+    if (!isObject(msg)) return; // valid JSON that is not an object (null, a number, a string): nothing to act on
     this.emit('message', msg);
 
     const id = typeof msg.id === 'string' ? msg.id : undefined;

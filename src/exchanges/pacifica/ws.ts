@@ -6,6 +6,7 @@ import { ExchangeError } from '../../core/errors';
 import { PACIFICA_WS_URLS, type PacificaCandleInterval, type PacificaEnv } from './constants';
 import type { PacificaClient } from './client';
 import * as R from './requests';
+import { guarded, isObject } from '../../core/ws-guard';
 
 /**
  * Pacifica WebSocket client: public/account subscriptions and WS trading requests.
@@ -114,6 +115,9 @@ export class DeflateFrameDecoder {
   }
 }
 
+/** Events this client emits about itself; a frame's channel name never becomes one of them. */
+const OWN_EVENTS = new Set(['open', 'close', 'reconnect', 'message', 'error', 'newListener', 'removeListener']);
+
 export class PacificaWsClient extends EventEmitter {
   readonly url: string;
   private ws?: WebSocket;
@@ -154,24 +158,33 @@ export class PacificaWsClient extends EventEmitter {
         this.emit('open');
         resolve();
       });
-      ws.on('message', (data: WebSocket.RawData, isBinary: boolean) => {
+      ws.on('message', guarded((data: WebSocket.RawData, isBinary: boolean) => {
         // Frames still in flight after close() (or from a replaced socket) are dropped: the inflater is gone and
         // decoding them as text would only produce garbage.
         if (this.closedByUser || ws !== this.ws) return;
         const buf = Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data as ArrayBuffer);
         if (isBinary && this.decoder) {
+          const report = (e: Error) => {
+            if (!this.closedByUser && this.listenerCount('error') > 0) this.emit('error', e);
+          };
           this.decoder.decode(buf).then(
-            (text) => {
+            // decoded later, outside the socket callback: guarded again, or a throw would be an unhandled rejection
+            guarded((text: string) => {
               if (!this.closedByUser) this.handleText(text);
-            },
-            (e) => {
-              if (!this.closedByUser && this.listenerCount('error') > 0) this.emit('error', e);
+            }, report),
+            (e: Error) => {
+              report(e);
+              // The decompressor keeps state from frame to frame: after one frame it could not read, every later one
+              // fails too. Drop the connection; the reconnect starts with a fresh one.
+              if (!this.closedByUser && ws === this.ws) ws.terminate();
             },
           );
         } else if (isBinary && this.opts.compress) {
           return; // compressed frame without a decoder (connection closing)
         } else this.handleText(buf.toString('utf8'));
-      });
+      }, (err) => {
+        if (this.listenerCount('error') > 0) this.emit('error', err);
+      }));
       ws.on('error', (err) => {
         if (!opened) {
           this.connecting = undefined;
@@ -189,13 +202,7 @@ export class PacificaWsClient extends EventEmitter {
         this.pending.clear();
         this.emit('close', code, reason.toString());
         if (!opened) reject(new Error(`WebSocket closed during connect (${code})`));
-        if (!this.closedByUser && (this.opts.reconnect ?? true) && opened) {
-          setTimeout(() => {
-            if (this.closedByUser) return;
-            this.emit('reconnect');
-            this.connect().catch((e) => this.listenerCount('error') > 0 && this.emit('error', e));
-          }, this.opts.reconnectDelayMs ?? 3000);
-        }
+        if (!this.closedByUser && (this.opts.reconnect ?? true) && opened) this.scheduleReconnect(0);
       });
     });
     return this.connecting;
@@ -282,6 +289,7 @@ export class PacificaWsClient extends EventEmitter {
       if (this.listenerCount('error') > 0) this.emit('error', new Error(`Unparseable WS frame: ${text.slice(0, 200)}`));
       return;
     }
+    if (!isObject(msg)) return; // valid JSON that is not an object: nothing to act on
     const id = typeof msg.id === 'string' ? msg.id : undefined;
     if (id && this.pending.has(id)) {
       const p = this.pending.get(id)!;
@@ -293,7 +301,26 @@ export class PacificaWsClient extends EventEmitter {
       } else p.resolve(res);
     }
     this.emit('message', msg);
-    if (typeof msg.channel === 'string') this.emit(msg.channel, msg.data, msg);
+    if (typeof msg.channel !== 'string') return;
+    // The channel name comes from the exchange and is used as the event name. The names this client uses for its own
+    // events are not channels: `error` in particular would throw when nobody listens for it.
+    if (msg.channel === 'error') {
+      if (this.listenerCount('error') > 0) this.emit('error', new ExchangeError('pacifica', undefined, typeof msg.data === 'string' ? msg.data : 'error frame', msg));
+    } else if (!OWN_EVENTS.has(msg.channel)) this.emit(msg.channel, msg.data, msg);
+  }
+
+  /** Reconnect after a pause, and keep trying — more slowly each time — when an attempt fails. */
+  private scheduleReconnect(attempt: number): void {
+    const delay = Math.min(30_000, (this.opts.reconnectDelayMs ?? 3000) * 2 ** attempt);
+    const timer = setTimeout(() => {
+      if (this.closedByUser) return;
+      this.emit('reconnect');
+      this.connect().catch((e) => {
+        if (this.listenerCount('error') > 0) this.emit('error', e);
+        if (!this.closedByUser) this.scheduleReconnect(attempt + 1); // one failed attempt is not the last one
+      });
+    }, delay);
+    timer.unref?.();
   }
 
   private sendJson(obj: unknown): void {

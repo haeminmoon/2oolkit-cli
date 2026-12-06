@@ -21,6 +21,7 @@ import { ExchangeError } from '../../core/errors';
 import { AUTH_RETRY_CODES } from './constants';
 import { findRealtimeType } from './endpoints';
 import type { KiwoomPayload } from './types';
+import { guarded } from '../../core/ws-guard';
 
 export type RealtimeItem = string | { jmcode: string; stex_tp: string };
 
@@ -262,7 +263,7 @@ export class KiwoomRealtime extends EventEmitter {
         this.emit('open');
         ws.send(JSON.stringify({ trnm: 'LOGIN', token }));
       });
-      ws.on('message', (raw: unknown) => {
+      ws.on('message', guarded((raw: unknown) => {
         this.lastFrameAt = Date.now();
         const msg = parseFrame(raw);
         if (msg === undefined) return;
@@ -293,7 +294,9 @@ export class KiwoomRealtime extends EventEmitter {
           return;
         }
         this.handleMessage(msg);
-      });
+      }, (err) => {
+        if (this.listenerCount('error') > 0) this.emit('error', err);
+      }));
       ws.on('error', (err: Error) => {
         if (this.listenerCount('error') > 0) this.emit('error', err);
         fail(err);

@@ -4,6 +4,7 @@ import { ExchangeError } from '../../core/errors';
 import { BACKPACK_WS_URL, DEFAULT_WINDOW, MAX_WINDOW, WS_MAX_STREAMS_PER_REQUEST } from './constants';
 import { buildWsSigningString, signMessage } from './signing';
 import type { BackpackCredentials } from './types';
+import { guarded, isObject } from '../../core/ws-guard';
 
 /**
  * Backpack WebSocket API (docs → Websocket → Streams).
@@ -162,7 +163,9 @@ export class BackpackWebSocket extends EventEmitter {
         this.emit('open');
         resolve();
       });
-      socket.on('message', (raw) => this.handleFrame(raw.toString()));
+      socket.on('message', guarded((raw) => this.handleFrame(raw.toString()), (err) => {
+        if (this.listenerCount('error') > 0) this.emit('error', err);
+      }));
       socket.on('error', (err) => {
         if (!opened) reject(err);
         else if (this.listenerCount('error') > 0) this.emit('error', err);
@@ -226,6 +229,7 @@ export class BackpackWebSocket extends EventEmitter {
       if (this.listenerCount('error') > 0) this.emit('error', new BackpackWsError(undefined, `unparseable frame: ${text.slice(0, 200)}`));
       return;
     }
+    if (!isObject(msg)) return; // valid JSON that is not an object: nothing to act on
     if (typeof msg.stream === 'string') {
       this.emit('message', msg as unknown as BackpackStreamMessage);
       return;

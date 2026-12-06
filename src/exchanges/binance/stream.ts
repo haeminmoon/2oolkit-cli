@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import WebSocket from 'ws';
 import { binanceHosts, type BinanceEnv } from './constants';
 import { canonicalFilter, signWsParams, type BinanceSigner } from './signing';
+import { guarded } from '../../core/ws-guard';
 
 /**
  * Binance WebSocket helpers.
@@ -127,7 +128,7 @@ export function openBinanceStream(url: string, handlers: BinanceStreamHandlers, 
     if (onOpenSend !== undefined) socket.send(JSON.stringify(onOpenSend));
     handlers.onOpen?.(url);
   });
-  socket.on('message', (data: WebSocket.RawData) => {
+  socket.on('message', guarded((data: WebSocket.RawData) => {
     const text = Array.isArray(data) ? Buffer.concat(data).toString('utf-8') : Buffer.from(data as ArrayBuffer).toString('utf-8');
     let msg: unknown;
     try {
@@ -136,7 +137,7 @@ export function openBinanceStream(url: string, handlers: BinanceStreamHandlers, 
       msg = text;
     }
     handlers.onMessage(msg, url);
-  });
+  }, (err) => handlers.onError?.(err, url)));
   socket.on('error', (err) => handlers.onError?.(err, url));
   socket.on('close', (code, reason) => {
     handlers.onClose?.(code, reason.toString(), url);

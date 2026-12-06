@@ -11,6 +11,7 @@
 import WebSocket from 'ws';
 import { ARCUS_WS_URL, type ArcusEnv, type WsChannel, type WsGetType } from './constants';
 import type { ArcusWsSignedRequest } from './client';
+import { guarded, isObject } from '../../core/ws-guard';
 
 export interface ArcusWsSubscribeOptions {
   /** Price levels per side, 1–100 (l2Orderbook / l2OrderbookUpdates). */
@@ -112,7 +113,7 @@ export class ArcusWsClient {
         opened = true;
         resolve();
       });
-      ws.on('message', (data) => this.handle(data.toString()));
+      ws.on('message', guarded((data) => this.handle(data.toString()), (err) => this.onError?.(err)));
       ws.on('error', (err) => {
         if (!opened) reject(err);
         else this.onError?.(err);
@@ -185,6 +186,7 @@ export class ArcusWsClient {
     } catch {
       return;
     }
+    if (!isObject(msg)) return; // valid JSON that is not an object: nothing to act on
     if (typeof msg.id === 'number' && typeof msg.method === 'string') {
       const p = this.pending.get(msg.id);
       if (p) {

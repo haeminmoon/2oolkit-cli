@@ -1,5 +1,6 @@
 import WebSocket from 'ws';
 import { ExchangeError } from '../../core/errors';
+import { guarded, isObject } from '../../core/ws-guard';
 
 /**
  * GRVT WebSocket (JSON-RPC 2.0 over `wss://<gateway>/ws/full`; docs: WebSocket guide).
@@ -103,7 +104,7 @@ export class GrvtWsClient {
         reject(err);
         this.failPending(err);
       });
-      ws.on('message', (data) => this.handle(data.toString()));
+      ws.on('message', guarded((data) => this.handle(data.toString()), () => undefined));
       ws.on('close', (code, reason) => {
         clearTimeout(timer);
         if (this.pingTimer) clearInterval(this.pingTimer);
@@ -159,6 +160,7 @@ export class GrvtWsClient {
     } catch {
       return;
     }
+    if (!isObject(msg)) return; // valid JSON that is not an object: nothing to act on
     const id = typeof msg.id === 'number' ? msg.id : undefined;
     if (id !== undefined && this.pending.has(id)) {
       const p = this.pending.get(id)!;
