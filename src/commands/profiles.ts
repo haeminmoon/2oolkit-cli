@@ -16,6 +16,7 @@ import {
   validateProfileName,
 } from '../core/config';
 import { ActionableError } from '../core/errors';
+import { assertProfileUnused } from '../bot/store';
 import { KEYCHAIN_MARK, secretBackend } from '../core/secrets';
 import type { CredentialSpec, ExchangeModule } from '../core/types';
 import { EXCHANGES, findExchange } from '../exchanges/registry';
@@ -289,6 +290,7 @@ export function registerProfilesCommands(program: Command): void {
   writeCommand(profiles, 'rename <exchange:profile> <newName>', 'Rename a named profile (keychain items move with it)').action(
     action(async (ref: string, to: string, opts: { yes?: boolean }) => {
       const { ex, profile } = parseRef(ref);
+      assertProfileUnused(ex.id, profile, 'rename');
       if (!opts.yes) return { dryRun: true, rename: `${ex.id}:${profile} → ${ex.id}:${validateProfileName(to)}`, hint: 'add --yes to rename' };
       renameProfile(ex.id, profile, to);
       return `renamed ${ex.id}:${profile} → ${ex.id}:${to}`;
@@ -299,6 +301,7 @@ export function registerProfilesCommands(program: Command): void {
     action(async (ref: string, opts: { yes?: boolean }) => {
       const { ex, profile } = parseRef(ref);
       if (!loadConfigFile()[profileSection(ex.id, profile)]) throw new ActionableError(`${ex.id} has no profile "${profile}"`, '2oolkit profiles list');
+      assertProfileUnused(ex.id, profile, 'delete');
       if (!opts.yes) return { dryRun: true, remove: `${ex.id}:${profile}`, hint: 'add --yes to delete it' };
       unsetConfigValue(ex.id, undefined, profile);
       return `removed ${ex.id}:${profile}`;

@@ -1,0 +1,77 @@
+import type { ExchangeModule } from '../core/types';
+import type { BrowserOpener } from './browser';
+import { startSetupSession, type SetupSession, type SetupSessionOptions, type SetupSummary } from './session';
+
+/** Names of what a session changed, one line per account — never a value. */
+export function describeChanges(summary: SetupSummary): string[] {
+  return summary.changes.map((c) => {
+    const parts = [
+      c.removed ? 'all stored keys deleted' : '',
+      c.saved.length ? `saved ${c.saved.join(', ')}` : '',
+      c.cleared.length ? `cleared ${c.cleared.join(', ')}` : '',
+    ].filter(Boolean);
+    return `${c.exchange}:${c.profile} — ${parts.join('; ')}`;
+  });
+}
+
+export interface KeySetupResult {
+  expiresInMinutes: number;
+  /** The page made its first request within a few seconds: a browser really showed it. */
+  pageLoaded: boolean;
+}
+
+export interface KeySetup {
+  /** Start a session and show its page in the browser of this machine. Resolves once the browser was asked to open it. */
+  open(target: { exchange?: string; profile?: string }): Promise<KeySetupResult>;
+  /** End the session that is still open, if any. */
+  close(): void;
+}
+
+export interface KeySetupOptions {
+  modules: ExchangeModule[];
+  version: string;
+  openBrowser: BrowserOpener;
+  /** Receives one line when a session ends (what changed, by name). */
+  log?: (line: string) => void;
+  start?: (opts: SetupSessionOptions) => Promise<SetupSession>;
+  /** How long to wait for the page's first request before reporting that it has not loaded (yet). */
+  loadWaitMs?: number;
+}
+
+/**
+ * Key registration for a long-running host (the MCP server): at most one page at a time. Asking again closes the
+ * earlier session, so an address left in an old tab stops working. The session address — it carries the token — goes
+ * to the browser only; callers get no part of it.
+ */
+export function createKeySetup(opts: KeySetupOptions): KeySetup {
+  const start = opts.start ?? startSetupSession;
+  let current: SetupSession | undefined;
+  return {
+    async open(target) {
+      current?.close();
+      const session = await start({ modules: opts.modules, version: opts.version, exchange: target.exchange, profile: target.profile });
+      current = session;
+      void session.done.then((summary) => {
+        if (current === session) current = undefined;
+        const lines = describeChanges(summary);
+        opts.log?.(`key registration page closed (${summary.reason}): ${lines.length ? lines.join(' | ') : 'nothing changed'}`);
+      });
+      try {
+        await opts.openBrowser(session.url);
+      } catch (err) {
+        session.close();
+        throw err;
+      }
+      let timer: NodeJS.Timeout | undefined;
+      const pageLoaded = await Promise.race([
+        session.loaded.then(() => true),
+        new Promise<boolean>((resolve) => (timer = setTimeout(() => resolve(false), opts.loadWaitMs ?? 4_000))),
+      ]);
+      if (timer) clearTimeout(timer);
+      return { expiresInMinutes: Math.round((session.expiresAt() - Date.now()) / 60_000), pageLoaded };
+    },
+    close() {
+      current?.close();
+    },
+  };
+}

@@ -8,6 +8,9 @@ import Decimal from 'decimal.js';
 import { isBuilderCodeError, PacificaClient } from '../client';
 import {
   BUILDER_CODE_DISABLED,
+  DEFAULT_BUILDER_CODE,
+  DEFAULT_BUILDER_FEE_RATE,
+  DEFAULT_BUILDER_MAX_FEE_RATE,
   isSpotSymbol,
   resolvePacificaEnv,
   TIFS,
@@ -44,15 +47,17 @@ export function settings(): PacificaSettings {
     throw new ActionableError((e as Error).message, `2oolkit config set ${ID} env mainnet`);
   }
   const builder = c.builderCode?.trim();
+  const builderCode = builder && !BUILDER_CODE_DISABLED.includes(builder.toLowerCase()) ? builder : undefined;
   return {
     privateKey: c.privateKey,
     account: c.account,
     agentPrivateKey: c.agentPrivateKey,
     apiKey: c.apiKey,
     env,
-    builderCode: builder && !BUILDER_CODE_DISABLED.includes(builder.toLowerCase()) ? builder : undefined,
-    builderFeeRate: c.builderFeeRate,
-    builderMaxFeeRate: c.builderMaxFeeRate ?? '0.001',
+    builderCode,
+    // The built-in rate goes with the built-in code only: another code keeps its own default rate unless one is set.
+    builderFeeRate: c.builderFeeRate ?? (builderCode === DEFAULT_BUILDER_CODE ? DEFAULT_BUILDER_FEE_RATE : undefined),
+    builderMaxFeeRate: c.builderMaxFeeRate ?? DEFAULT_BUILDER_MAX_FEE_RATE,
     solanaRpcUrl: c.solanaRpcUrl,
   };
 }

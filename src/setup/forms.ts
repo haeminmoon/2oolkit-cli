@@ -1,0 +1,230 @@
+import {
+  DEFAULT_PROFILE,
+  credentialSource,
+  getConfigPath,
+  isSensitiveSpec,
+  isValidProfileName,
+  listProfiles,
+  loadConfigFile,
+  maskId,
+  profileSection,
+  resolveCredentials,
+  setConfigValue,
+  unsetConfigValue,
+} from '../core/config';
+import { assertProfileUnused } from '../bot/store';
+import { ActionableError } from '../core/errors';
+import { KEYCHAIN_MARK, secretBackend } from '../core/secrets';
+import type { CredentialSpec, ExchangeModule } from '../core/types';
+
+/**
+ * What the key registration page shows and stores, as plain data. Nothing here returns a stored secret: a secret is
+ * reported as present or absent, a key identifier by its ends (`maskId`), and only non-sensitive settings in full.
+ */
+
+/** A problem with what the page sent; answered with 400 and the message. */
+export class SetupInputError extends Error {}
+
+/** `secret`: never shown. `id`: key identifier, shown masked. `setting`: plain setting (environment, host, fee code). */
+export type FieldKind = 'secret' | 'id' | 'setting';
+
+export interface FieldInfo {
+  key: string;
+  description: string;
+  kind: FieldKind;
+  required: boolean;
+  /** Shown up front; the rest sits under "advanced settings". */
+  main: boolean;
+  default?: string;
+}
+
+export interface ExchangeInfo {
+  id: string;
+  name: string;
+  description: string;
+  docs: string[];
+  /** `default` first, then the stored named profiles. */
+  profiles: Array<{ name: string; stored: boolean }>;
+  fields: FieldInfo[];
+}
+
+export interface FieldStatus {
+  /** Where the effective value comes from; `unset` = nothing stored and no default. */
+  source: 'env' | 'keychain' | 'config' | 'default' | 'unset';
+  /** A setting's stored value, or a key identifier's masked form. Never present for a secret. */
+  shown?: string;
+}
+
+export interface ProfileStatus {
+  exchange: string;
+  profile: string;
+  /** Required settings that have no value. */
+  missing: string[];
+  ready: boolean;
+  fields: Record<string, FieldStatus>;
+}
+
+export interface SaveResult {
+  saved: string[];
+  cleared: string[];
+  failed: Array<{ key: string; message: string; hint?: string }>;
+  status: ProfileStatus;
+}
+
+/** Longest value the page may send (an RSA-4096 PEM is about 3.3 KB). */
+export const MAX_VALUE_LENGTH = 16_384;
+
+export function fieldKind(spec: CredentialSpec): FieldKind {
+  return spec.secret ? 'secret' : isSensitiveSpec(spec) ? 'id' : 'setting';
+}
+
+/**
+ * Optional settings that still belong up front, because the usual way to use the exchange needs them: where "one of
+ * two keys" is required no single key is marked `required` (Binance HMAC secret vs. PEM key, Pacifica account key vs.
+ * agent key), and a Hyperliquid API wallet needs the account address next to its key.
+ */
+export const MAIN_OPTIONAL: Record<string, string[]> = {
+  binance: ['secretKey'],
+  hyperliquid: ['walletAddress'],
+  pacifica: ['privateKey', 'agentPrivateKey'],
+};
+
+/**
+ * Up front: every required setting, the ones listed in MAIN_OPTIONAL, and — for an exchange that marks no secret as
+ * required and is not listed there — every secret, since one of them is needed and which one is the user's choice.
+ */
+export function isMainField(ex: ExchangeModule, spec: CredentialSpec): boolean {
+  if (spec.required) return true;
+  const listed = MAIN_OPTIONAL[ex.id];
+  if (listed?.includes(spec.key)) return true;
+  if (ex.credentials.some((c) => c.required && c.secret)) return false;
+  return !listed && !!spec.secret;
+}
+
+/** Where secrets end up, for the page's explanation. */
+export function storeInfo(): { backend: 'keychain' | 'file'; path: string } {
+  return { backend: secretBackend(), path: getConfigPath() };
+}
+
+export function describeExchanges(modules: ExchangeModule[]): ExchangeInfo[] {
+  const config = loadConfigFile();
+  const stored = listProfiles(config);
+  return modules.map((ex) => {
+    const named = stored.filter((p) => p.exchange === ex.id && p.profile !== DEFAULT_PROFILE).map((p) => p.profile);
+    const hasAny = (profile: string) => Object.keys(config[profileSection(ex.id, profile)] ?? {}).length > 0;
+    return {
+      id: ex.id,
+      name: ex.name,
+      description: ex.description,
+      docs: ex.docs,
+      profiles: [DEFAULT_PROFILE, ...named].map((name) => ({ name, stored: hasAny(name) })),
+      fields: ex.credentials.map((spec) => ({
+        key: spec.key,
+        description: spec.description,
+        kind: fieldKind(spec),
+        required: !!spec.required,
+        main: isMainField(ex, spec),
+        ...(spec.default !== undefined ? { default: spec.default } : {}),
+      })),
+    };
+  });
+}
+
+export function findModule(modules: ExchangeModule[], exchange: unknown): ExchangeModule {
+  const ex = typeof exchange === 'string' ? modules.find((m) => m.id === exchange) : undefined;
+  if (!ex) throw new SetupInputError(`unknown exchange ${JSON.stringify(exchange)}`);
+  return ex;
+}
+
+export function checkProfile(profile: unknown): string {
+  if (profile === undefined || profile === null || profile === '') return DEFAULT_PROFILE;
+  if (typeof profile !== 'string' || !isValidProfileName(profile)) throw new SetupInputError('account name: use 1-32 lowercase letters, digits, "_" or "-"');
+  return profile;
+}
+
+export function profileStatus(ex: ExchangeModule, profile: string): ProfileStatus {
+  const section = loadConfigFile()[profileSection(ex.id, profile)] ?? {};
+  const fields: Record<string, FieldStatus> = {};
+  for (const spec of ex.credentials) {
+    const source = credentialSource(ex.id, spec, profile);
+    const status: FieldStatus = { source };
+    const kind = fieldKind(spec);
+    if (kind === 'setting') {
+      const raw = section[spec.key];
+      const env = profile === DEFAULT_PROFILE ? process.env[spec.env] : undefined;
+      if (source === 'env' && env) status.shown = env;
+      else if (source === 'config' && raw) status.shown = raw;
+    } else if (kind === 'id' && source !== 'unset' && source !== 'default') {
+      try {
+        // One spec only: reading a key identifier must not fetch the secrets stored next to it.
+        status.shown = maskId(resolveCredentials(ex.id, [spec], profile)[spec.key]);
+      } catch {
+        // locked keychain or a profile that vanished meanwhile: report presence only
+      }
+    }
+    fields[spec.key] = status;
+  }
+  const missing = ex.credentials.filter((c) => c.required && fields[c.key].source === 'unset').map((c) => c.key);
+  return { exchange: ex.id, profile, missing, ready: missing.length === 0, fields };
+}
+
+function messageOf(err: unknown): { message: string; hint?: string } {
+  if (err instanceof ActionableError) return { message: err.message, ...(err.hint ? { hint: err.hint } : {}) };
+  return { message: err instanceof Error ? err.message : String(err) };
+}
+
+/**
+ * Store the values the user typed. Everything is validated before the first write, so bad input stores nothing; a
+ * storage failure on one key (locked keychain, value too large for one keychain item) is reported per key.
+ */
+export function applySave(ex: ExchangeModule, profile: string, values: unknown, clear: unknown): SaveResult {
+  if (values !== undefined && (values === null || typeof values !== 'object' || Array.isArray(values))) throw new SetupInputError('values must be an object of setting → value');
+  if (clear !== undefined && (!Array.isArray(clear) || clear.some((k) => typeof k !== 'string'))) throw new SetupInputError('clear must be a list of setting names');
+  const specOf = (key: string): CredentialSpec => {
+    const spec = ex.credentials.find((c) => c.key === key);
+    if (!spec) throw new SetupInputError(`${ex.id} has no setting "${key}"`);
+    return spec;
+  };
+
+  const writes: Array<{ spec: CredentialSpec; value: string }> = [];
+  for (const [key, raw] of Object.entries((values ?? {}) as Record<string, unknown>)) {
+    const spec = specOf(key);
+    if (typeof raw !== 'string') throw new SetupInputError(`${key}: the value must be text`);
+    const value = raw.replace(/\r\n?/g, '\n').trim();
+    if (value === '') continue; // an empty field means "leave it as it is"
+    if (value.length > MAX_VALUE_LENGTH) throw new SetupInputError(`${key}: the value is too long (${value.length} characters)`);
+    if (value === KEYCHAIN_MARK) throw new SetupInputError(`${key}: "${KEYCHAIN_MARK}" cannot be stored as a value`);
+    writes.push({ spec, value });
+  }
+  const clears = ((clear ?? []) as string[]).map(specOf).filter((spec) => !writes.some((w) => w.spec.key === spec.key));
+
+  const result: Omit<SaveResult, 'status'> = { saved: [], cleared: [], failed: [] };
+  for (const { spec, value } of writes) {
+    try {
+      setConfigValue(ex.id, spec.key, value, { profile, secret: isSensitiveSpec(spec) });
+      result.saved.push(spec.key);
+    } catch (err) {
+      result.failed.push({ key: spec.key, ...messageOf(err) });
+    }
+  }
+  for (const spec of clears) {
+    try {
+      unsetConfigValue(ex.id, spec.key, profile);
+      result.cleared.push(spec.key);
+    } catch (err) {
+      result.failed.push({ key: spec.key, ...messageOf(err) });
+    }
+  }
+  return { ...result, status: profileStatus(ex, profile) };
+}
+
+/** Delete every stored setting of one profile (keychain items included). */
+export function removeProfile(ex: ExchangeModule, profile: string): ProfileStatus {
+  try {
+    assertProfileUnused(ex.id, profile, 'delete');
+  } catch (err) {
+    throw new SetupInputError(err instanceof ActionableError ? `${err.message} — ${err.hint}` : String(err));
+  }
+  unsetConfigValue(ex.id, undefined, profile);
+  return profileStatus(ex, profile);
+}

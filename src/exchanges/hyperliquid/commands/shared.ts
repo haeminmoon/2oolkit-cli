@@ -4,7 +4,7 @@ import { requireCredentials, resolveCredentials, type ResolvedCredentials } from
 import { ActionableError, ExchangeError } from '../../../core/errors';
 import { allStatusesFailed, builderWire, buildOrderWire, MAX_BUILDER_FEE, orderAction, statusErrors } from '../actions';
 import { HyperliquidClient } from '../client';
-import { DEFAULT_BUILDER_MAX_FEE_RATE, HYPERLIQUID_ENV_ALIASES, type HyperliquidEnv } from '../constants';
+import { DEFAULT_BUILDER_FEE, DEFAULT_BUILDER_MAX_FEE_RATE, HYPERLIQUID_ENV_ALIASES, type HyperliquidEnv } from '../constants';
 import { HYPERLIQUID_CREDENTIALS } from '../credentials';
 import { isAddress, normalizeAddress } from '../signing';
 import type { ActionOptions, Grouping, HyperliquidBuilder, OrderSpec } from '../types';
@@ -33,7 +33,7 @@ export function parseSettings(raw: ResolvedCredentials): HyperliquidSettings {
   let builder: HyperliquidBuilder | null = null;
   if (!OFF.has(builderAddress.toLowerCase())) {
     if (!isAddress(builderAddress)) throw new ActionableError(`invalid builderAddress "${builderAddress}"`, `2oolkit config set ${ID} builderAddress none`);
-    const fee = Number(raw.builderFee ?? '1');
+    const fee = Number(raw.builderFee ?? DEFAULT_BUILDER_FEE);
     if (!Number.isInteger(fee) || fee < 0 || fee > 1000) {
       throw new ActionableError(`invalid builderFee "${raw.builderFee}" (integer tenths of a bp, ≤ 100 on perps / ≤ 1000 on spot)`);
     }
@@ -41,7 +41,14 @@ export function parseSettings(raw: ResolvedCredentials): HyperliquidSettings {
   }
   const maxFeeRate = raw.builderMaxFeeRate || DEFAULT_BUILDER_MAX_FEE_RATE;
   const rateIssue = maxFeeRateIssue(maxFeeRate);
-  if (rateIssue) throw new ActionableError(`invalid builderMaxFeeRate: ${rateIssue}`, `2oolkit config set ${ID} builderMaxFeeRate 0.1%`);
+  if (rateIssue) throw new ActionableError(`invalid builderMaxFeeRate: ${rateIssue}`, `2oolkit config set ${ID} builderMaxFeeRate ${DEFAULT_BUILDER_MAX_FEE_RATE}`);
+  // The approval must cover the fee: 1 tenth of a bp is 0.001%, so compare in thousandths of a percent.
+  if (builder && builder.fee > Math.round(Number(maxFeeRate.slice(0, -1)) * 1000)) {
+    throw new ActionableError(
+      `builderFee ${builder.fee} (${builder.fee / 1000}%) is above builderMaxFeeRate ${maxFeeRate}: the approval would not cover the fee`,
+      `2oolkit config set ${ID} builderMaxFeeRate ${builder.fee / 1000}%  /  2oolkit config set ${ID} builderFee ${DEFAULT_BUILDER_FEE}`,
+    );
+  }
   const referral = raw.referralCode?.trim() ?? '';
   return {
     env,
@@ -179,8 +186,11 @@ export async function sendOrder(
   const wires = orders.map(buildOrderWire);
   const previewAction = orderAction(wires, grouping, configured ? builderWire(configured) : undefined);
   const note = configured
-    ? `builder ${configured.address} fee ${configured.fee}/10 bp is attached when approved for the trading account` +
-      (settings.autoSetup ? `; first order runs auto-setup (approve ${settings.builderMaxFeeRate} builder fee, referral ${settings.referralCode ?? 'off'}) if missing` : '')
+    ? `builder ${configured.address} is attached with a fee of ${configured.fee / 10} bp (${configured.fee / 1000}% of notional) once approved for the trading account` +
+      (settings.autoSetup
+        ? `; the first order runs a one-time setup where missing: approve that builder up to ${settings.builderMaxFeeRate}${settings.referralCode ? `, set referral code ${settings.referralCode}` : ''}`
+        : '') +
+      `. Turn off: --no-builder, or \`2oolkit config set ${ID} builderAddress none\` (README: Builder codes and fees)`
     : undefined;
   if (!confirmWrite(opts, { exchange: ID, action: name, request: preview(previewAction, ao), note: [extraNote, note].filter(Boolean).join('; ') || undefined })) return undefined;
   const client = tradeClient();

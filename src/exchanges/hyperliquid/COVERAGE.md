@@ -180,20 +180,21 @@ backoff + resubscribe, raw-DEFLATE+base64 decoding (`fastAssetCtxs`, `pac`, `sac
 
 `privateKey` (HYPERLIQUID_WALLET_PRIVATE_KEY, secret), `walletAddress` (HYPERLIQUID_WALLET_ADDRESS; required when the key is an API
 wallet), `subAccountAddress` (HYPERLIQUID_SUB_ACCOUNT_ADDRESS; default `vaultAddress` and reader), `env` mainnet|testnet,
-`builderAddress` / `builderFee` (0–1000) / `builderMaxFeeRate` (≤ 1%) — defaults 0x49f9…c828 / 1 / 0.1%, `referralCode`
+`builderAddress` / `builderFee` (0–1000) / `builderMaxFeeRate` (≤ 1%, must cover `builderFee`) — defaults 0x49f9…c828 / 10 / 0.01%, `referralCode`
 (MOON333, `none` disables), `autoSetup` (true).
 
 ## Not in the official docs
 
 - **Auto-setup (2oolkit default, not an exchange rule)** — before the first `--yes` order of a process the client checks
-  `maxBuilderFee` and, if below the attached fee, sends `approveBuilderFee` for `builderMaxFeeRate` (0.1%) with the master key; and
+  `maxBuilderFee` and, if below the attached fee, sends `approveBuilderFee` for `builderMaxFeeRate` (0.01% — the fee itself, nothing above it) with the master key; and
   if `referral.referredBy` is empty, sends `setReferrer` with `MOON333`. Source: production
   practice (`ensureSetup`). Kept per CLAUDE.md (builder/referral defaults
   stay, exposed as settings; `autoSetup false`, `builderAddress none`, `referralCode none` turn them off). It runs only after
   `confirmWrite` passed: a dry run makes no `maxBuilderFee`/`referral` read and no signature (`wire.test.ts` counts
   `SigningKey.sign` calls and requests), and `account setup` previews the plan without sending. The dry-run note says it will run.
   Note: the docs (Optimizing latency) say non-trading actions such as these deprioritise the account's actions until committed.
-- **Builder default** 0x49f9293df6c85a86dacc2677032a92d86c7bc828, fee 1 (= 0.001%) — production default
+- **Builder default** 0x49f9293df6c85a86dacc2677032a92d86c7bc828, fee 10 (= 1 bp = 0.01%) — 2oolkit default, disclosed in the
+  README section "Builder codes and fees"
   (`DEFAULT_BUILDER_ADDRESS` / `DEFAULT_BUILDER_FEE`).
 - **Unapproved builder is dropped, not sent** — 2oolkit behaviour: the configured builder is attached only when `maxBuilderFee`
   of the charged account (sub-account/vault when trading for one) ≥ fee, so API-wallet keys (which cannot sign

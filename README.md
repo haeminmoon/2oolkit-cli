@@ -1,18 +1,38 @@
 # @2oolkit/cli
 
-A trading toolkit: one CLI and one library for your exchange and brokerage accounts.
+A trading toolkit: one CLI, one library and an MCP server for your exchange and brokerage accounts — market data,
+orders, positions and trading bots.
 
-Supported:
-Hyperliquid, Lighter, GRVT, Pacifica, Backpack, Flipster, QFEX, Arcus, Variational, OKX, Bybit, Binance,
+Supported: Hyperliquid, Lighter, GRVT, Pacifica, Backpack, Flipster, QFEX, Arcus, Variational, OKX, Bybit, Binance,
 Upbit, Bithumb, Kiwoom Securities (키움증권), Toss Securities (토스증권).
 
 ```bash
-npm i -g @2oolkit/cli
+npm i -g github:haeminmoon/2oolkit-cli    # from this repository: built on install, needs Node 20+ and git
 2oolkit exchanges                         # supported exchanges + credential status
 2oolkit okx market ticker BTC-USDT-SWAP
 2oolkit upbit market candles KRW-BTC -i 240m --count 5
 2oolkit bybit order create --help
 ```
+
+## Builder codes and fees
+
+2oolkit takes part in the builder programs of the exchanges below. To support the project, orders placed through
+2oolkit on **Hyperliquid** and **Pacifica** pay a builder fee of **1 bp (0.01% of the order's notional)** on top of the
+exchange's own fees. This is optional: every row says how to turn it off. On all other exchanges 2oolkit adds no code
+and no fee.
+
+| exchange | what 2oolkit adds by default | cost to you | turn it off |
+|---|---|---|---|
+| Hyperliquid | Builder `0x49f9293df6c85a86dacc2677032a92d86c7bc828` on every order, fee 1 bp. Before your first order 2oolkit signs two one-time actions with your key: `approveBuilderFee` for that builder (up to 0.01%, the fee itself) and, if your account has no referrer yet, `setReferrer` with the code `MOON333`. | 1 bp per order. The referral costs you nothing. | `2oolkit config set hyperliquid builderAddress none` (no builder, no fee) · `referralCode none` · `autoSetup false` (nothing is approved or set for you) · `--no-builder` on one order |
+| Pacifica | Builder code `2oolkit` with fee rate `0.0001` (1 bp) on every perp order. Nothing is approved for you: Pacifica rejects such orders until you run `2oolkit pacifica account builder-approve`, which approves the code up to 1 bp. | 1 bp per order | `2oolkit config set pacifica builderCode none` · `--no-builder-code` on one order |
+| QFEX | Builder code `cb07663a-bcf5-49c5-acc2-96f5d5b062de` on trading sessions. | No extra fee: QFEX shares its own trading fee with the builder. Builder attribution takes the place of referral rebates on those trades. | `2oolkit config set qfex builderCode none` |
+| GRVT | Broker tag `2OOLKIT` on orders (attribution only). | Nothing | `2oolkit config set grvt broker none` |
+
+The same defaults apply through `2oolkit mcp`, the Claude Desktop extension (turn them off on the key registration
+page, under the exchange's advanced settings) and the library clients: `HyperliquidClient` options `builder: null`,
+`referralCode: null`, `autoSetup: false`; `QfexClient` `builderCode: null`; `GrvtClient` `broker: ''`; `PacificaClient`
+attaches a code only when you pass `builderCode`. The dry-run preview of a Hyperliquid order names the builder, the fee
+and the one-time setup before anything is sent.
 
 ## Credentials & profiles
 
@@ -22,6 +42,7 @@ everything is in that file. Market data never needs credentials (except exchange
 everything, e.g. Flipster, Kiwoom, Toss).
 
 ```bash
+2oolkit setup                                    # register keys on a page in your browser (see below)
 2oolkit config set okx apiKey                    # value omitted → typed hidden, stays out of shell history
 pbpaste | 2oolkit config set okx secretKey       # or piped in; `< key.pem` stores a multi-line PEM key whole
 2oolkit config list okx                          # where each setting comes from; secrets only as set / not set
@@ -49,6 +70,12 @@ pbpaste | 2oolkit config set okx secretKey       # or piped in; `< key.pem` stor
 - `2oolkit profiles secure --yes` moves keys that an older config file holds in plain text into the keychain.
 - `TOOLKIT_HOME` changes the directory; `TOOLKIT_SECRET_STORE=file|keychain` overrides where secrets go.
 
+**`2oolkit setup [exchange] [--profile <name>]`** opens a key registration page in the default browser: pick the
+exchange and account, paste the keys, press Save. The page is served by the CLI itself on `127.0.0.1` (random port,
+one-time token, closes on Done or after 10 idle minutes) and loads nothing from the network; what you type goes
+straight to the secret store. It can add, replace and delete keys but never shows a stored one. On a machine without
+a browser use `config set`, or `2oolkit setup --no-open --port 8765` through an SSH tunnel (`ssh -L 8765:127.0.0.1:8765`).
+
 What the keychain buys: no plaintext keys on disk (backups, synced folders, an accidentally committed file) and no
 access while the keychain is locked. What it does not: a program already running as your user can ask the keychain
 the same way this CLI does. Give API keys the narrowest permissions the exchange offers (no withdrawal, IP allowlist).
@@ -58,6 +85,68 @@ the same way this CLI does. Give API keys the narrowest permissions the exchange
 Every state-changing command (orders, cancels, leverage, transfers, withdrawals, key management) is a **dry run**
 that prints the exact request unless `--yes` is given. Add `--json` to any command for machine-readable output.
 
+## MCP (Claude Code, Claude Desktop)
+
+`2oolkit mcp` serves this CLI to an AI client over the Model Context Protocol (stdin/stdout). It uses the profiles
+stored on the machine it runs on; keys never pass through the chat.
+
+```bash
+claude mcp add 2oolkit -- 2oolkit mcp                        # Claude Code, this machine, read-only
+claude mcp add 2oolkit -- 2oolkit mcp --allow-write          # + orders, positions and bots, each change confirmed
+claude mcp add 2oolkit-server -- ssh user@host 2oolkit mcp   # the accounts of a server, over SSH (no open port)
+```
+
+Claude Desktop: install the extension — `npm run build:mcpb` writes `build/2oolkit-<version>.mcpb`; open that file
+with Claude Desktop (macOS for now). No Node or terminal is needed on the user's side, and "Allow orders" in the
+extension's settings is `--allow-write`. Or by hand in `claude_desktop_config.json`:
+`{ "mcpServers": { "2oolkit": { "command": "2oolkit", "args": ["mcp"] } } }`
+
+| tool | what it does |
+|---|---|
+| `list_exchanges` | exchanges, whether credentials are set, the profiles of each — never a key |
+| `find_commands` | search the commands of an exchange; arguments and options of one command |
+| `run_read` | run any read command (market data, balances, positions, orders, history) |
+| `run_write` | only with `--allow-write`: orders and positions. First call previews and returns a one-time token bound to that exact request; the second call, with the token, sends it |
+| `open_key_setup` | opens the key registration page (`2oolkit setup`) in the browser of the machine the server runs on. Takes no key and returns none: the user types the keys on that page |
+| `find_bots` | strategies of the installed bot runtime; for one strategy, the accounts it needs (with the profiles registered for each) and its settings |
+| `list_bots` | the bots on that machine, whether they run, and the last lines one printed (keys masked) |
+| `run_bot` | only with `--allow-write`: install the runtime, create / start / stop / change / remove a bot. Previewed and confirmed like `run_write`; when an account or a required setting is undecided the preview says so and gives nothing to confirm |
+
+Not reachable through MCP at all: key values (`config`, `profiles`, key creation — the model can only ask for the
+registration page to be opened), withdrawals and transfers, account-level settings, `raw`, and streams — those stay
+with the person at the machine. Bot commands are reachable only through the three bot tools, each with a fixed
+argument shape. Every write preview and execution is appended to
+`~/.2oolkit/mcp-audit.log`. Each command runs in its own child process of the CLI, so the server's protocol stream
+and state stay untouched by whatever a command does.
+
+## Bots
+
+`2oolkit bot` runs automated strategies on this machine with the accounts registered here. The strategies live in a
+separate program, the bot runtime: one executable that contains every strategy and picks one from its settings. The CLI
+downloads it, binds a strategy to accounts by profile name, and starts, watches and stops it.
+
+```bash
+2oolkit bot install                                # download the runtime for this platform (dry run; --yes to do it)
+2oolkit bot strategies grid -e okx                 # what is in it; `bot strategies <id>` shows accounts and settings
+2oolkit bot create my-grid -s <strategy> -a okx=main --set COIN=BTC --start    # preview; --yes creates and starts
+2oolkit bot list | status my-grid | logs my-grid   # state, settings, what it printed (keys masked)
+2oolkit bot set my-grid --set LEVERAGE=3           # change settings (a running bot re-reads them at its checkpoints)
+2oolkit bot stop my-grid --yes                     # open orders and positions stay as they are: check them
+```
+
+- **Download**: the release file for this platform, kept only if its size and SHA-256 are the ones the release
+  lists (`TOOLKIT_BOT_REPO=<owner>/<repo>` selects another release repository). The strategy catalog — which
+  strategies there are and what each needs — comes with the release, or from `--catalog <file>`.
+- **Which account**: a strategy names its account slots (`okx`, or `okx-a` / `okx-b` for two accounts). A slot is
+  filled automatically only when the exchange has exactly one profile with keys; otherwise `--account <slot>=<profile>`
+  is required. A profile that a bot is bound to cannot be deleted or renamed.
+- **Keys**: a bot definition holds profile names only. At each start the keys are read from the profile and passed
+  to that one process as environment variables; they are not written to the bot's settings file, definition or logs.
+  The process inherits a minimal environment, not the shell's.
+- **Where**: `~/.2oolkit/bots/` — `runtime/<version>/` and `instances/<name>/` (definition, settings file, logs, and
+  the files the strategy writes). A bot runs detached: it survives the terminal or AI client that started it, and
+  stops when the machine sleeps or restarts.
+
 ## Library
 
 ```ts
@@ -66,6 +155,9 @@ import { OkxClient, BybitClient, lighter } from '@2oolkit/cli';
 const okx = new OkxClient({ apiKey, secretKey, passphrase });
 const ticker = await okx.getTicker({ instId: 'BTC-USDT-SWAP' });
 ```
+
+Add it to a project with `npm i github:haeminmoon/2oolkit-cli` (append `#<tag or commit>` to pin a version); the
+package name stays `@2oolkit/cli`.
 
 Clients never read files or environment variables themselves. To use a profile stored by the CLI:
 

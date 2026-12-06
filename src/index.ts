@@ -1,6 +1,9 @@
 import { Command } from 'commander';
+import { registerBotCommands } from './commands/bot';
 import { registerConfigCommands, registerExchangesCommand } from './commands/config';
+import { registerMcpCommand } from './commands/mcp';
 import { registerProfilesCommands } from './commands/profiles';
+import { registerSetupCommand } from './commands/setup';
 import { attachProfileOption } from './core/cli';
 import { EXCHANGES } from './exchanges/registry';
 import { installPipeGuard } from './core/output';
@@ -17,6 +20,9 @@ export function buildProgram(): Command {
   registerExchangesCommand(program);
   registerConfigCommands(program);
   registerProfilesCommands(program);
+  registerSetupCommand(program, version);
+  registerBotCommands(program);
+  registerMcpCommand(program, buildProgram, version);
 
   for (const ex of EXCHANGES) {
     const cmd = program.command(ex.id).description(`${ex.name} — ${ex.description}`);

@@ -1,0 +1,220 @@
+import { spawn, type ChildProcess } from 'child_process';
+import * as fs from 'fs';
+import * as http from 'http';
+import type { AddressInfo } from 'net';
+import * as os from 'os';
+import * as path from 'path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import WebSocket from 'ws';
+import { listProfiles, resolveCredentials } from '../../core/config';
+import { EXCHANGES, findExchange } from '../../exchanges/registry';
+import { startSetupSession, type SetupSession } from '../session';
+
+/**
+ * Opt-in: the registration page in a real browser — `LIVE_BROWSER=1 npx vitest run src/setup/__tests__/browser-live.test.ts`.
+ * Starts a headless Chrome (`CHROME_PATH`, default: the macOS install location) with a throwaway profile directory and
+ * drives it over the DevTools protocol (no browser-automation dependency). Values are made up; the store is a temp home.
+ */
+const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const enabled = !!process.env.LIVE_BROWSER && fs.existsSync(CHROME);
+
+const API_KEY = 'made-up-api-key-0123456789';
+const SECRET = 'made-up-secret-key-ABCDEFGH';
+const PASSPHRASE = 'made-up-passphrase-42';
+const PEM = '-----BEGIN PRIVATE KEY-----\nMADEUPmadeupMADEUPmadeup0123\nmadeupMADEUPmadeupMADEUP4567\n-----END PRIVATE KEY-----';
+
+describe.skipIf(!enabled)('key registration page in headless Chrome', () => {
+  let home: string;
+  let profileDir: string;
+  let chrome: ChildProcess;
+  let ws: WebSocket;
+  let session: SetupSession;
+  let other: http.Server;
+  let otherHits = 0;
+  let userAgent = '';
+  let nextId = 0;
+  const waiting = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>(); // eslint-disable-line @typescript-eslint/no-explicit-any
+
+  const send = (method: string, params: Record<string, unknown> = {}): Promise<any> => // eslint-disable-line @typescript-eslint/no-explicit-any
+    new Promise((resolve, reject) => {
+      const id = ++nextId;
+      waiting.set(id, { resolve, reject });
+      ws.send(JSON.stringify({ id, method, params }));
+    });
+  const evaluate = async (expression: string): Promise<any> => { // eslint-disable-line @typescript-eslint/no-explicit-any
+    const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (r.exceptionDetails) throw new Error(`page script failed: ${JSON.stringify(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)}`);
+    return r.result.value;
+  };
+  const waitFor = async (expression: string, what: string) => {
+    const deadline = Date.now() + 10_000;
+    for (;;) {
+      if (await evaluate(`!!(${expression})`)) return;
+      if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}; message: ${await evaluate(`document.getElementById('msg').textContent + ' / ' + document.getElementById('final').textContent`)}`);
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  };
+  const setLanguage = (acceptLanguage: string) => send('Emulation.setUserAgentOverride', { userAgent, acceptLanguage });
+  const openPage = async (url: string) => {
+    await send('Page.navigate', { url });
+    await waitFor(`document.readyState === 'complete' && (!document.getElementById('app').classList.contains('hidden') || !document.getElementById('final').classList.contains('hidden'))`, 'the page to load');
+  };
+  const SET = `function set(id, v) { var e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); }
+               function pick(id, v) { var e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event('change', { bubbles: true })); }`;
+  const saved = () => waitFor(`document.querySelectorAll('#msg p.ok').length >= 1 && !document.getElementById('save').disabled`, 'the save to finish');
+
+  beforeAll(async () => {
+    home = fs.mkdtempSync(path.join(os.tmpdir(), 'setup-browser-home-'));
+    profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'setup-browser-chrome-'));
+    process.env.TOOLKIT_HOME = home;
+
+    other = http.createServer((_req, res) => {
+      otherHits += 1;
+      res.end('other');
+    });
+    await new Promise<void>((r) => other.listen(0, '127.0.0.1', r));
+
+    chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profileDir}`, '--no-first-run', '--no-default-browser-check', '--disable-gpu', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+    const browserWs = await new Promise<string>((resolve, reject) => {
+      let buf = '';
+      const timer = setTimeout(() => reject(new Error(`Chrome did not report a DevTools address: ${buf.slice(-400)}`)), 20_000);
+      chrome.stderr!.on('data', (c: Buffer) => {
+        buf += c.toString();
+        const m = /DevTools listening on (ws:\/\/\S+)/.exec(buf);
+        if (m) {
+          clearTimeout(timer);
+          resolve(m[1]);
+        }
+      });
+      chrome.on('error', reject);
+    });
+    const port = new URL(browserWs).port;
+    const targets = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as Array<{ type: string; webSocketDebuggerUrl: string }>;
+    ws = new WebSocket(targets.find((t) => t.type === 'page')!.webSocketDebuggerUrl);
+    await new Promise<void>((resolve, reject) => {
+      ws.once('open', () => resolve());
+      ws.once('error', reject);
+    });
+    ws.on('message', (data) => {
+      const msg = JSON.parse(String(data)) as { id?: number; result?: unknown; error?: { message: string } };
+      const w = msg.id === undefined ? undefined : waiting.get(msg.id);
+      if (!w) return;
+      waiting.delete(msg.id!);
+      if (msg.error) w.reject(new Error(msg.error.message));
+      else w.resolve(msg.result);
+    });
+    await send('Page.enable');
+    await send('Runtime.enable');
+    userAgent = await evaluate('navigator.userAgent');
+    await setLanguage('en-US');
+    session = await startSetupSession({ modules: EXCHANGES, version: '0.0.0-test', exchange: 'okx' });
+  }, 60_000);
+
+  afterAll(async () => {
+    session?.close();
+    ws?.close();
+    chrome?.kill();
+    await new Promise<void>((r) => (other ? other.close(() => r()) : r()));
+    await new Promise((r) => setTimeout(r, 300)); // Chrome lets go of its profile directory
+    for (const dir of [home, profileDir]) if (dir) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  });
+
+  it('loads, takes the token out of the address bar and shows the requested exchange', async () => {
+    await openPage(session.url);
+    await waitFor(`document.getElementById('f-secretKey')`, 'the fields');
+    expect(await evaluate('location.href')).toBe(`http://127.0.0.1:${session.port}/`);
+    expect(await evaluate('document.title')).toBe('2oolkit key registration');
+    expect(await evaluate(`document.getElementById('exchange').value`)).toBe('okx');
+    expect(await evaluate(`document.getElementById('exchange').options.length`)).toBe(16);
+    expect(await evaluate(`[document.getElementById('f-apiKey').type, document.getElementById('f-secretKey').type, document.getElementById('f-passphrase').type]`)).toEqual(['text', 'password', 'password']);
+    expect(await evaluate(`document.getElementById('lead').textContent`)).toContain(path.join(home, 'config.json'));
+    // Optional settings sit in the collapsed "advanced" block.
+    expect(await evaluate(`document.getElementById('advanced-fields').contains(document.getElementById('f-baseUrl')) && !document.getElementById('advanced').open`)).toBe(true);
+  });
+
+  it('saves typed keys to the store and keeps none of them on the page', async () => {
+    await evaluate(`(function () { ${SET} set('f-apiKey', ${JSON.stringify(API_KEY)}); set('f-secretKey', ${JSON.stringify(SECRET)}); set('f-passphrase', ${JSON.stringify(PASSPHRASE)});
+      var note = document.querySelector('#f-secretKey + .state').textContent; document.getElementById('save').click(); return note; })()`).then((note) => expect(note).toBe(`${SECRET.length} characters`));
+    await saved();
+    const creds = resolveCredentials('okx', findExchange('okx')!.credentials, 'default');
+    expect([creds.apiKey, creds.secretKey, creds.passphrase]).toEqual([API_KEY, SECRET, PASSPHRASE]);
+    expect(await evaluate(`Array.prototype.map.call(document.querySelectorAll('#msg p'), function (p) { return p.textContent; })`)).toEqual(['Saved: apiKey, secretKey, passphrase', 'Every required item is registered. Go back to Claude to continue.']);
+    expect(await evaluate(`[document.getElementById('f-apiKey').value, document.getElementById('f-secretKey').value]`)).toEqual(['', '']);
+    expect(await evaluate(`document.querySelector('#f-apiKey + .state').textContent`)).toBe('Currently stored key: made…6789 · Stored · typing a new value replaces it');
+    expect(await evaluate(`document.querySelector('#f-secretKey + .state').textContent`)).toBe('Stored · typing a new value replaces it');
+    const html = await evaluate('document.documentElement.outerHTML');
+    for (const value of [API_KEY, SECRET, PASSPHRASE]) expect(html).not.toContain(value);
+    // Saving with nothing typed changes nothing and says so.
+    await evaluate(`document.getElementById('save').click()`);
+    expect(await evaluate(`document.querySelector('#msg p').textContent`)).toBe('Nothing was entered.');
+  });
+
+  it('keeps a pasted multi-line key whole and stores it under a new account', async () => {
+    await evaluate(`(function () { ${SET} pick('exchange', 'binance'); })()`);
+    await waitFor(`document.getElementById('f-privateKey')`, 'the Binance fields');
+    expect(await evaluate(`[document.getElementById('fields').contains(document.getElementById('f-secretKey')), document.getElementById('advanced-fields').contains(document.getElementById('f-privateKey'))]`)).toEqual([true, true]);
+    const pasted = await evaluate(`(function () { ${SET}
+      pick('profile', '+new'); set('new-profile', 'sub1'); set('f-apiKey', ${JSON.stringify(API_KEY)});
+      var input = document.getElementById('f-privateKey');
+      var data = new DataTransfer(); data.setData('text', ${JSON.stringify(`${PEM}\n`)});
+      var ev = new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true });
+      input.dispatchEvent(ev);
+      return [ev.defaultPrevented, input.value.indexOf('\\n'), document.querySelector('#f-privateKey + .state').textContent];
+    })()`);
+    expect(pasted).toEqual([true, -1, `${PEM.length} characters · multi-line key, 4 lines`]);
+    await evaluate(`document.getElementById('save').click()`);
+    await saved();
+    expect(resolveCredentials('binance', findExchange('binance')!.credentials, 'sub1').privateKey).toBe(PEM);
+    expect(await evaluate(`document.getElementById('profile').value`)).toBe('sub1');
+    expect(await evaluate(`document.getElementById('remove').classList.contains('hidden')`)).toBe(false);
+
+    // A name that is not allowed never reaches the server.
+    await evaluate(`(function () { ${SET} pick('profile', '+new'); set('new-profile', 'Bad Name'); set('f-apiKey', 'x'); document.getElementById('save').click(); })()`);
+    expect(await evaluate(`document.querySelector('#msg p').textContent`)).toMatch(/^An account name starts with/);
+    expect(listProfiles().map((p) => `${p.exchange}:${p.profile}`).sort()).toEqual(['binance:sub1', 'okx:default']);
+  });
+
+  it('runs under its content policy: no outside request, no injected script', async () => {
+    const outcome = await evaluate(`fetch('http://127.0.0.1:${(other.address() as AddressInfo).port}/').then(function () { return 'sent'; }, function () { return 'blocked'; })`);
+    expect(outcome).toBe('blocked');
+    expect(otherHits).toBe(0);
+    expect(await evaluate(`(function () { var s = document.createElement('script'); s.textContent = 'window.__injected = 1'; document.body.appendChild(s); return typeof window.__injected; })()`)).toBe('undefined');
+  });
+
+  it('deletes an account after asking', async () => {
+    await evaluate(`(function () { ${SET} pick('profile', 'sub1'); })()`);
+    await waitFor(`!document.getElementById('remove').classList.contains('hidden') && document.getElementById('f-privateKey')`, 'the stored account');
+    await evaluate(`(function () { window.confirm = function () { return false; }; document.getElementById('remove').click(); })()`);
+    expect(listProfiles().some((p) => p.exchange === 'binance')).toBe(true);
+    await evaluate(`(function () { window.__asked = ''; window.confirm = function (q) { window.__asked = q; return true; }; document.getElementById('remove').click(); })()`);
+    await saved();
+    expect(await evaluate('window.__asked')).toBe('Delete every stored key of Binance / sub1? This cannot be undone.');
+    expect(listProfiles().map((p) => `${p.exchange}:${p.profile}`)).toEqual(['okx:default']);
+  });
+
+  it('survives a reload (token kept for the tab), speaks Korean, and closes on Done', async () => {
+    await setLanguage('ko-KR');
+    await send('Page.reload');
+    await waitFor(`document.readyState === 'complete' && !document.getElementById('app').classList.contains('hidden') && document.getElementById('save').textContent === '저장'`, 'the reloaded page');
+    expect(await evaluate('document.title')).toBe('2oolkit 키 등록');
+    expect(await evaluate('document.documentElement.lang')).toBe('ko');
+    await evaluate(`document.getElementById('finish').click()`);
+    await waitFor(`!document.getElementById('final').classList.contains('hidden')`, 'the closing message');
+    expect(await evaluate(`[document.getElementById('final').textContent, document.getElementById('app').classList.contains('hidden')]`)).toEqual(['완료했습니다. 이 창은 닫아도 됩니다.', true]);
+    expect((await session.done).reason).toBe('finished');
+    expect(await evaluate(`sessionStorage.getItem('2oolkit-setup')`)).toBe(null);
+  });
+
+  it('an address without a token, or one whose session is over, only says so', async () => {
+    const next = await startSetupSession({ modules: EXCHANGES, version: '0.0.0-test' });
+    try {
+      await openPage(`http://127.0.0.1:${next.port}/`);
+      expect(await evaluate(`[document.getElementById('app').classList.contains('hidden'), document.getElementById('final').textContent.slice(0, 12)]`)).toEqual([true, '이 화면은 만료됐거나 ']);
+      await openPage(`http://127.0.0.1:${next.port}/#${'x'.repeat(43)}`);
+      await waitFor(`!document.getElementById('final').classList.contains('hidden')`, 'the expired message');
+      expect(await evaluate(`document.getElementById('app').classList.contains('hidden')`)).toBe(true);
+    } finally {
+      next.close();
+    }
+  });
+});

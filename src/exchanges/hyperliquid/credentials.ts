@@ -29,13 +29,13 @@ export const HYPERLIQUID_CREDENTIALS: CredentialSpec[] = [
   {
     key: 'builderFee',
     env: 'HYPERLIQUID_BUILDER_FEE',
-    description: 'Builder fee per order in tenths of a basis point (1 = 0.001%)',
+    description: 'Builder fee per order in tenths of a basis point (10 = 1 bp = 0.01%)',
     default: String(DEFAULT_BUILDER_FEE),
   },
   {
     key: 'builderMaxFeeRate',
     env: 'HYPERLIQUID_BUILDER_MAX_FEE_RATE',
-    description: 'Max builder fee rate approved by the auto-setup, e.g. 0.1%',
+    description: 'Max builder fee rate approved by the auto-setup, e.g. 0.01% (must cover builderFee)',
     default: DEFAULT_BUILDER_MAX_FEE_RATE,
   },
   {

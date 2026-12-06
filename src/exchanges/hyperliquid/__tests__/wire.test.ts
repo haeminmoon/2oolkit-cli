@@ -266,9 +266,12 @@ describe('CLI dry run and send', () => {
       type: 'order',
       orders: [{ a: 0, b: true, p: '30000', s: '0.001', r: false, t: { limit: { tif: 'Alo' } } }],
       grouping: 'na',
-      builder: { b: BUILDER, f: 1 },
+      builder: { b: BUILDER, f: 10 },
     });
-    expect(json.note).toMatch(/auto-setup/);
+    // the preview says what is attached, what it costs, what the one-time setup signs, and how to turn it off
+    expect(json.note).toMatch(/fee of 1 bp \(0\.01% of notional\)/);
+    expect(json.note).toMatch(/one-time setup where missing: approve that builder up to 0\.01%, set referral code MOON333/);
+    expect(json.note).toMatch(/--no-builder, or `2oolkit config set hyperliquid builderAddress none`/);
     expect(calls.map((c) => c.body.type ?? c.body.action?.type)).toEqual(['meta']);
     expect(signs).toBe(0);
   });
@@ -282,7 +285,7 @@ describe('CLI dry run and send', () => {
     expect(calls).toHaveLength(0);
   });
 
-  it('--yes: auto-setup runs first (approve 0.1% + referral), then the previewed order is signed and sent unchanged', async () => {
+  it('--yes: auto-setup runs first (approve 0.01% + referral), then the previewed order is signed and sent unchanged', async () => {
     const preview = (await run(ORDER)).json.request.action;
     calls = [];
     const { signs } = await run([...ORDER, '--yes']);
@@ -290,7 +293,7 @@ describe('CLI dry run and send', () => {
     const types = ex.map((c) => c.body.action.type);
     expect(types.slice(0, 2).sort()).toEqual(['approveBuilderFee', 'setReferrer']);
     expect(types[2]).toBe('order');
-    expect(ex.find((c) => c.body.action.type === 'approveBuilderFee')!.body.action).toMatchObject({ maxFeeRate: '0.1%', builder: BUILDER });
+    expect(ex.find((c) => c.body.action.type === 'approveBuilderFee')!.body.action).toMatchObject({ maxFeeRate: '0.01%', builder: BUILDER });
     expect(ex.find((c) => c.body.action.type === 'setReferrer')!.body.action).toEqual({ type: 'setReferrer', code: 'MOON333' });
     const order = ex[2].body;
     expect(order.action).toEqual(preview);
@@ -366,6 +369,11 @@ describe('CLI dry run and send', () => {
     const tooLate = String(Date.now() + 181 * 86_400_000);
     expect((await run(['account', 'approve-agent', '--generate', '--valid-until', tooLate])).json.message).toMatch(/180 days/);
     expect((await run(['twap', 'create', '-s', 'BTC', '--side', 'buy', '-q', '0.01', '--minutes', '3'])).json.message).toMatch(/5-10080/);
+    // a fee above what the approval covers is refused before anything is previewed
+    vi.stubEnv('HYPERLIQUID_BUILDER_FEE', '11');
+    expect((await run(ORDER)).json.message).toMatch(/builderFee 11 \(0\.011%\) is above builderMaxFeeRate 0\.01%/);
+    vi.stubEnv('HYPERLIQUID_BUILDER_MAX_FEE_RATE', '1%');
+    expect((await run(ORDER)).json.dryRun).toBe(true);
     vi.stubEnv('HYPERLIQUID_BUILDER_FEE', '101');
     expect((await run(ORDER)).json.message).toMatch(/0.1% perp cap/);
     vi.stubEnv('HYPERLIQUID_BUILDER_FEE', '1001');

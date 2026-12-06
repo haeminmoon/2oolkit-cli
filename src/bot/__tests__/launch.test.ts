@@ -1,0 +1,225 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setConfigValue } from '../../core/config';
+import { EXCHANGES } from '../../exchanges/registry';
+import { parseCatalog } from '../catalog';
+import { baseEnvironment, botStatus, buildLaunch, formatSettingsFile, readLog, readRun, redact, sensitiveValues, settingsFile, startBot, stopBot } from '../launch';
+import { botDir } from '../paths';
+import { requireStrategy } from '../plan';
+import type { InstalledRuntime } from '../runtime';
+import { saveBot, type BotDefinition } from '../store';
+import { addOkxProfile, installFakeRuntime, KEYS, tempHome, testCatalog } from './fixture';
+
+const catalog = parseCatalog(testCatalog(), 'test catalog');
+const strategy = (id: string) => requireStrategy(catalog, id);
+const definition = (over: Partial<BotDefinition> = {}): BotDefinition => ({
+  name: 'grid1',
+  strategy: 'DEMO_GRID',
+  accounts: { okx: { exchange: 'okx', profile: 'main' } },
+  settings: { COIN: 'BTC', TRADING_MARGIN: '100' },
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+  ...over,
+});
+const ALL_SECRETS = [...Object.values(KEYS.main), ...Object.values(KEYS.sub1)];
+
+let home: string;
+let started: string[];
+beforeEach(() => {
+  home = tempHome('bot-launch-');
+  started = [];
+  addOkxProfile('main', KEYS.main);
+  addOkxProfile('sub1', KEYS.sub1);
+});
+afterEach(async () => {
+  for (const name of started) await stopBot(name, { graceMs: 200 });
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+describe('bot launch: what the process is given', () => {
+  it('maps each account’s profile to the variables the strategy reads, on top of a minimal environment', () => {
+    const { env, sensitive } = buildLaunch(definition(), strategy('DEMO_GRID'), EXCHANGES, { port: 4321, base: { PATH: '/bin' } });
+    expect(env).toEqual({
+      PATH: '/bin',
+      OKX_API_KEY: KEYS.main.apiKey,
+      OKX_SECRET_KEY: KEYS.main.secretKey,
+      OKX_PASSPHRASE: KEYS.main.passphrase,
+      OKX_ENV: 'live',
+      TRADING_TYPE: 'DEMO_GRID',
+      AUTO_UPDATE: 'false',
+      PORT: '4321',
+    });
+    expect(sensitive.sort()).toEqual(Object.values(KEYS.main).sort());
+  });
+
+  it('two accounts of one exchange go to their own variables', () => {
+    const def = definition({ strategy: 'DEMO_HEDGE', accounts: { 'okx-a': { exchange: 'okx', profile: 'main' }, 'okx-b': { exchange: 'okx', profile: 'sub1' } } });
+    const { env } = buildLaunch(def, strategy('DEMO_HEDGE'), EXCHANGES, { port: 1, base: {} });
+    expect(env).toMatchObject({ OKX_API_KEY_A: KEYS.main.apiKey, OKX_SECRET_KEY_A: KEYS.main.secretKey, OKX_API_KEY_B: KEYS.sub1.apiKey, OKX_PASSPHRASE_B: KEYS.sub1.passphrase, OKX_ENV: 'live' });
+    expect(env.OKX_API_KEY).toBeUndefined();
+  });
+
+  it('refuses two accounts that need different values for a variable the strategy reads once', () => {
+    setConfigValue('okx', 'env', 'demo', { profile: 'sub1' });
+    const def = definition({ strategy: 'DEMO_HEDGE', accounts: { 'okx-a': { exchange: 'okx', profile: 'main' }, 'okx-b': { exchange: 'okx', profile: 'sub1' } } });
+    expect(() => buildLaunch(def, strategy('DEMO_HEDGE'), EXCHANGES, { port: 1, base: {} })).toThrow(/accounts okx-a and okx-b need different values for OKX_ENV/);
+  });
+
+  it('refuses an account that is not chosen, no longer exists, or lacks a key', () => {
+    expect(() => buildLaunch(definition({ accounts: {} }), strategy('DEMO_GRID'), EXCHANGES, { port: 1, base: {} })).toThrow(/no account is chosen for okx/);
+    expect(() => buildLaunch(definition({ accounts: { okx: { exchange: 'okx', profile: 'gone' } } }), strategy('DEMO_GRID'), EXCHANGES, { port: 1, base: {} })).toThrow(/okx has no profile "gone"/);
+    setConfigValue('okx', 'apiKey', 'made-up-okx-key-half-0009', { profile: 'half', secret: true });
+    expect(() => buildLaunch(definition({ accounts: { okx: { exchange: 'okx', profile: 'half' } } }), strategy('DEMO_GRID'), EXCHANGES, { port: 1, base: {} })).toThrow(/okx:half is missing secretKey, passphrase/);
+  });
+
+  it('inherits only what a program needs to run, not what happens to be exported in this shell', () => {
+    const base = baseEnvironment({ PATH: '/bin', HOME: '/home/u', OKX_SECRET_KEY: 'from-the-shell', AWS_SECRET_ACCESS_KEY: 'x', TOOLKIT_HOME: '/t', NODE_OPTIONS: '--inspect', HTTPS_PROXY: 'http://proxy:1' });
+    expect(base).toEqual(process.platform === 'win32' ? { PATH: '/bin', HTTPS_PROXY: 'http://proxy:1' } : { PATH: '/bin', HOME: '/home/u', HTTPS_PROXY: 'http://proxy:1' });
+  });
+
+  it('writes settings as a file a dotenv parser reads back, sorted, without a key', () => {
+    const text = formatSettingsFile({ TRADING_MARGIN: '100', COIN: 'BTC', LIST: '0.5, 1, 2', NOTE: "it's fine", TAG: 'a#b', PCT: '0.5,1,2' });
+    expect(text.split('\n')).toEqual([
+      '# Written by 2oolkit. Change settings with `2oolkit bot set <name>`; keys are not stored in this file.',
+      'COIN=BTC',
+      "LIST='0.5, 1, 2'",
+      'NOTE="it\'s fine"',
+      'PCT=0.5,1,2',
+      "TAG='a#b'",
+      'TRADING_MARGIN=100',
+      '',
+    ]);
+  });
+
+  it('masks every sensitive value of 8 characters or more, longest first', () => {
+    expect(redact('key=abcdefgh-long and abcdefgh', ['abcdefgh', 'abcdefgh-long', 'short'])).toBe('key=[redacted] and [redacted]');
+    expect(redact('pin 1234 short', ['1234', 'short'])).toBe('pin 1234 short');
+    expect(sensitiveValues(definition(), EXCHANGES)).toEqual({ values: expect.arrayContaining(Object.values(KEYS.main)), complete: true });
+    expect(sensitiveValues(definition({ accounts: { okx: { exchange: 'okx', profile: 'gone' } } }), EXCHANGES)).toEqual({ values: [], complete: false });
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('bot launch: a real process (stand-in runtime)', () => {
+  let runtime: InstalledRuntime;
+  beforeEach(async () => {
+    runtime = await installFakeRuntime();
+  });
+  const work = (name: string, file: string) => path.join(botDir(name), 'work', file);
+  /** Start, and wait until the stand-in has come up far enough to record what it was given. */
+  const start = async (def: BotDefinition, settleMs = 300) => {
+    saveBot(def);
+    if (!started.includes(def.name)) started.push(def.name);
+    fs.rmSync(work(def.name, 'seen-env.json'), { force: true });
+    const r = await startBot(def, { runtime, strategy: strategy(def.strategy), modules: EXCHANGES, settleMs });
+    await vi.waitFor(() => expect(fs.existsSync(work(def.name, 'seen-env.json'))).toBe(true), { timeout: 5_000 });
+    return r;
+  };
+  const seenEnv = (name: string) => JSON.parse(fs.readFileSync(work(name, 'seen-env.json'), 'utf8')) as Record<string, string>;
+  /** The process is gone. (While it is this test's own child it lingers as a zombie until Node reaps it.) */
+  const ended = (pid: number) => vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 5_000 });
+
+  it('starts detached in its own folder with the keys in its environment only, and reports it running', async () => {
+    expect(botStatus('grid1')).toEqual({ state: 'new' });
+    const r = await start(definition());
+    expect(r).toMatchObject({ started: true, version: '9.9.9', pid: expect.any(Number), port: expect.any(Number) });
+    expect(botStatus('grid1')).toMatchObject({ state: 'running', pid: r.pid, port: r.port, version: '9.9.9' });
+
+    // what the runtime saw
+    const env = seenEnv('grid1');
+    expect(env).toMatchObject({ TRADING_TYPE: 'DEMO_GRID', AUTO_UPDATE: 'false', PORT: String(r.port), OKX_API_KEY: KEYS.main.apiKey, OKX_SECRET_KEY: KEYS.main.secretKey, OKX_PASSPHRASE: KEYS.main.passphrase });
+    expect(Object.keys(env).filter((k) => /^(TOOLKIT|VITEST|NODE_OPTIONS)/.test(k))).toEqual([]);
+    expect(fs.readFileSync(settingsFile('grid1'), 'utf8')).toContain('COIN=BTC\nTRADING_MARGIN=100\n');
+
+    // what is on disk about the bot, outside the runtime's own record of its environment: no key anywhere
+    const files = ['bot.json', 'run.json', 'work/setting.env'].map((f) => fs.readFileSync(path.join(botDir('grid1'), f), 'utf8')).join('\n');
+    for (const secret of ALL_SECRETS) expect(files).not.toContain(secret);
+    expect(readRun('grid1')).toMatchObject({ pid: r.pid, accounts: { okx: { exchange: 'okx', profile: 'main' } }, executable: work('grid1', runtime.asset) });
+    if (process.platform !== 'win32') expect(fs.statSync(botDir('grid1')).mode & 0o077).toBe(0);
+  });
+
+  it('shows the log with the account’s keys masked, even when the program printed them', async () => {
+    await start(definition());
+    // the stand-in really printed the secret into its own log file
+    await vi.waitFor(() => expect(fs.readFileSync(readRun('grid1')!.log, 'utf8')).toContain(`debug OKX_SECRET_KEY=${KEYS.main.secretKey}`), { timeout: 5_000 });
+    const log = readLog('grid1', 50, sensitiveValues(definition(), EXCHANGES).values);
+    expect(log.lines[0]).toMatch(/^started DEMO_GRID on port \d+ auto-update false$/);
+    expect(log.lines).toContain('setting COIN=BTC');
+    expect(log.lines).toContain('debug OKX_SECRET_KEY=[redacted]');
+    for (const secret of ALL_SECRETS) expect(log.lines.join('\n')).not.toContain(secret);
+    expect(readLog('grid1', 1, []).lines).toHaveLength(1);
+  });
+
+  it('stops the process and remembers that it was stopped', async () => {
+    const r = await start(definition());
+    expect(await stopBot('grid1')).toEqual({ was: 'running', stopped: true });
+    await ended(r.pid!);
+    expect(botStatus('grid1')).toMatchObject({ state: 'stopped', stoppedAt: expect.any(String) });
+    expect(await stopBot('grid1')).toEqual({ was: 'stopped', stopped: false });
+  });
+
+  it('ends a process that ignores the polite signal', async () => {
+    const r = await start(definition({ settings: { COIN: 'BTC', IGNORE_TERM: 'true' } }));
+    await vi.waitFor(() => expect(fs.readFileSync(readRun('grid1')!.log, 'utf8')).toContain('setting IGNORE_TERM=true'));
+    expect(await stopBot('grid1', { graceMs: 300 })).toEqual({ was: 'running', stopped: true });
+    expect(fs.readFileSync(readRun('grid1')!.log, 'utf8')).toContain('still here'); // it got the polite signal first
+    await ended(r.pid!);
+  });
+
+  it('reports a bot that ends right after starting, with how it ended', async () => {
+    const def = definition({ settings: { COIN: 'BTC', EXIT_CODE: '3' } });
+    saveBot(def);
+    const r = await startBot(def, { runtime, strategy: strategy(def.strategy), modules: EXCHANGES, settleMs: 5_000 });
+    expect(r).toMatchObject({ started: false, exit: { code: 3, signal: null } });
+    expect(botStatus('grid1').state).toBe('exited');
+    expect(readLog('grid1', 5, []).lines).toContain('rejected setting');
+  });
+
+  it('refuses a second start, and runs two bots side by side on their own ports and folders', async () => {
+    const a = await start(definition());
+    await expect(startBot(definition(), { runtime, strategy: strategy('DEMO_GRID'), modules: EXCHANGES })).rejects.toThrow(/already running/);
+    const b = await start(definition({ name: 'grid2', accounts: { okx: { exchange: 'okx', profile: 'sub1' } }, settings: { COIN: 'ETH' } }));
+    expect(b.port).not.toBe(a.port);
+    expect(seenEnv('grid2').OKX_API_KEY).toBe(KEYS.sub1.apiKey);
+    expect(seenEnv('grid1').OKX_API_KEY).toBe(KEYS.main.apiKey);
+    expect(botStatus('grid1').state).toBe('running');
+    expect(botStatus('grid2').state).toBe('running');
+  });
+
+  it('ignores a start record that does not describe a process of this bot', async () => {
+    await start(definition());
+    await stopBot('grid1');
+    const run = readRun('grid1')!;
+    const file = path.join(botDir('grid1'), 'run.json');
+    const { stoppedAt: _dropped, ...live } = run;
+    for (const forged of [{ ...live, pid: 1 }, { ...live, pid: -1 }, { ...live, pid: 1.5 }, { ...live, executable: '/bin/sh' }, { ...live, executable: path.join(home, 'elsewhere', run.executable.split(path.sep).pop()!) }]) {
+      fs.writeFileSync(file, JSON.stringify(forged));
+      expect(readRun('grid1')).toBeUndefined();
+      expect(botStatus('grid1')).toEqual({ state: 'new' });
+      expect(await stopBot('grid1')).toEqual({ was: 'new', stopped: false }); // nothing is signalled
+    }
+  });
+
+  it('removes terminal control sequences from what a bot printed', async () => {
+    await start(definition());
+    fs.appendFileSync(readRun('grid1')!.log, 'plain \u001b[31mred\u001b[0m \u001b]0;title\u0007 bell\u0007 tab\there\n');
+    expect(readLog('grid1', 1, []).lines).toEqual(['plain red ]0;title bell tab\there']);
+  });
+
+  it('does not mistake another process with a recycled pid for the bot', async () => {
+    await start(definition());
+    await stopBot('grid1');
+    const run = readRun('grid1')!;
+    const { stoppedAt: _dropped, ...rest } = run;
+    fs.writeFileSync(path.join(botDir('grid1'), 'run.json'), JSON.stringify({ ...rest, pid: process.pid })); // this test process: alive, but not the bot
+    expect(botStatus('grid1').state).toBe('exited');
+  });
+
+  it('a start uses the keys the profile holds now', async () => {
+    await start(definition());
+    await stopBot('grid1');
+    setConfigValue('okx', 'secretKey', 'made-up-okx-secret-main-ROTATED', { profile: 'main', secret: true });
+    await start(definition());
+    expect(seenEnv('grid1').OKX_SECRET_KEY).toBe('made-up-okx-secret-main-ROTATED');
+  });
+});

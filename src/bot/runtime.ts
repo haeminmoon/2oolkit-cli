@@ -1,0 +1,326 @@
+import { createHash } from 'crypto';
+import * as fs from 'fs';
+import * as path from 'path';
+import { Readable, Transform } from 'stream';
+import { pipeline } from 'stream/promises';
+import { ActionableError } from '../core/errors';
+import { parseCatalog, RUNTIME_VERSION, type BotCatalog } from './catalog';
+import { ensurePrivateDir, readJsonFile, runtimeRoot, writePrivateFile } from './paths';
+
+/**
+ * The bot runtime is one executable per platform, published as release files of a GitHub repository. Installing it
+ * means: look the release up, download the file for this platform, and keep it only if its size and SHA-256 are the
+ * ones the release lists. The digest comes from the same place as the file, so this proves the download is the
+ * published file — not who published it.
+ */
+export const DEFAULT_RELEASE_REPO = 'haeminmoon/2oolkit-bot-release';
+/** Release file with the strategy catalog of that version. */
+export const CATALOG_ASSET = '2oolkit-bot-catalog.json';
+const MAX_CATALOG_BYTES = 8 * 1024 * 1024;
+
+export type FetchLike = (url: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) => Promise<Response>;
+
+/** `owner/name` of the release repository (`TOOLKIT_BOT_REPO` overrides the default). */
+export function releaseRepo(env: NodeJS.ProcessEnv = process.env): string {
+  const repo = env.TOOLKIT_BOT_REPO?.trim() || DEFAULT_RELEASE_REPO;
+  if (!/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100}$/.test(repo)) throw new ActionableError(`TOOLKIT_BOT_REPO must be "<owner>/<repository>", got "${repo}"`);
+  return repo;
+}
+
+/** Name of the release file for a platform. */
+export function runtimeAssetName(platform: NodeJS.Platform = process.platform, arch: string = process.arch): string {
+  if (platform === 'darwin' && arch === 'arm64') return '2oolkit-bot-macos-arm64';
+  if (platform === 'darwin' && arch === 'x64') return '2oolkit-bot-macos-x64';
+  if (platform === 'win32' && arch === 'x64') return '2oolkit-bot-win-x64.exe';
+  if (platform === 'linux' && arch === 'x64') return '2oolkit-bot-linux-x64';
+  if (platform === 'linux' && arch === 'arm64') return '2oolkit-bot-linux-arm64';
+  throw new ActionableError(`the bot runtime is not built for ${platform}/${arch}`, 'supported: macOS (Apple Silicon, Intel), Windows x64, Linux x64 and arm64');
+}
+
+export interface ReleaseAsset {
+  name: string;
+  size: number;
+  /** Lower-case hex, when the release lists one. */
+  sha256?: string;
+  url: string;
+}
+
+export interface ReleaseInfo {
+  repo: string;
+  tag: string;
+  version: string;
+  assets: ReleaseAsset[];
+}
+
+/** The latest release, or the one of `version`, with its files and their digests. */
+export async function fetchRelease(opts: { repo?: string; version?: string; fetchImpl?: FetchLike } = {}): Promise<ReleaseInfo> {
+  const repo = opts.repo ?? releaseRepo();
+  const fetchImpl = opts.fetchImpl ?? (fetch as FetchLike);
+  if (opts.version !== undefined && !RUNTIME_VERSION.test(opts.version)) throw new ActionableError(`not a runtime version: "${opts.version}"`, 'versions look like 1.2.3');
+  const url = `https://api.github.com/repos/${repo}/releases/${opts.version ? `tags/v${opts.version}` : 'latest'}`;
+  let res: Response;
+  try {
+    res = await fetchImpl(url, { headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': '2oolkit-cli' } });
+  } catch (err) {
+    throw new ActionableError(`could not reach the release server: ${(err as Error).message}`, 'check the network connection and try again');
+  }
+  if (res.status === 404) throw new ActionableError(opts.version ? `there is no bot runtime release ${opts.version}` : 'no bot runtime release was found', `releases: https://github.com/${repo}/releases`);
+  if (res.status === 403 || res.status === 429) throw new ActionableError('the release server is rate-limiting this network address', 'wait a few minutes and try again');
+  if (!res.ok) throw new ActionableError(`the release server answered ${res.status}`);
+  const body = (await res.json()) as { tag_name?: unknown; assets?: unknown };
+  const tag = typeof body.tag_name === 'string' ? body.tag_name : '';
+  const version = tag.replace(/^v/, '');
+  if (!RUNTIME_VERSION.test(version)) throw new ActionableError(`unexpected release tag "${tag}"`);
+  const prefix = `https://github.com/${repo}/releases/download/`;
+  const assets: ReleaseAsset[] = [];
+  for (const raw of Array.isArray(body.assets) ? body.assets : []) {
+    const a = raw as { name?: unknown; size?: unknown; digest?: unknown; browser_download_url?: unknown };
+    if (typeof a.name !== 'string' || !/^[A-Za-z0-9._-]{1,100}$/.test(a.name)) continue;
+    if (typeof a.size !== 'number' || !Number.isSafeInteger(a.size) || a.size < 0) continue;
+    if (typeof a.browser_download_url !== 'string' || !a.browser_download_url.startsWith(prefix)) continue; // only this repository's own files
+    const digest = typeof a.digest === 'string' ? a.digest.match(/^sha256:([0-9a-f]{64})$/i)?.[1].toLowerCase() : undefined;
+    assets.push({ name: a.name, size: a.size, ...(digest ? { sha256: digest } : {}), url: a.browser_download_url });
+  }
+  return { repo, tag, version, assets };
+}
+
+export interface InstalledRuntime {
+  version: string;
+  /** File name of the executable inside the version folder. */
+  asset: string;
+  sha256: string;
+  sizeBytes: number;
+  repo: string;
+  installedAt: string;
+}
+
+export function runtimeDir(version: string): string {
+  if (!RUNTIME_VERSION.test(version)) throw new ActionableError(`not a runtime version: "${version}"`);
+  return path.join(runtimeRoot(), version);
+}
+
+export function runtimeExecutable(runtime: InstalledRuntime): string {
+  return path.join(runtimeDir(runtime.version), runtime.asset);
+}
+
+function readRuntime(version: string): InstalledRuntime | undefined {
+  const info = readJsonFile<InstalledRuntime>(path.join(runtimeDir(version), 'runtime.json'));
+  if (!info || info.version !== version || typeof info.asset !== 'string' || !/^[A-Za-z0-9._-]{1,100}$/.test(info.asset)) return undefined;
+  return fs.existsSync(path.join(runtimeDir(version), info.asset)) ? info : undefined;
+}
+
+const byVersion = (a: string, b: string) => {
+  const x = a.split('.').map(Number);
+  const y = b.split('.').map(Number);
+  return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
+};
+
+/** Installed versions, oldest first. */
+export function installedRuntimes(): InstalledRuntime[] {
+  let entries: string[];
+  try {
+    entries = fs.readdirSync(runtimeRoot());
+  } catch {
+    return [];
+  }
+  return entries
+    .filter((e) => RUNTIME_VERSION.test(e))
+    .sort(byVersion)
+    .map(readRuntime)
+    .filter((r): r is InstalledRuntime => !!r);
+}
+
+/** The version new starts use: the one selected at the last install, else the newest installed. */
+export function currentRuntime(): InstalledRuntime | undefined {
+  const pointer = readJsonFile<{ version?: unknown }>(path.join(runtimeRoot(), 'current.json'));
+  if (typeof pointer?.version === 'string' && RUNTIME_VERSION.test(pointer.version)) {
+    const hit = readRuntime(pointer.version);
+    if (hit) return hit;
+  }
+  return installedRuntimes().pop();
+}
+
+export function requireRuntime(): InstalledRuntime {
+  const runtime = currentRuntime();
+  if (!runtime) throw new ActionableError('the bot runtime is not installed on this computer', '2oolkit bot install');
+  return runtime;
+}
+
+export function loadCatalog(runtime: InstalledRuntime): BotCatalog {
+  const file = path.join(runtimeDir(runtime.version), 'catalog.json');
+  const data = readJsonFile<unknown>(file);
+  if (data === undefined) throw new ActionableError(`runtime ${runtime.version} has no strategy catalog`, '2oolkit bot install --catalog <file>');
+  return parseCatalog(data, file);
+}
+
+// ─── download ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Progress of the install that is running (or that ran last), for a caller that does not wait for it. */
+export interface DownloadState {
+  state: 'downloading' | 'done' | 'failed';
+  version: string;
+  asset: string;
+  receivedBytes: number;
+  totalBytes: number;
+  pid: number;
+  updatedAt: string;
+  error?: string;
+}
+
+const downloadStateFile = () => path.join(runtimeRoot(), 'download.json');
+
+export function writeDownloadState(state: DownloadState): void {
+  writePrivateFile(downloadStateFile(), `${JSON.stringify(state)}\n`);
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/** A download whose process is gone without finishing is reported as failed, not as still running. */
+export function readDownloadState(): DownloadState | undefined {
+  const s = readJsonFile<DownloadState>(downloadStateFile());
+  if (!s || typeof s.pid !== 'number') return undefined;
+  if (s.state === 'downloading' && !alive(s.pid)) return { ...s, state: 'failed', error: 'the download was interrupted' };
+  return s;
+}
+
+/** Stream a release file to disk while hashing it; the file is kept only when size and SHA-256 match the release. */
+async function downloadVerified(asset: ReleaseAsset, to: string, fetchImpl: FetchLike, onProgress?: (received: number) => void): Promise<void> {
+  if (!asset.sha256) throw new ActionableError(`the release lists no checksum for ${asset.name}; it will not be installed unverified`);
+  let res: Response;
+  try {
+    res = await fetchImpl(asset.url, { headers: { 'User-Agent': '2oolkit-cli', Accept: 'application/octet-stream' } });
+  } catch (err) {
+    throw new ActionableError(`download failed: ${(err as Error).message}`, 'check the network connection and try again');
+  }
+  if (!res.ok || !res.body) throw new ActionableError(`download failed: the server answered ${res.status} for ${asset.name}`);
+  const hash = createHash('sha256');
+  let received = 0;
+  const meter = new Transform({
+    transform(chunk: Buffer, _enc, done) {
+      received += chunk.length;
+      if (received > asset.size) return done(new ActionableError(`${asset.name} is larger than the ${asset.size} bytes the release lists; download discarded`));
+      hash.update(chunk);
+      onProgress?.(received);
+      done(null, chunk);
+    },
+  });
+  try {
+    await pipeline(Readable.fromWeb(res.body as Parameters<typeof Readable.fromWeb>[0]), meter, fs.createWriteStream(to, { mode: 0o600 }));
+  } catch (err) {
+    fs.rmSync(to, { force: true });
+    if (err instanceof ActionableError) throw err;
+    throw new ActionableError(`download failed: ${(err as Error).message}`, 'try again');
+  }
+  const digest = hash.digest('hex');
+  if (received !== asset.size || digest !== asset.sha256) {
+    fs.rmSync(to, { force: true });
+    throw new ActionableError(
+      `${asset.name} does not match the release (${received !== asset.size ? `size ${received} ≠ ${asset.size}` : `sha256 ${digest.slice(0, 12)}… ≠ ${asset.sha256.slice(0, 12)}…`}); download discarded`,
+      'try again; if it keeps failing the file or the connection is being altered',
+    );
+  }
+}
+
+export interface InstallOptions {
+  release: ReleaseInfo;
+  /** A catalog file on this machine, for a release that does not ship one. */
+  catalogFile?: string;
+  fetchImpl?: FetchLike;
+  platform?: NodeJS.Platform;
+  arch?: string;
+  onProgress?: (received: number, total: number) => void;
+  now?: () => Date;
+}
+
+export interface InstallPlan {
+  version: string;
+  asset: ReleaseAsset;
+  catalog: 'release' | 'file';
+  alreadyInstalled: boolean;
+}
+
+/** What an install would download — and the errors that would stop it — without downloading anything. */
+export function planInstall(opts: Pick<InstallOptions, 'release' | 'catalogFile' | 'platform' | 'arch'>): InstallPlan {
+  const { release } = opts;
+  const name = runtimeAssetName(opts.platform, opts.arch);
+  const asset = release.assets.find((a) => a.name === name);
+  if (!asset) throw new ActionableError(`release ${release.version} has no file for this platform (${name})`);
+  if (!asset.sha256) throw new ActionableError(`release ${release.version} lists no checksum for ${name}; it will not be installed unverified`);
+  const fromRelease = release.assets.some((a) => a.name === CATALOG_ASSET);
+  if (!opts.catalogFile && !fromRelease) {
+    throw new ActionableError(`release ${release.version} does not include a strategy catalog (${CATALOG_ASSET})`, 'pass one with --catalog <file>');
+  }
+  const installed = readRuntime(release.version);
+  return { version: release.version, asset, catalog: opts.catalogFile ? 'file' : 'release', alreadyInstalled: !!installed && installed.sha256 === asset.sha256 };
+}
+
+/** Download, verify and install one release, and make it the version new starts use. */
+export async function installRuntime(opts: InstallOptions): Promise<InstalledRuntime & { alreadyInstalled: boolean }> {
+  const { release } = opts;
+  const fetchImpl = opts.fetchImpl ?? (fetch as FetchLike);
+  const plan = planInstall(opts);
+  const root = ensurePrivateDir(runtimeRoot());
+  const staging = path.join(root, `${release.version}.partial`);
+  fs.rmSync(staging, { recursive: true, force: true });
+  ensurePrivateDir(staging);
+  try {
+    // The catalog first: it is small, and a release whose catalog is unusable is not worth the large download.
+    let catalogText: string;
+    if (opts.catalogFile) {
+      try {
+        catalogText = fs.readFileSync(opts.catalogFile, 'utf8');
+      } catch (err) {
+        throw new ActionableError(`cannot read the catalog file ${opts.catalogFile}: ${(err as Error).message}`);
+      }
+    } else {
+      const catalogAsset = release.assets.find((a) => a.name === CATALOG_ASSET)!;
+      if (catalogAsset.size > MAX_CATALOG_BYTES) throw new ActionableError(`the strategy catalog of release ${release.version} is implausibly large`);
+      const file = path.join(staging, 'catalog.download');
+      await downloadVerified(catalogAsset, file, fetchImpl);
+      catalogText = fs.readFileSync(file, 'utf8');
+      fs.rmSync(file);
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(catalogText);
+    } catch (err) {
+      throw new ActionableError(`the strategy catalog is not valid JSON: ${(err as Error).message}`);
+    }
+    const catalog = parseCatalog(parsed, opts.catalogFile ?? CATALOG_ASSET);
+    if (catalog.version !== release.version) {
+      throw new ActionableError(`the strategy catalog describes runtime ${catalog.version}, not ${release.version}`, 'use the catalog that belongs to this release');
+    }
+
+    const target = runtimeDir(release.version);
+    if (plan.alreadyInstalled) {
+      writePrivateFile(path.join(target, 'catalog.json'), `${JSON.stringify(catalog)}\n`);
+    } else {
+      const file = path.join(staging, plan.asset.name);
+      await downloadVerified(plan.asset, file, fetchImpl, (received) => opts.onProgress?.(received, plan.asset.size));
+      fs.chmodSync(file, 0o755);
+      fs.writeFileSync(path.join(staging, 'catalog.json'), `${JSON.stringify(catalog)}\n`, { mode: 0o600 });
+      const info: InstalledRuntime = {
+        version: release.version,
+        asset: plan.asset.name,
+        sha256: plan.asset.sha256!,
+        sizeBytes: plan.asset.size,
+        repo: release.repo,
+        installedAt: (opts.now?.() ?? new Date()).toISOString(),
+      };
+      fs.writeFileSync(path.join(staging, 'runtime.json'), `${JSON.stringify(info, null, 2)}\n`, { mode: 0o600 });
+      fs.rmSync(target, { recursive: true, force: true });
+      fs.renameSync(staging, target);
+    }
+    writePrivateFile(path.join(root, 'current.json'), `${JSON.stringify({ version: release.version })}\n`);
+    return { ...readRuntime(release.version)!, alreadyInstalled: plan.alreadyInstalled };
+  } finally {
+    fs.rmSync(staging, { recursive: true, force: true });
+  }
+}

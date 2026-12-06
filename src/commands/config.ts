@@ -14,6 +14,7 @@ import {
 } from '../core/config';
 import { secretBackend } from '../core/secrets';
 import { ActionableError } from '../core/errors';
+import { assertProfileUnused } from '../bot/store';
 import type { ExchangeModule } from '../core/types';
 import { EXCHANGES, findExchange } from '../exchanges/registry';
 
@@ -117,6 +118,7 @@ export function registerConfigCommands(program: Command): void {
         const ex = getModule(id);
         if (key) getSpec(ex, key);
         const profile = validateProfileName(opts.profile ?? DEFAULT_PROFILE);
+        if (!key) assertProfileUnused(ex.id, profile, 'delete');
         unsetConfigValue(ex.id, key, profile);
         return `removed ${key ? `${ex.id}:${profile}.${key}` : `all ${ex.id}:${profile} settings`}`;
       }),

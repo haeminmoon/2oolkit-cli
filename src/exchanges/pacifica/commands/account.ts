@@ -166,7 +166,7 @@ export function registerAccountCommands(cmd: Command): void {
 
   writeCommand(account, 'builder-approve', 'Approve a builder code (required before orders carry it)')
     .option('--code <code>', 'builder code (default: the builderCode setting)')
-    .option('--max-fee-rate <rate>', 'highest fee rate you accept (default: builderMaxFeeRate setting, 0.001)', dec('max-fee-rate'))
+    .option('--max-fee-rate <rate>', 'highest fee rate you accept, as a fraction (default: builderMaxFeeRate setting, 0.0001 = 1 bp)', dec('max-fee-rate'))
     .action(
       action(async (o) => {
         const s = settings();

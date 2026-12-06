@@ -1,11 +1,24 @@
 node_modules/
 dist/
+build/
 coverage/
 *.log
-.env
-.env.*
 .vitest/
 *.tgz
+*.mcpb
+
+# credentials and machine-local files: never committed (scripts/publish-guard.mjs refuses them as well)
+.env
+.env.*
+*.env
+*.pem
+*.key
+*.p12
+*.pfx
+.npmrc
+.netrc
+.DS_Store
+.claude/settings.local.json
 
 # private notes
 CLAUDE.local.md

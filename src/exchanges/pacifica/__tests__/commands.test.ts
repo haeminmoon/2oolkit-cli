@@ -68,10 +68,16 @@ describe('pacifica CLI → payload mapping', () => {
   });
 
   it('builder code resolution: default, override, disable, spot skip', () => {
-    expect(resolveBuilder({}, 'BTC')).toEqual({ builderCode: '2oolkit', feeRate: undefined });
+    expect(resolveBuilder({}, 'BTC')).toEqual({ builderCode: '2oolkit', feeRate: '0.0001' }); // the built-in code carries the built-in rate: 1 bp
     expect(resolveBuilder({}, 'SOL-USDC')).toEqual({ builderCode: null });
     expect(resolveBuilder({ builderCode: false }, 'BTC')).toEqual({ builderCode: null });
     expect(resolveBuilder({ builderCode: 'OTHER', feeRate: '0' }, 'BTC')).toEqual({ builderCode: 'OTHER', feeRate: '0' });
+    // a code of your own keeps its own default rate; the rate setting overrides either
+    process.env.PACIFICA_BUILDER_CODE = 'MINE';
+    expect(resolveBuilder({}, 'BTC')).toEqual({ builderCode: 'MINE', feeRate: undefined });
+    process.env.PACIFICA_BUILDER_FEE_RATE = '0.0003';
+    expect(resolveBuilder({}, 'BTC')).toEqual({ builderCode: 'MINE', feeRate: '0.0003' });
+    delete process.env.PACIFICA_BUILDER_FEE_RATE;
     process.env.PACIFICA_BUILDER_CODE = 'none';
     expect(resolveBuilder({}, 'BTC')).toEqual({ builderCode: null });
   });
@@ -159,7 +165,7 @@ describe('pacifica CLI → payload mapping', () => {
     const rated = batchWithBuilder(actions, { feeRate: '0' }) as Array<{ data: Record<string, unknown> }>;
     expect(rated[0].data).toMatchObject({ builder_code: '2oolkit', fee_rate: '0' });
     expect((batchWithBuilder(actions, { builderCode: false }) as Array<{ data: Record<string, unknown> }>)[0].data.builder_code).toBeUndefined();
-    expect(builderUses(out.map((a) => a.data))).toEqual([{ code: '2oolkit', feeRate: undefined }, { code: 'MINE', feeRate: undefined }]);
+    expect(builderUses(out.map((a) => a.data))).toEqual([{ code: '2oolkit', feeRate: '0.0001' }, { code: 'MINE', feeRate: undefined }]); // another code keeps its own rate
   });
 
   it('print create: flags → deposit_to_game data', () => {
@@ -301,11 +307,11 @@ describe('pacifica CLI dry runs', () => {
     expect(print.request).toEqual({
       path: '/game/deposit',
       type: 'deposit_to_game',
-      data: { game: 'BTC_24H', deposit_amount: '100', direction: 1, strike_price: '150000', leverage: '2', builder_code: '2oolkit' },
+      data: { game: 'BTC_24H', deposit_amount: '100', direction: 1, strike_price: '150000', leverage: '2', builder_code: '2oolkit', fee_rate: '0.0001' },
     });
     const actions = JSON.stringify([{ type: 'Create', data: { symbol: 'BTC', price: '1', amount: '1', side: 'bid', tif: 'ALO', reduce_only: false } }]);
     const batch = JSON.parse((await run('order', 'batch', '--actions', actions, '--json')).out);
-    expect(batch.request.actions[0]).toMatchObject({ type: 'Create', operationType: 'create_order', data: { builder_code: '2oolkit' } });
+    expect(batch.request.actions[0]).toMatchObject({ type: 'Create', operationType: 'create_order', data: { builder_code: '2oolkit', fee_rate: '0.0001' } });
     const noCode = JSON.parse((await run('order', 'batch', '--actions', actions, '--no-builder-code', '--json')).out);
     expect(noCode.request.actions[0].data.builder_code).toBeUndefined();
     expect(JSON.parse((await run('account', 'auto-lend', 'default', '--json')).out).request.data).toEqual({ disabled: null });

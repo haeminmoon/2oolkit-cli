@@ -39,12 +39,12 @@ export const PACIFICA_CREDENTIALS: CredentialSpec[] = [
   {
     key: 'builderFeeRate',
     env: 'PACIFICA_BUILDER_FEE_RATE',
-    description: 'Per-order builder fee rate sent with the builder code (unset: the code default)',
+    description: 'Per-order builder fee rate sent with the builder code, as a fraction (0.0001 = 1 bp). Unset: 0.0001 with the default code, the code’s own rate with any other',
   },
   {
     key: 'builderMaxFeeRate',
     env: 'PACIFICA_BUILDER_MAX_FEE_RATE',
-    description: 'Max fee rate approved by `account builder-approve`',
+    description: 'Max fee rate approved by `account builder-approve`, as a fraction (0.0001 = 1 bp)',
     default: DEFAULT_BUILDER_MAX_FEE_RATE,
   },
   {

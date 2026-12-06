@@ -54,10 +54,10 @@ export const HYPERLIQUID_CHAIN: Record<HyperliquidEnv, 'Mainnet' | 'Testnet'> = 
 
 /** Builder that receives the per-order builder fee. Lowercase, as required for signing. */
 export const DEFAULT_BUILDER_ADDRESS = '0x49f9293df6c85a86dacc2677032a92d86c7bc828';
-/** Builder fee in tenths of a basis point (1 = 0.001% of notional). */
-export const DEFAULT_BUILDER_FEE = 1;
-/** Max fee rate approved for the builder by the auto-setup (approveBuilderFee). */
-export const DEFAULT_BUILDER_MAX_FEE_RATE = '0.1%';
+/** Builder fee in tenths of a basis point: 10 = 1 bp = 0.01% of notional. Disclosed in the README (Builder codes and fees). */
+export const DEFAULT_BUILDER_FEE = 10;
+/** Max fee rate approved for the builder by the auto-setup (approveBuilderFee): the fee that is charged, nothing above it. */
+export const DEFAULT_BUILDER_MAX_FEE_RATE = '0.01%';
 /** Referral code applied by the auto-setup when the account has no referrer yet. */
 export const DEFAULT_REFERRAL_CODE = 'MOON333';
 

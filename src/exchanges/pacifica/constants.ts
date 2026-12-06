@@ -35,8 +35,10 @@ export const DEFAULT_EXPIRY_WINDOW = 30_000;
 
 /** Builder code attached to orders by default; approved via `approve_builder_code`. */
 export const DEFAULT_BUILDER_CODE = '2oolkit';
-/** Max fee rate approved for the builder code (0.1%). */
-export const DEFAULT_BUILDER_MAX_FEE_RATE = '0.001';
+/** Fee rate sent with the default builder code: 0.0001 = 1 bp = 0.01% of notional. Disclosed in the README (Builder codes and fees). */
+export const DEFAULT_BUILDER_FEE_RATE = '0.0001';
+/** Max fee rate approved for the builder code by `account builder-approve`: the fee that is charged, nothing above it. */
+export const DEFAULT_BUILDER_MAX_FEE_RATE = '0.0001';
 /** Values of the `builderCode` setting that disable the default builder code. */
 export const BUILDER_CODE_DISABLED = ['none', 'off', 'false', '0', '-'];
 

@@ -1,0 +1,20 @@
+#!/bin/sh
+# Before every commit: (1) the commit must be authored with an address that may be public, (2) nothing that must not
+# be published may be staged (scripts/publish-guard.mjs).
+# Enable once per clone: git config core.hooksPath .githooks   (with several worktrees: the absolute path of this folder)
+allowed=$(git config --get publishguard.allowedemail || echo '@users\.noreply\.github\.com$')
+for ident in "$(git var GIT_AUTHOR_IDENT)" "$(git var GIT_COMMITTER_IDENT)"; do
+  email=$(printf '%s' "$ident" | sed -E 's/^.*<([^>]*)>.*$/\1/')
+  if ! printf '%s\n' "$email" | grep -Eq "$allowed"; then
+    echo "commit refused: it would be authored as …@${email#*@}, and an address in a pushed commit stays public." >&2
+    echo "Use the GitHub no-reply address of the account that owns this repository:" >&2
+    echo "  git config user.name <login> && git config user.email <id>+<login>@users.noreply.github.com" >&2
+    exit 1
+  fi
+done
+root=$(git rev-parse --show-toplevel)
+if [ ! -f "$root/scripts/publish-guard.mjs" ]; then
+  echo "publish guard: this checkout predates it, content not checked (rebase onto main to get it)" >&2
+  exit 0
+fi
+exec node "$root/scripts/publish-guard.mjs" --staged

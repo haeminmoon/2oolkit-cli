@@ -1,0 +1,42 @@
+import { spawn } from 'child_process';
+
+/** Opens an address in the default browser of this machine. Rejects when no browser could be started. */
+export type BrowserOpener = (url: string) => Promise<void>;
+
+/** Only what a local setup address consists of — nothing a shell or a script string could give another meaning to. */
+const SAFE_URL = /^http:\/\/127\.0\.0\.1:\d{1,5}\/(#[A-Za-z0-9_-]+)?$/;
+
+function run(command: string, args: string[], stdin?: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { stdio: [stdin === undefined ? 'ignore' : 'pipe', 'ignore', 'ignore'], windowsHide: true });
+    const timer = setTimeout(() => {
+      child.kill();
+      reject(new Error(`${command} did not finish`));
+    }, 15_000);
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      if (code === 0) resolve();
+      else reject(new Error(`${command} exited with code ${code}`));
+    });
+    if (stdin !== undefined) child.stdin?.end(stdin);
+  });
+}
+
+/**
+ * The address carries the session token, and a command line is visible to every user of the machine (`ps`). So where
+ * the platform allows it the address is handed over on stdin instead of as an argument: AppleScript read from stdin on
+ * macOS, a PowerShell command read from stdin on Windows. `xdg-open` takes it only as an argument.
+ *
+ * Tests never open a browser (VITEST), and `TOOLKIT_NO_BROWSER=1` turns it off for a machine without a screen.
+ */
+export const openInBrowser: BrowserOpener = async (url) => {
+  if (!SAFE_URL.test(url)) throw new Error('refusing to open an address that is not a local setup page');
+  if (process.env.VITEST || process.env.TOOLKIT_NO_BROWSER) throw new Error('opening a browser is turned off here');
+  if (process.platform === 'darwin') return run('/usr/bin/osascript', ['-'], `open location "${url}"\n`);
+  if (process.platform === 'win32') return run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '-'], `Start-Process '${url}'\n`);
+  return run('xdg-open', [url]);
+};

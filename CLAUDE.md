@@ -1,22 +1,35 @@
 # 2oolkit-cli
 
 One npm package (`@2oolkit/cli`), a trading toolkit: the `2oolkit` command for exchange and brokerage accounts (one
-module per exchange) and a library that trading bots import directly.
+module per exchange), a library that trading bots import directly, an MCP server (`2oolkit mcp`) and bot management
+(`2oolkit bot`).
 
 - TypeScript 5.9, CommonJS output (consuming bots are CJS), Node ≥ 20, tsup build, vitest tests, commander 14.
-- `npm run typecheck` · `npm test` (offline) · `npm run test:live` (public endpoints, `LIVE=1`) · `npm run build`
+- `npm run typecheck` · `npm test` (offline) · `npm run test:live` (public endpoints, `LIVE=1`) · `npm run build` ·
+  `npm run build:mcpb` (Claude Desktop extension → `build/2oolkit-<version>.mcpb`)
 - `npx tsx src/index.ts <exchange> …` runs the full CLI; `npx tsx src/dev.ts <exchange> …` loads one exchange only.
 
 ## Layout
 
 ```
 src/
-├── index.ts               CLI entry: `exchanges`, `config`, `profiles`, then one command group per exchange (each with `-P/--profile`)
+├── index.ts               CLI entry: `exchanges`, `config`, `profiles`, `setup`, `bot`, `mcp`, then one command group per exchange (each with `-P/--profile`)
 ├── lib.ts                 library exports: core, a namespace per exchange (`okx.*`), main clients by name, `loadCredentials`
 ├── credentials.ts         `loadCredentials(exchange, profile?)` for bots (the only library entry that reads stored keys)
 ├── dev.ts                 single-exchange dev entry
 ├── commands/config.ts     `2oolkit config set|unset|list|path` (`--profile`), `2oolkit exchanges`
 ├── commands/profiles.ts   `2oolkit profiles list|import <.env>|secure|rename|remove`
+├── commands/setup.ts      `2oolkit setup [exchange]`: key registration page in the browser
+├── commands/bot.ts        `2oolkit bot install|runtime|strategies|create|set|start|stop|remove|list|status|logs`
+├── commands/mcp.ts        `2oolkit mcp [--allow-write]`: wires the MCP server to the registry, runner, audit log and key setup
+├── bot/                   bots: catalog.ts (strategy catalog format + search), runtime.ts (release lookup, verified download),
+│                          store.ts (bot definitions), plan.ts (request → definition or what is undecided),
+│                          launch.ts (environment, settings file, detached process, status, logs), paths.ts
+├── setup/                 key registration page: session.ts (127.0.0.1 server + token), page.ts (the one self-contained page),
+│                          forms.ts (what is shown and stored), browser.ts (open the default browser), launcher.ts (one page at a time)
+├── mcp/                   MCP server over stdio (no SDK): server.ts (JSON-RPC), tools.ts (5 tools), bot-tools.ts (3 bot tools),
+│                          catalog.ts (command tree → access policy), argv.ts (validated input → argv), runner.ts (one child
+│                          process per command)
 ├── core/
 │   ├── http.ts            request()/requestRaw() over fetch, buildQuery(), compact(); HttpError keeps status, body, headers;
 │   │                      `responseType: 'text'` returns the raw body (integers > 2^53, custom parsers)
@@ -32,6 +45,9 @@ src/
     ├── registry.ts        static list of all 16 modules
     └── <id>/              one folder per exchange (contract below). `upbit/` is the model module.
 ```
+
+Outside `src/`: `mcpb/manifest.json` (Claude Desktop extension manifest) and `scripts/build-mcpb.mjs` (builds the extension), and
+`scripts/publish-guard.mjs` with `.githooks/pre-commit` (what may not be committed, see Testing).
 
 ## Exchange module contract
 
@@ -91,6 +107,90 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   the first 4095 characters of a line. Change the storage format only together with that fake and
   `LIVE_KEYCHAIN=1 npx vitest run src/core/__tests__/keychain-live.test.ts` (real keychain, throwaway service, made-up values).
 
+### Key registration page (`src/setup/`)
+- `2oolkit setup` and the MCP tool `open_key_setup` show the same page: a short-lived HTTP server on 127.0.0.1 (random
+  port) that stores what the user types through `setConfigValue`. It can add, replace and delete credentials and never
+  returns one: a secret is reported as present/absent, a key id through `maskId`, only plain settings in full
+  (`forms.ts`). Keep it that way — no endpoint that reads a secret back.
+- Access (all in `session.ts`, each covered by `session.test.ts`): the session token travels in the URL fragment and
+  then in an `Authorization` header; the `Host` header must be the server's own address; a stated `Origin` /
+  `Sec-Fetch-Site` must be same-origin; the page runs under a nonce CSP and loads nothing external. The session ends on
+  Done, after 10 idle minutes, or 30 minutes at most.
+- The session address carries the token: it goes to the browser only (`browser.ts` hands it over on stdin on macOS and
+  Windows, since a command line is visible to other users) — never to a log, and never into an MCP tool result.
+  `--no-open` prints it for the person at the terminal. Tests never open a browser (`VITEST`, `TOOLKIT_NO_BROWSER=1`).
+- `page.ts` is one raw string: no backtick or `${` inside, no inline handlers, DOM built with `textContent` (never
+  `innerHTML`), every text in Korean and English (`page.test.ts`). After changing the page run
+  `LIVE_BROWSER=1 npx vitest run src/setup/__tests__/browser-live.test.ts` — headless Chrome driven over the DevTools
+  protocol with `ws`, no browser-automation dependency.
+- Which fields are shown up front is `isMainField` in `forms.ts`: required ones, plus `MAIN_OPTIONAL` for exchanges
+  where "one of two keys" is needed. A new exchange with such a choice gets an entry there.
+
+### Bots (`src/bot/`, `commands/bot.ts`)
+- The strategies are not in this repository. They are in the bot runtime: one executable per platform that contains
+  every strategy, picks one from the `TRADING_TYPE` setting, reads `setting.env` next to its own executable (and
+  re-reads it at its own checkpoints), reads credentials from its environment, opens an HTTP port (`PORT`) and updates
+  itself unless `AUTO_UPDATE=false`. The CLI downloads it, binds a strategy to profiles and runs it; it knows the
+  catalog format, never a strategy. Committed files (tests included) use made-up strategy names.
+- Download (`runtime.ts`): the release file of this platform from the release repository (`DEFAULT_RELEASE_REPO`,
+  `TOOLKIT_BOT_REPO`), streamed to disk while hashed and kept only when size and SHA-256 equal what the release API
+  lists; no checksum → no install; only download URLs under that repository's own releases are accepted. The digest
+  comes from the same place as the file: it proves the download is the published file, not who published it.
+- Catalog (`catalog.ts`): per strategy the account slots (`okx`, `okx-a`/`okx-b`; credential key → runtime variable)
+  and settings (type, default, `required`, `ask`). It is downloaded data: `parseCatalog` rejects anything malformed and
+  any variable name that changes how a process starts (`isReservedVariable`). It ships as the release file
+  `2oolkit-bot-catalog.json`, or is given with `bot install --catalog <file>`.
+- Nothing guesses an account (`plan.ts`): a slot is filled automatically only when the exchange has exactly one
+  profile with keys; otherwise the plan lists it under `needs` with the choices (profile name + `maskId`), and a
+  create/start with open `needs` is refused. A setting must be one the strategy lists (unless the catalog marks the
+  strategy `openSettings`), never a reserved name, a credential variable or a secret.
+- Keys (`launch.ts`): a definition (`bots/instances/<name>/bot.json`) holds profile names only. At each start the
+  profile is resolved and its values go into the environment of that one process — not into `setting.env`, `bot.json`,
+  `run.json` or anything printed. The process gets `baseEnvironment()` (a short pass-through list), not this process's
+  environment. `bot logs` masks every sensitive value of the bot's accounts in what the runtime printed (`redact`).
+- Process: started detached in `instances/<name>/work/` through a hard link of the executable (the runtime locates
+  its folder by its own path), on a free port, with `AUTO_UPDATE=false`. `start` waits `DEFAULT_SETTLE_MS` and reports
+  a bot that ended meanwhile as a failure with its last lines. State is `run.json` + a check that the pid still runs
+  that path (`isOurs`). `stop` signals the process group, then kills it; the runtime has no shutdown step, so open
+  orders and positions stay — every stop says so.
+- A profile that a bot is bound to cannot be deleted or renamed (`assertProfileUnused`, called by `profiles`,
+  `config unset` and the registration page).
+- Tests use a stand-in runtime and release server (`bot/__tests__/fixture.ts`): real downloads through an injected
+  `fetch`, real detached processes, made-up keys. After changing `launch.ts` also try the real runtime with a strategy
+  that needs no account, in a scratch `TOOLKIT_HOME`.
+
+### MCP (`src/mcp/`)
+- Five tools wrap the whole CLI: `list_exchanges`, `find_commands`, `run_read`, `run_write` (only with `--allow-write`
+  or `TOOLKIT_MCP_ALLOW_WRITE=true`) and `open_key_setup` (opens the key registration page; its only inputs are which
+  exchange and account to show first, its result is that the page opened — no key ever passes through a tool).
+  A new CLI command is reachable through MCP with no MCP change; what it may do is decided by
+  `classify()` in `catalog.ts` from its path: reads run; a write runs only if a path segment is one of
+  `order|position|algo|twap|stop|conditional`; every other write, and anything under `stream` / `raw` / `raw-ws` at any
+  depth, is blocked. `config`, `profiles`, `setup`, `bot` and `mcp` itself are not under an exchange and so are never
+  reachable through these tools.
+  Keep it that way: name a new trading write group with one of those segments, and never widen the list to a group
+  that moves funds or manages keys (`catalog.test.ts` scans every exposed write for such names).
+- Three more tools reach `2oolkit bot` (`bot-tools.ts`): `find_bots`, `list_bots` and — with `--allow-write` —
+  `run_bot` (install, create, start, stop, set, remove). Each action has one fixed argv shape built by `botArgv` from
+  checked names and values (`--option=value`, the bot name last after `--`); previews and tokens work as for
+  `run_write`, and a preview with `ready: false` gets no token. Install runs with `--background` so the call returns
+  before the download ends. No bot tool has an input for a key.
+- The model never supplies argv. `buildArgv` validates option names against the command, sends values as
+  `--name=value`, positionals after `--`, and adds `--json` / `--yes` itself; `--yes` only for an execution whose
+  one-time token matches the hash of the previewed argv (5 minutes). The `execute` audit line is written before the
+  request; if it cannot be written nothing is sent.
+- Commands run in a child process of the same CLI entry (`process.execPath` + `process.execArgv` + `process.argv[1]`),
+  never in the server process, whose stdout is the protocol stream. Nothing in `src/mcp/` or `commands/mcp.ts` may
+  write to stdout; diagnostics go to stderr.
+- The protocol layer is hand-written on purpose (no runtime dependency in the process that reaches keys).
+  `sdk-client.test.ts` drives the real server with the official SDK client, a devDependency used only there.
+- Claude Desktop extension: `scripts/build-mcpb.mjs` compiles the CLI and every dependency into one file (an installed
+  extension has no `node_modules`), writes the licenses of exactly what was compiled in, and packs with the official
+  packer. `mcpb/manifest.json` must list the server's tools and may never declare a `sensitive` setting — keys are not
+  entered in the host's form (`manifest.test.ts`). Its only setting is "Allow orders" → `TOOLKIT_MCP_ALLOW_WRITE`
+  (orders, positions and bot control).
+  `platforms` stays `darwin` until Windows has a secret store.
+
 ### Testing
 - `src/__tests__/setup-env.ts` runs before every test file: empty temp `TOOLKIT_HOME`, credential env vars and
   `TOOLKIT_PROFILE` removed — tests can never resolve the developer's stored keys. A new env prefix goes into its
@@ -103,6 +203,17 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   testnet, against accounts that cannot hold funds, at most ~10 per exchange — record each in COVERAGE.md.
 - Keys in tests are only published vectors (exchange docs, RFC 8032, SDK test keys) or generated from fixed seeds,
   each with a comment naming its source. Never paste a real key, address or account id, even a funded testnet one.
+- Publish guard (`scripts/publish-guard.mjs`): runs before every commit (`.githooks/pre-commit`; enable once per clone
+  with `git config core.hooksPath .githooks`) and in the test suite (`publish-guard.test.ts`). It refuses credential
+  file names (`*.env`, key files, `.npmrc`, anything under `private/`), service tokens, home-directory paths, email
+  addresses that are not examples, and every key-shaped value (long hex, base58, base64, UUID) whose fingerprint is not
+  in `scripts/publish-guard.baseline.json`. For a new vector or public constant: write its source next to it, run
+  `node scripts/publish-guard.mjs --accept`, commit the baseline with it. Never accept a value whose source you cannot
+  name, and never bypass the hook (`--no-verify`).
+- The same hooks decide who a commit is authored as: a commit is made, and pushed (`.githooks/pre-push`), only when its
+  author and committer address is a GitHub no-reply address (`git config publishguard.allowedemail <regex>` widens it
+  for one clone). An address in a pushed commit stays public. With several worktrees, point `core.hooksPath` at the
+  absolute path of the main checkout's `.githooks`, so branches that predate the hooks are covered as well.
 - Dry-run sweep (`src/__tests__/dry-run-sweep.test.ts`): runs every write command without `--yes` with all network
   intercepted. Offline it must report zero state-changing requests; with `LIVE=1` every write command must also
   reach its preview. It also fails if any command prints a secret credential value (throwaway secrets must stay
@@ -123,8 +234,18 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
 - No license or registration gates: the CLI never checks a 2oolkit license or referral registration.
 - Keys stay on the user's machine: OS keychain where there is one (macOS today), otherwise the 0600 config file. No
   hosted service ever holds a user's keys, and nothing in the CLI prints a stored secret.
+- AI access is local stdio MCP only (`2oolkit mcp`, or `ssh host 2oolkit mcp` for a server): read-only by default,
+  orders/positions behind preview + token, no funds operations, no key value in or out of a tool, no HTTP endpoint for
+  the model. The only HTTP listener in the product is the key registration page (127.0.0.1, token, minutes).
+- Bots are run, not contained: the CLI downloads the bot runtime (verified against its release), gives it the keys
+  of the profiles the user chose, and starts and stops it. What the runtime then does — its trading, its own HTTP
+  port, its files — is that program's. Strategies that drive a browser session are not offered.
 - No puppeteer / browser automation.
-- Builder/referral fee codes have defaults and are exposed as a non-secret setting.
+- Builder/referral codes have defaults, each exposed as a non-secret setting that turns it off. Where the exchange
+  charges a builder fee (Hyperliquid, Pacifica) the default is 1 bp, and the approval the CLI asks for is that fee, not
+  more. Everything a default attaches, what it costs and how to turn it off is stated in the README section "Builder
+  codes and fees" and in the extension's description; `fee-disclosure.test.ts` fails when a default is not named there.
+  Change a default, the README table and that test together.
 - Binance is built from the current official docs.
 - ethers is a devDependency bundled into `dist` (`tsup.config.ts` `noExternal`), so consumers never install it or its
   pinned `ws`; published types use the local EIP-712 types in `core/types.ts`. Bundled licenses: `THIRD_PARTY_NOTICES.md`
@@ -132,5 +253,5 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
 
 ## Private notes
 Maintainer-only notes live in `CLAUDE.local.md` and `private/` (both gitignored). Committed files describe behaviour
-only; provenance and migration notes stay private.
+only; provenance, migration notes, the verification record and the roadmap stay private.
 - Never read credential files (`.env`, `*.env`, key JSON files, `~/.2oolkit`, `~/.<id>-cli`).

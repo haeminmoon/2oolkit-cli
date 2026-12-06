@@ -154,8 +154,8 @@ describe('builder fee handling', () => {
     const c = new HyperliquidClient({ privateKey: PK }, {});
     await c.order([spec]);
     const ex = exchangeCalls().map((x) => x.body.action as Record<string, unknown>);
-    expect(ex[0]).toMatchObject({ type: 'approveBuilderFee', maxFeeRate: '0.1%', builder: '0x49f9293df6c85a86dacc2677032a92d86c7bc828' });
-    expect(ex[1]).toMatchObject({ type: 'order', builder: { b: '0x49f9293df6c85a86dacc2677032a92d86c7bc828', f: 1 } });
+    expect(ex[0]).toMatchObject({ type: 'approveBuilderFee', maxFeeRate: '0.01%', builder: '0x49f9293df6c85a86dacc2677032a92d86c7bc828' }); // the approval is the fee itself: 1 bp
+    expect(ex[1]).toMatchObject({ type: 'order', builder: { b: '0x49f9293df6c85a86dacc2677032a92d86c7bc828', f: 10 } }); // 10 tenths of a bp = 1 bp
   });
   it('drops an unapproved builder for API wallets instead of failing the order', async () => {
     const c = new HyperliquidClient({ privateKey: AGENT_PK, walletAddress: MASTER }, { referralCode: null });
@@ -170,7 +170,7 @@ describe('builder fee handling', () => {
     await c.order([spec]);
     await c.order([spec], { builder: null });
     const ex = exchangeCalls().map((x) => x.body.action as Record<string, unknown>);
-    expect(ex[0].builder).toEqual({ b: '0x49f9293df6c85a86dacc2677032a92d86c7bc828', f: 1 });
+    expect(ex[0].builder).toEqual({ b: '0x49f9293df6c85a86dacc2677032a92d86c7bc828', f: 10 });
     expect(ex[1].builder).toBeUndefined();
   });
   it('sets the referral code when missing', async () => {

@@ -1,0 +1,408 @@
+import { spawn } from 'child_process';
+import * as fs from 'fs';
+import * as path from 'path';
+import { Command, InvalidArgumentError } from 'commander';
+import { action, parseInteger, readCommand, writeCommand } from '../core/cli';
+import { ActionableError } from '../core/errors';
+import { isJson, output, toJson, type OutputOptions } from '../core/output';
+import type { ExchangeModule } from '../core/types';
+import { normalizeStrategyId, searchStrategies } from '../bot/catalog';
+import { botStatus, readLog, readRun, sensitiveValues, startBot, stopBot, writeSettingsFile, type BotStatus } from '../bot/launch';
+import { ensurePrivateDir, runtimeRoot, validateBotName } from '../bot/paths';
+import { accountChoices, describeStrategy, planBot, requireStrategy, summarizeStrategy, type BotPlan } from '../bot/plan';
+import {
+  currentRuntime,
+  fetchRelease,
+  installRuntime,
+  installedRuntimes,
+  loadCatalog,
+  planInstall,
+  readDownloadState,
+  releaseRepo,
+  requireRuntime,
+  writeDownloadState,
+  type DownloadState,
+  type FetchLike,
+} from '../bot/runtime';
+import { deleteBot, findBot, listBots, loadBot, saveBot, suggestBotName, type BotDefinition } from '../bot/store';
+import { EXCHANGES } from '../exchanges/registry';
+
+export interface BotCommandDeps {
+  modules: ExchangeModule[];
+  fetchImpl?: FetchLike;
+  /** How long a started bot must stay up before `start` reports success. */
+  settleMs?: number;
+  /** Run this CLI again, detached, with the given arguments; returns its pid. */
+  spawnSelf?: (args: string[], logFile: string) => number;
+}
+
+function spawnSelfDetached(args: string[], logFile: string): number {
+  const fd = fs.openSync(logFile, 'a', 0o600);
+  try {
+    const child = spawn(process.execPath, [...process.execArgv, process.argv[1], ...args], { detached: true, stdio: ['ignore', fd, fd], env: process.env, windowsHide: true });
+    child.unref();
+    return child.pid ?? -1;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+type WriteOpts = OutputOptions & { yes?: boolean };
+
+/** Print what a write command would do. Same shape as an exchange write preview: `dryRun: true`, nothing changed. */
+function preview(opts: OutputOptions, body: Record<string, unknown>): void {
+  if (isJson(opts)) {
+    console.log(toJson({ dryRun: true, ...body, hint: 'add --yes to do it' }));
+    return;
+  }
+  console.log('DRY RUN — nothing was changed. Add --yes to do it.');
+  output(body);
+}
+
+const pair = (what: string, pattern: RegExp) => (value: string, previous: Record<string, string> = {}) => {
+  const i = value.indexOf('=');
+  if (i <= 0 || !pattern.test(value.slice(0, i))) throw new InvalidArgumentError(`expected ${what}, got "${value}"`);
+  return { ...previous, [value.slice(0, i)]: value.slice(i + 1) };
+};
+const collect = (value: string, previous: string[] = []) => [...previous, value];
+const megabytes = (bytes: number) => Math.round(bytes / (1024 * 1024));
+const percent = (s: DownloadState) => (s.totalBytes > 0 ? Math.floor((s.receivedBytes / s.totalBytes) * 100) : 0);
+
+function downloadView(s: DownloadState | undefined) {
+  if (!s) return undefined;
+  return { state: s.state, version: s.version, percent: percent(s), receivedMB: megabytes(s.receivedBytes), totalMB: megabytes(s.totalBytes), updatedAt: s.updatedAt, ...(s.error ? { error: s.error } : {}) };
+}
+
+/** A plan as shown before anything is created or started: accounts by name with a masked identifier, never a key. */
+function planView(name: string, plan: BotPlan, modules: ExchangeModule[], bots: BotDefinition[], runtimeVersion: string) {
+  const accounts = plan.strategy.accounts.map((slot) => {
+    const bound = plan.accounts[slot.slot];
+    if (!bound) return { slot: slot.slot, account: null };
+    const ex = modules.find((m) => m.id === bound.exchange);
+    const choice = ex ? accountChoices(ex, bots).find((c) => c.profile === bound.profile) : undefined;
+    return {
+      slot: slot.slot,
+      account: `${bound.exchange}:${bound.profile}`,
+      ...(choice?.keyId ? { keyId: choice.keyId } : {}),
+      ...(plan.chosenAutomatically.includes(slot.slot) ? { chosen: 'the only account with keys' } : {}),
+    };
+  });
+  return {
+    ready: plan.needs.length === 0,
+    bot: { name, strategy: plan.strategy.id, kind: plan.strategy.kind, runtime: runtimeVersion, accounts, settings: plan.settings },
+    ...(plan.needs.length ? { needs: plan.needs } : {}),
+    ...(plan.unsetWithoutDefault.length ? { notSet: plan.unsetWithoutDefault.map((s) => ({ name: s.name, ...(s.type ? { type: s.type } : {}), ...(s.description ? { description: s.description } : {}) })) } : {}),
+    ...(plan.warnings.length ? { warnings: plan.warnings } : {}),
+  };
+}
+
+function needsError(plan: BotPlan): ActionableError {
+  return new ActionableError(
+    `not ready: ${plan.needs.map((n) => (n.what === 'account' ? `account ${n.name} (${n.reason})` : `setting ${n.name}`)).join('; ')}`,
+    'run the command without --yes to see what is needed; choose accounts with --account <slot>=<profile>, give settings with --set NAME=VALUE',
+  );
+}
+
+function statusRow(def: BotDefinition, status: BotStatus) {
+  return {
+    name: def.name,
+    strategy: def.strategy,
+    state: status.state,
+    accounts: Object.entries(def.accounts)
+      .map(([slot, a]) => `${slot}=${a.exchange}:${a.profile}`)
+      .join(', '),
+    ...(status.state === 'running' ? { uptimeMinutes: Math.round((status.uptimeSeconds ?? 0) / 60), pid: status.pid } : {}),
+    ...(status.startedAt ? { startedAt: status.startedAt } : {}),
+    ...(status.stoppedAt ? { stoppedAt: status.stoppedAt } : {}),
+    ...(status.version ? { runtime: status.version } : {}),
+  };
+}
+
+/** Other running bots that trade with one of this bot's accounts. */
+function runningOnSameAccounts(def: BotDefinition): string[] {
+  const mine = Object.values(def.accounts).map((a) => `${a.exchange}:${a.profile}`);
+  return listBots()
+    .filter((b) => b.name !== def.name && Object.values(b.accounts).some((a) => mine.includes(`${a.exchange}:${a.profile}`)) && botStatus(b.name).state === 'running')
+    .map((b) => b.name);
+}
+
+export function registerBotCommands(program: Command, deps: BotCommandDeps = { modules: EXCHANGES }): void {
+  const { modules } = deps;
+  const bot = program
+    .command('bot')
+    .description('Automated trading bots on this computer: install the bot runtime, bind a strategy to accounts (profiles), start, watch and stop it');
+
+  /** Runtime, catalog and every defined bot: what almost every command starts from. */
+  const context = () => {
+    const runtime = requireRuntime();
+    return { runtime, catalog: loadCatalog(runtime), bots: listBots() };
+  };
+
+  async function start(def: BotDefinition) {
+    const { runtime, catalog } = context();
+    const strategy = requireStrategy(catalog, def.strategy);
+    const result = await startBot(def, { runtime, strategy, modules, settleMs: deps.settleMs });
+    if (result.started) {
+      return {
+        started: true,
+        name: def.name,
+        strategy: strategy.id,
+        pid: result.pid,
+        runtime: result.version,
+        note: `it stayed up for the first seconds and now runs in the background; check \`2oolkit bot status ${def.name}\` and \`2oolkit bot logs ${def.name}\` again shortly — a strategy can still stop after its first requests. It stops when this computer sleeps or restarts.`,
+      };
+    }
+    process.exitCode = 1;
+    const tail = readLog(def.name, 30, sensitiveValues(def, modules).values).lines;
+    return {
+      started: false,
+      name: def.name,
+      reason: result.exit?.error ? `could not be started: ${result.exit.error}` : `the bot ended right after starting (${result.exit?.signal ? `signal ${result.exit.signal}` : `exit code ${result.exit?.code}`})`,
+      lastLines: tail,
+      hint: 'the last lines usually say which setting or key it rejected; fix it with `2oolkit bot set` and start again',
+    };
+  }
+
+  writeCommand(bot, 'install', 'Download the bot runtime for this computer and verify it against the checksum of its release')
+    .option('--version <version>', 'a specific runtime version (default: the latest release)')
+    .option('--catalog <file>', 'strategy catalog file, for a release that does not include one')
+    .option('--background', 'return at once and download in the background (progress: `2oolkit bot runtime`)')
+    .action(
+      action(async (opts: WriteOpts & { version?: string; catalog?: string; background?: boolean }) => {
+        const catalogFile = opts.catalog ? path.resolve(opts.catalog) : undefined;
+        const release = await fetchRelease({ version: opts.version, fetchImpl: deps.fetchImpl });
+        const plan = planInstall({ release, catalogFile });
+        const request = {
+          version: plan.version,
+          file: plan.asset.name,
+          sizeMB: megabytes(plan.asset.size),
+          sha256: plan.asset.sha256,
+          source: `https://github.com/${release.repo}/releases/tag/${release.tag}`,
+          catalog: plan.catalog === 'file' ? catalogFile : 'included in the release',
+          ...(plan.alreadyInstalled ? { alreadyInstalled: true } : {}),
+        };
+        if (!opts.yes) return preview(opts, { action: 'bot.install', request, note: 'the file is kept only if its size and SHA-256 match the release' });
+
+        const running = readDownloadState();
+        if (running?.state === 'downloading' && running.pid !== process.pid) {
+          throw new ActionableError(`runtime ${running.version} is already being downloaded (${percent(running)}%)`, 'progress: 2oolkit bot runtime');
+        }
+        const state = (patch: Partial<DownloadState>): DownloadState => ({ state: 'downloading', version: plan.version, asset: plan.asset.name, receivedBytes: 0, totalBytes: plan.asset.size, pid: process.pid, updatedAt: new Date().toISOString(), ...patch });
+        ensurePrivateDir(runtimeRoot());
+
+        if (opts.background && !plan.alreadyInstalled) {
+          const args = ['bot', 'install', '--yes', '--version', plan.version, ...(catalogFile ? ['--catalog', catalogFile] : [])];
+          const pid = (deps.spawnSelf ?? spawnSelfDetached)(args, path.join(runtimeRoot(), 'install.log'));
+          writeDownloadState(state({ pid }));
+          return { started: true, version: plan.version, sizeMB: request.sizeMB, note: 'downloading in the background; check progress with `2oolkit bot runtime`' };
+        }
+
+        let last = 0;
+        writeDownloadState(state({}));
+        try {
+          const installed = await installRuntime({
+            release,
+            catalogFile,
+            fetchImpl: deps.fetchImpl,
+            onProgress: (received, total) => {
+              const now = Date.now();
+              if (now - last < 500 && received < total) return;
+              last = now;
+              writeDownloadState(state({ receivedBytes: received }));
+              if (process.stderr.isTTY) process.stderr.write(`\rdownloading ${megabytes(received)} / ${megabytes(total)} MB`);
+            },
+          });
+          if (process.stderr.isTTY) process.stderr.write('\n');
+          writeDownloadState(state({ state: 'done', receivedBytes: plan.asset.size }));
+          return {
+            installed: true,
+            version: installed.version,
+            verified: `sha256 ${installed.sha256.slice(0, 16)}…`,
+            strategies: loadCatalog(installed).strategies.length,
+            ...(installed.alreadyInstalled ? { note: 'this version was already installed; its catalog was refreshed' } : {}),
+          };
+        } catch (err) {
+          writeDownloadState(state({ state: 'failed', error: err instanceof Error ? err.message : String(err) }));
+          throw err;
+        }
+      }),
+    );
+
+  readCommand(bot, 'runtime', 'Installed runtime versions and the progress of a running download')
+    .option('--check', 'also ask the release server for the latest version')
+    .action(
+      action(async (opts: OutputOptions & { check?: boolean }) => {
+        const current = currentRuntime();
+        const installed = installedRuntimes().map((r) => ({ version: r.version, current: r.version === current?.version, sizeMB: megabytes(r.sizeBytes), installedAt: r.installedAt }));
+        const download = downloadView(readDownloadState());
+        let latest: Record<string, unknown> | undefined;
+        if (opts.check) {
+          const release = await fetchRelease({ fetchImpl: deps.fetchImpl });
+          latest = { latest: release.version, updateAvailable: release.version !== current?.version };
+        }
+        return {
+          installed,
+          ...(current ? { current: current.version, strategies: loadCatalog(current).strategies.length } : { hint: 'not installed: 2oolkit bot install' }),
+          source: `https://github.com/${releaseRepo()}/releases`,
+          ...(download && download.state !== 'done' ? { download } : {}),
+          ...latest,
+        };
+      }),
+    );
+
+  readCommand(bot, 'strategies [words...]', 'Strategies of the installed runtime. With the words of one name (e.g. "grid v2") shows its accounts and settings')
+    .option('-e, --exchange <id>', 'only strategies that involve this exchange')
+    .option('--all', 'also list strategies that cannot be run through 2oolkit')
+    .action(
+      action((queryWords: string[], opts: OutputOptions & { exchange?: string; all?: boolean }) => {
+        const { runtime, catalog, bots } = context();
+        const query = queryWords.join(' ');
+        const exact = query ? catalog.strategies.find((s) => s.id === normalizeStrategyId(query)) : undefined;
+        const found = exact ? [exact] : searchStrategies(catalog, { exchange: opts.exchange, query });
+        const shown = exact || opts.all ? found : found.filter((s) => !s.unsupported);
+        if (shown.length === 1) return { runtime: runtime.version, strategy: describeStrategy(shown[0], modules, bots) };
+        if (shown.length === 0) {
+          const exchanges = [...new Set(catalog.strategies.filter((s) => !s.unsupported).flatMap((s) => s.exchanges))].sort();
+          return { runtime: runtime.version, count: 0, strategies: [], hint: `nothing matches; exchanges with strategies: ${exchanges.join(', ')}` };
+        }
+        const rows = shown.map(summarizeStrategy);
+        return isJson(opts) ? { runtime: runtime.version, count: rows.length, strategies: rows, ...(found.length > shown.length ? { hidden: `${found.length - shown.length} more cannot be run through 2oolkit (--all)` } : {}) } : rows;
+      }),
+    );
+
+  writeCommand(bot, 'create [name]', 'Define a bot: a strategy bound to accounts (profiles) and settings. Keys are not copied — only the profile names')
+    .requiredOption('-s, --strategy <id>', 'strategy id from `2oolkit bot strategies`')
+    .option('-a, --account <slot=profile>', 'the account for a slot, e.g. okx=default or okx-a=main (repeatable)', pair('<slot>=<profile>', /^[a-z0-9-]+$/))
+    .option('--set <NAME=VALUE>', 'a setting (repeatable)', pair('<NAME>=<VALUE>', /^[A-Za-z0-9_]+$/))
+    .option('--start', 'start it right after creating it')
+    .action(
+      action(async (nameArg: string | undefined, opts: WriteOpts & { strategy: string; account?: Record<string, string>; set?: Record<string, string>; start?: boolean }) => {
+        const { runtime, catalog, bots } = context();
+        const strategy = requireStrategy(catalog, opts.strategy);
+        const name = nameArg ? validateBotName(nameArg) : suggestBotName(strategy.id);
+        if (findBot(name)) throw new ActionableError(`a bot named "${name}" already exists`, `change it with \`2oolkit bot set ${name}\`, or pick another name`);
+        const plan = planBot({ strategy: strategy.id, accounts: opts.account, settings: opts.set }, { catalog, modules, bots });
+        if (!opts.yes) return preview(opts, { action: opts.start ? 'bot.create+start' : 'bot.create', ...planView(name, plan, modules, bots, runtime.version) });
+        if (plan.needs.length) throw needsError(plan);
+        const now = new Date().toISOString();
+        const def: BotDefinition = { name, strategy: strategy.id, accounts: plan.accounts, settings: plan.settings, createdAt: now, updatedAt: now };
+        saveBot(def);
+        writeSettingsFile(def);
+        if (opts.start) return { created: true, ...(await start(def)) };
+        return { created: true, name, strategy: strategy.id, accounts: plan.accounts, hint: `start it with \`2oolkit bot start ${name} --yes\`` };
+      }),
+    );
+
+  writeCommand(bot, 'set <name>', 'Change a bot’s settings or accounts. A running bot re-reads settings at its own checkpoints; account changes need a restart')
+    .option('--set <NAME=VALUE>', 'set a setting (repeatable)', pair('<NAME>=<VALUE>', /^[A-Za-z0-9_]+$/))
+    .option('--unset <NAME>', 'remove a setting (repeatable)', collect)
+    .option('-a, --account <slot=profile>', 'change the account of a slot (repeatable)', pair('<slot>=<profile>', /^[a-z0-9-]+$/))
+    .action(
+      action((name: string, opts: WriteOpts & { set?: Record<string, string>; unset?: string[]; account?: Record<string, string> }) => {
+        const def = loadBot(name);
+        const { runtime, catalog, bots } = context();
+        if (!opts.set && !opts.unset && !opts.account) throw new ActionableError('nothing to change', 'give --set NAME=VALUE, --unset NAME or --account <slot>=<profile>');
+        const plan = planBot({ strategy: def.strategy, accounts: opts.account, settings: opts.set, unset: opts.unset }, { catalog, modules, bots, current: def });
+        const running = botStatus(name).state === 'running';
+        if (!opts.yes) {
+          return preview(opts, {
+            action: 'bot.set',
+            changes: { ...(opts.set ? { set: opts.set } : {}), ...(opts.unset ? { unset: opts.unset } : {}), ...(opts.account ? { accounts: opts.account } : {}) },
+            ...planView(name, plan, modules, bots, runtime.version),
+            running,
+          });
+        }
+        if (plan.needs.length) throw needsError(plan);
+        const next: BotDefinition = { ...def, accounts: plan.accounts, settings: plan.settings, updatedAt: new Date().toISOString() };
+        saveBot(next);
+        writeSettingsFile(next);
+        return {
+          changed: true,
+          name,
+          settings: next.settings,
+          accounts: next.accounts,
+          note: running
+            ? `the bot is running: its settings file was rewritten and the strategy applies it at its next checkpoint${opts.account ? '; the account change takes effect at the next start' : ''}. Restart to apply everything now.`
+            : 'takes effect at the next start',
+        };
+      }),
+    );
+
+  writeCommand(bot, 'start <name>', 'Start a bot in the background with the keys of its accounts')
+    .action(
+      action(async (name: string, opts: WriteOpts) => {
+        const def = loadBot(name);
+        const { runtime, catalog, bots } = context();
+        const plan = planBot({ strategy: def.strategy }, { catalog, modules, bots, current: def });
+        const status = botStatus(name);
+        if (status.state === 'running') throw new ActionableError(`bot ${name} is already running`, `2oolkit bot stop ${name} --yes`);
+        const sameAccount = runningOnSameAccounts(def);
+        if (!opts.yes) {
+          const view = planView(name, plan, modules, bots, runtime.version);
+          const warnings = [...(view.warnings ?? []), ...(sameAccount.length ? [`running now on the same account: ${sameAccount.join(', ')}`] : [])];
+          return preview(opts, { action: 'bot.start', ...view, ...(warnings.length ? { warnings } : {}), note: plan.strategy.kind === 'trading' ? 'this starts automated trading with real orders on the accounts above' : undefined });
+        }
+        if (plan.needs.length) throw needsError(plan);
+        return start(def);
+      }),
+    );
+
+  writeCommand(bot, 'stop <name>', 'Stop a running bot. Its open orders and positions stay as they are')
+    .action(
+      action(async (name: string, opts: WriteOpts) => {
+        const def = loadBot(name);
+        const status = botStatus(name);
+        const accounts = Object.values(def.accounts).map((a) => `${a.exchange}:${a.profile}`);
+        const leftover = accounts.length ? `open orders and positions on ${accounts.join(', ')} are not closed by stopping: check them` : undefined;
+        if (!opts.yes) return preview(opts, { action: 'bot.stop', bot: statusRow(def, status), ...(leftover ? { note: leftover } : {}) });
+        const result = await stopBot(name);
+        if (result.was !== 'running') return { stopped: false, name, state: result.was, note: 'it was not running' };
+        if (!result.stopped) throw new ActionableError(`bot ${name} did not stop`, `its process id is ${readRun(name)?.pid}; end it from the system’s process list`);
+        return { stopped: true, name, ...(leftover ? { note: leftover } : {}) };
+      }),
+    );
+
+  writeCommand(bot, 'remove <name>', 'Delete a stopped bot: its definition, settings file, logs and the files it wrote')
+    .action(
+      action((name: string, opts: WriteOpts) => {
+        const def = loadBot(name);
+        const status = botStatus(name);
+        if (status.state === 'running') throw new ActionableError(`bot ${name} is running`, `stop it first: 2oolkit bot stop ${name} --yes`);
+        if (!opts.yes) return preview(opts, { action: 'bot.remove', bot: statusRow(def, status), note: 'its logs and the files the strategy wrote (trade records, state) are deleted too' });
+        deleteBot(name);
+        return { removed: true, name };
+      }),
+    );
+
+  readCommand(bot, 'list', 'Every bot defined on this computer and whether it is running').action(action(() => listBots().map((def) => statusRow(def, botStatus(def.name)))));
+
+  readCommand(bot, 'status <name>', 'One bot: state, accounts and settings').action(
+    action((name: string) => {
+      const def = loadBot(name);
+      const status = botStatus(name);
+      return {
+        ...statusRow(def, status),
+        ...(status.state === 'running' ? { port: status.port } : {}),
+        settings: def.settings,
+        ...(status.state === 'exited' ? { note: `the process ended on its own; see \`2oolkit bot logs ${name}\`` } : {}),
+      };
+    }),
+  );
+
+  readCommand(bot, 'logs <name>', 'The last lines a bot printed (keys of its accounts are masked)')
+    .option('-n, --lines <n>', 'how many lines (1-500)', (v: string) => parseInteger(v, 'lines'), 40)
+    .action(
+      action((name: string, opts: OutputOptions & { lines: number }) => {
+        const def = loadBot(name);
+        if (opts.lines < 1 || opts.lines > 500) throw new ActionableError('--lines must be between 1 and 500');
+        const secrets = sensitiveValues(def, modules);
+        const log = readLog(name, opts.lines, secrets.values);
+        if (!isJson(opts)) {
+          if (!log.lines.length) console.log('(no output yet)');
+          for (const line of log.lines) console.log(line);
+          return undefined;
+        }
+        return { name, state: botStatus(name).state, ...(secrets.complete ? {} : { masking: 'incomplete: an account of this bot no longer resolves' }), lines: log.lines };
+      }),
+    );
+}

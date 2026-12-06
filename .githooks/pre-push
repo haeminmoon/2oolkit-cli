@@ -1,0 +1,28 @@
+#!/bin/sh
+# Before every push: no commit on its way out may carry an author or committer address other than a GitHub no-reply
+# address (or what `git config publishguard.allowedemail <regex>` allows). History that was written with another
+# address has to be rewritten before it leaves this machine.
+allowed=$(git config --get publishguard.allowedemail || echo '@users\.noreply\.github\.com$|^noreply@github\.com$')
+zero=0000000000000000000000000000000000000000
+status=0
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ "$local_sha" = "$zero" ] && continue
+  if [ "$remote_sha" = "$zero" ]; then range="$local_sha --not --remotes=$1"; else range="$remote_sha..$local_sha"; fi
+  # shellcheck disable=SC2086
+  bad=$(git log --format='%ae%n%ce' $range | sort -u | grep -Ev "$allowed")
+  [ -z "$bad" ] && continue
+  status=1
+  echo "push of $local_ref refused: these commits are authored or committed with an address that must not be published:" >&2
+  for email in $bad; do
+    # shellcheck disable=SC2086
+    git log --format="  %h  …@${email#*@}  %s" --author="<$email>" $range >&2
+    # shellcheck disable=SC2086
+    git log --format="  %h  …@${email#*@}  %s" --committer="<$email>" $range >&2
+  done
+done
+if [ "$status" -ne 0 ]; then
+  echo "Rewrite them first. A branch that started from an old root: git rebase --onto main <old root> <branch>" >&2
+  echo "Your own commits: set user.email to the no-reply address, then" >&2
+  echo "  git rebase -r <base or --root> --exec 'git commit --amend --no-edit --reset-author'" >&2
+fi
+exit $status

@@ -1,0 +1,502 @@
+/**
+ * The key registration page: one self-contained document (no external script, style, font or image), served only by
+ * the local session server. Text is Korean or English by browser language.
+ *
+ * The session token arrives in the URL fragment, which is never sent to a server or in a Referer header; the script
+ * moves it to sessionStorage and clears the address bar, then sends it as an Authorization header. Stored secrets are
+ * never sent to this page — it only learns whether each one exists.
+ *
+ * Kept as a raw string so the script below reaches the browser byte for byte: it must not contain a backtick or a
+ * dollar-brace sequence. `page.test.ts` compiles the script and checks that.
+ */
+const PAGE = String.raw`<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>2oolkit</title>
+<style nonce="__NONCE__">
+:root { --bg:#f5f6f8; --card:#fff; --text:#16181d; --muted:#667085; --line:#d9dde4; --accent:#2457d6; --accent-text:#fff; --ok:#12805c; --warn:#b54708; --bad:#c0302b; --field:#fff; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#111317; --card:#1a1d23; --text:#eceef2; --muted:#98a2b3; --line:#343a46; --accent:#5b8cff; --accent-text:#0b1020; --ok:#4cc9a0; --warn:#f0a35a; --bad:#ff7a73; --field:#12151a; }
+}
+* { box-sizing: border-box; }
+body { margin:0; padding:24px 16px 48px; background:var(--bg); color:var(--text); font:15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+main { max-width:600px; margin:0 auto; }
+h1 { font-size:22px; margin:0 0 6px; }
+.lead { color:var(--muted); margin:0 0 20px; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px; margin-bottom:16px; }
+.row { display:flex; gap:12px; flex-wrap:wrap; }
+.row > div { flex:1 1 200px; min-width:0; }
+label { display:block; font-weight:600; margin-bottom:4px; }
+select, input[type=text], input[type=password] { width:100%; padding:9px 10px; border:1px solid var(--line); border-radius:8px; background:var(--field); color:var(--text); font:inherit; }
+select:focus, input:focus, button:focus-visible, summary:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+.field { margin-top:16px; }
+.field .desc { color:var(--muted); font-size:13px; margin:0 0 6px; overflow-wrap:anywhere; }
+.field .state { font-size:13px; margin-top:4px; color:var(--muted); min-height:1.5em; overflow-wrap:anywhere; }
+.badge { display:inline-block; font-size:11px; font-weight:600; padding:1px 7px; border-radius:999px; border:1px solid var(--line); color:var(--muted); margin-left:6px; vertical-align:middle; }
+.badge.req { color:var(--warn); border-color:var(--warn); }
+.is-set { color:var(--ok); }
+.tip { border-left:3px solid var(--warn); padding:2px 0 2px 12px; margin:18px 0 0; font-size:14px; }
+.tip strong { display:block; }
+.tip a { color:var(--accent); }
+details { margin-top:18px; }
+summary { cursor:pointer; color:var(--muted); }
+.actions { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:20px; }
+button { font:inherit; padding:9px 16px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--text); cursor:pointer; }
+button.primary { background:var(--accent); border-color:var(--accent); color:var(--accent-text); font-weight:600; }
+button.danger { color:var(--bad); }
+button:disabled { opacity:.55; cursor:default; }
+.spacer { flex:1; }
+.msg { margin-top:14px; font-size:14px; overflow-wrap:anywhere; }
+.msg.ok { color:var(--ok); }
+.msg.bad { color:var(--bad); }
+.msg p { margin:0 0 4px; }
+.foot { color:var(--muted); font-size:13px; text-align:center; }
+.hidden { display:none !important; }
+.final { text-align:center; padding:36px 20px; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title">2oolkit</h1>
+  <p class="lead" id="lead"></p>
+  <div id="app" class="hidden">
+    <div class="card">
+      <div class="row">
+        <div><label for="exchange" id="l-exchange"></label><select id="exchange"></select></div>
+        <div><label for="profile" id="l-profile"></label><select id="profile"></select></div>
+      </div>
+      <div class="field hidden" id="new-profile-row">
+        <label for="new-profile" id="l-new-profile"></label>
+        <input type="text" id="new-profile" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32">
+        <div class="state" id="new-profile-hint"></div>
+      </div>
+      <div id="fields"></div>
+      <details id="advanced" class="hidden"><summary id="advanced-summary"></summary><div id="advanced-fields"></div></details>
+      <div class="tip"><strong id="tip-title"></strong><span id="tip-body"></span> <a id="docs" target="_blank" rel="noopener noreferrer"></a></div>
+      <div class="actions">
+        <button class="primary" id="save" type="button"></button>
+        <button id="finish" type="button"></button>
+        <span class="spacer"></span>
+        <button class="danger" id="remove" type="button"></button>
+      </div>
+      <div class="msg" id="msg" role="status" aria-live="polite"></div>
+    </div>
+    <p class="foot" id="foot"></p>
+  </div>
+  <div id="final" class="card final hidden" role="status"></div>
+</main>
+<script nonce="__NONCE__">
+(function () {
+  'use strict';
+  var TEXT = {
+    ko: {
+      title: '2oolkit 키 등록',
+      lead_keychain: '여기에 입력한 키는 이 컴퓨터의 macOS 키체인에만 저장됩니다. Claude와의 대화나 외부 서버로 보내지 않습니다.',
+      lead_file: '여기에 입력한 키는 이 컴퓨터의 설정 파일({path}, 본인만 읽을 수 있음)에만 저장됩니다. Claude와의 대화나 외부 서버로 보내지 않습니다.',
+      exchange: '거래소', account: '계정', default_account: '기본 계정', new_account: '+ 새 계정 추가',
+      new_account_name: '새 계정 이름', new_account_hint: '영문 소문자, 숫자, -, _ 만 쓸 수 있습니다. 예: sub1',
+      bad_account_name: '계정 이름은 영문 소문자나 숫자로 시작하고, 영문 소문자·숫자·-·_ 로 32자까지 쓸 수 있습니다.',
+      required: '필수', stored: '저장됨', stored_replace: '저장됨 · 새로 입력하면 교체됩니다', not_set: '아직 없음',
+      from_env: '환경변수 값이 우선 적용되고 있습니다', default_value: '기본값: {v}', current_id: '현재 저장된 키: {v}',
+      chars: '{n}자', lines: '여러 줄 키 {n}줄',
+      advanced: '고급 설정 (대부분 비워둬도 됩니다)',
+      tip_title: 'API 키를 만들 때', tip_body: '조회와 주문 권한만 켜고 출금 권한은 끄세요. 가능하면 IP 제한도 거세요.', docs: 'API 문서 열기',
+      save: '저장', saving: '저장 중…', saved_ok: '저장했습니다: {keys}', cleared_ok: '지웠습니다: {keys}', nothing: '입력한 값이 없습니다.',
+      ready: '필수 항목이 모두 등록됐습니다. Claude로 돌아가 계속하세요.', missing: '아직 없는 필수 항목: {keys}',
+      failed: '저장하지 못했습니다 — {key}: {message}',
+      remove: '이 계정의 키 모두 삭제', remove_confirm: '{name}에 저장된 키를 모두 삭제할까요? 되돌릴 수 없습니다.', removed: '삭제했습니다.',
+      finish: '완료', finished: '완료했습니다. 이 창은 닫아도 됩니다.',
+      expires: '이 화면은 약 {n}분 뒤 만료됩니다.',
+      expired: '이 화면은 만료됐거나 이미 닫혔습니다. Claude에게 다시 “키 등록”이라고 말하거나, 터미널에서 2oolkit setup 을 실행해 주세요.',
+      error: '문제가 생겼습니다: {message}'
+    },
+    en: {
+      title: '2oolkit key registration',
+      lead_keychain: 'Keys entered here are stored only in the macOS Keychain of this computer. They are not sent to your conversation with Claude or to any outside server.',
+      lead_file: 'Keys entered here are stored only in the settings file on this computer ({path}, readable by you alone). They are not sent to your conversation with Claude or to any outside server.',
+      exchange: 'Exchange', account: 'Account', default_account: 'Default account', new_account: '+ Add another account',
+      new_account_name: 'New account name', new_account_hint: 'Lowercase letters, digits, - and _ only. Example: sub1',
+      bad_account_name: 'An account name starts with a lowercase letter or digit and may use lowercase letters, digits, - and _ (up to 32 characters).',
+      required: 'required', stored: 'Stored', stored_replace: 'Stored · typing a new value replaces it', not_set: 'Not set yet',
+      from_env: 'An environment variable currently overrides this', default_value: 'Default: {v}', current_id: 'Currently stored key: {v}',
+      chars: '{n} characters', lines: 'multi-line key, {n} lines',
+      advanced: 'Advanced settings (usually left empty)',
+      tip_title: 'When you create the API key', tip_body: 'Enable reading and trading only, and leave withdrawals off. Add an IP restriction if you can.', docs: 'Open the API documentation',
+      save: 'Save', saving: 'Saving…', saved_ok: 'Saved: {keys}', cleared_ok: 'Cleared: {keys}', nothing: 'Nothing was entered.',
+      ready: 'Every required item is registered. Go back to Claude to continue.', missing: 'Required items still missing: {keys}',
+      failed: 'Could not save — {key}: {message}',
+      remove: 'Delete all keys of this account', remove_confirm: 'Delete every stored key of {name}? This cannot be undone.', removed: 'Deleted.',
+      finish: 'Done', finished: 'Done. You can close this window.',
+      expires: 'This page expires in about {n} minutes.',
+      expired: 'This page has expired or was already closed. Ask Claude to "register keys" again, or run 2oolkit setup in a terminal.',
+      error: 'Something went wrong: {message}'
+    }
+  };
+  var lang = String(navigator.language || 'en').toLowerCase().indexOf('ko') === 0 ? 'ko' : 'en';
+  document.documentElement.lang = lang;
+  function t(key, vars) {
+    var s = TEXT[lang][key] || TEXT.en[key] || key;
+    Object.keys(vars || {}).forEach(function (k) { s = s.split('{' + k + '}').join(String(vars[k])); });
+    return s;
+  }
+  function $(id) { return document.getElementById(id); }
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+
+  var token = '';
+  try {
+    token = location.hash.slice(1);
+    if (token) {
+      sessionStorage.setItem('2oolkit-setup', token);
+      history.replaceState(null, '', location.pathname);
+    } else {
+      token = sessionStorage.getItem('2oolkit-setup') || '';
+    }
+  } catch (e) { /* storage disabled: the token lives until the tab reloads */ }
+
+  var state = null;      // answer of /api/state
+  var status = null;     // answer of /api/profile for the selection
+  var inputs = {};       // key -> { input, field, kind }
+  var raw = {};          // key -> pasted multi-line value, kept exactly
+  var expiresAt = 0;
+  var closed = false;
+  var NEW = '+new';      // not a valid account name, so it cannot collide with one
+  var NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+
+  function final(message) {
+    closed = true;
+    try { sessionStorage.removeItem('2oolkit-setup'); } catch (e) { /* nothing to clear */ }
+    $('app').classList.add('hidden');
+    $('lead').classList.add('hidden');
+    var box = $('final');
+    box.textContent = message;
+    box.classList.remove('hidden');
+  }
+
+  function api(path, body) {
+    var options = { method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' };
+    if (body) {
+      options.headers['Content-Type'] = 'application/json';
+      options.body = JSON.stringify(body);
+    }
+    return fetch(path, options).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) {
+        if (res.status === 401) { final(t('expired')); throw new Error('expired'); }
+        if (!res.ok) throw new Error(data.message || ('HTTP ' + res.status));
+        if (data.expiresAt) expiresAt = data.expiresAt;
+        return data;
+      });
+    }, function () {
+      final(t('expired'));
+      throw new Error('expired');
+    });
+  }
+
+  function showMessage(lines, kind) {
+    var box = $('msg');
+    box.className = 'msg ' + (kind || '');
+    box.textContent = '';
+    lines.forEach(function (line) { box.appendChild(el('p', line.kind || '', line.text)); });
+  }
+
+  function currentExchange() {
+    return state.exchanges.filter(function (x) { return x.id === $('exchange').value; })[0];
+  }
+  function currentProfile() {
+    var v = $('profile').value;
+    return v === NEW ? $('new-profile').value.trim() : v;
+  }
+  function profileLabel(name) { return name === 'default' ? t('default_account') : name; }
+
+  function fillExchanges(selected) {
+    var sel = $('exchange');
+    sel.textContent = '';
+    state.exchanges.forEach(function (x) {
+      var stored = x.profiles.some(function (p) { return p.stored; });
+      var o = el('option', '', x.name + (stored ? '  ✓' : ''));
+      o.value = x.id;
+      sel.appendChild(o);
+    });
+    if (selected && state.exchanges.some(function (x) { return x.id === selected; })) sel.value = selected;
+  }
+
+  function fillProfiles(selected) {
+    var x = currentExchange();
+    var sel = $('profile');
+    sel.textContent = '';
+    x.profiles.forEach(function (p) {
+      var o = el('option', '', profileLabel(p.name) + (p.stored ? '  ✓' : ''));
+      o.value = p.name;
+      sel.appendChild(o);
+    });
+    var add = el('option', '', t('new_account'));
+    add.value = NEW;
+    sel.appendChild(add);
+    if (selected && x.profiles.some(function (p) { return p.name === selected; })) sel.value = selected;
+    else if (selected && selected !== 'default' && NAME.test(selected)) {
+      sel.value = NEW;
+      $('new-profile').value = selected;
+    }
+    $('new-profile-row').classList.toggle('hidden', sel.value !== NEW);
+  }
+
+  function stateText(field, st, typed) {
+    if (typed) return typed;
+    if (!st) return '';
+    if (st.source === 'env') return t('from_env');
+    if (field.kind === 'secret') return st.source === 'unset' ? t('not_set') : t('stored_replace');
+    if (field.kind === 'id') return st.source === 'unset' ? t('not_set') : (st.shown ? t('current_id', { v: st.shown }) + ' · ' : '') + t('stored_replace');
+    if (st.source === 'config') return t('stored');
+    if (field.default !== undefined && field.default !== '') return t('default_value', { v: field.default });
+    return '';
+  }
+
+  function renderField(field) {
+    var st = status && status.fields[field.key];
+    var wrap = el('div', 'field');
+    var label = el('label', '', field.key);
+    label.htmlFor = 'f-' + field.key;
+    if (field.required) label.appendChild(el('span', 'badge req', t('required')));
+    wrap.appendChild(label);
+    if (field.description) wrap.appendChild(el('p', 'desc', field.description));
+    var input = el('input');
+    input.id = 'f-' + field.key;
+    input.type = field.kind === 'secret' ? 'password' : 'text';
+    input.autocomplete = field.kind === 'secret' ? 'new-password' : 'off';
+    input.spellcheck = false;
+    input.setAttribute('autocapitalize', 'none');
+    input.setAttribute('autocorrect', 'off');
+    if (field.kind === 'setting') {
+      if (st && st.source === 'config' && st.shown !== undefined) input.value = st.shown;
+      if (field.default !== undefined) input.placeholder = field.default;
+    }
+    wrap.appendChild(input);
+    var note = el('div', 'state');
+    wrap.appendChild(note);
+    function refresh() {
+      var typed = '';
+      if (field.kind !== 'setting' && input.value) {
+        var value = raw[field.key] !== undefined ? raw[field.key].trim() : input.value.trim();
+        typed = t('chars', { n: value.length });
+        if (raw[field.key] !== undefined) typed += ' · ' + t('lines', { n: value.split(/\r?\n/).length });
+      }
+      note.textContent = stateText(field, st, typed);
+      note.classList.toggle('is-set', !typed && !!st && (st.source === 'keychain' || st.source === 'config') );
+    }
+    input.addEventListener('paste', function (e) {
+      var data = e.clipboardData || window.clipboardData;
+      var text = data ? data.getData('text') : '';
+      // A one-line input drops line breaks, which would corrupt a PEM key: keep the pasted text aside, untouched.
+      if (text && /[\r\n]/.test(text.trim())) {
+        e.preventDefault();
+        raw[field.key] = text;
+        input.value = text.trim().replace(/\s+/g, ' ');
+        refresh();
+      }
+    });
+    input.addEventListener('input', function () { delete raw[field.key]; refresh(); });
+    refresh();
+    inputs[field.key] = { input: input, field: field };
+    return wrap;
+  }
+
+  function renderFields() {
+    var x = currentExchange();
+    inputs = {};
+    raw = {};
+    var main = $('fields');
+    var extra = $('advanced-fields');
+    main.textContent = '';
+    extra.textContent = '';
+    var extras = 0;
+    var opened = false;    // something is stored under "advanced": show it rather than hide it
+    x.fields.forEach(function (field) {
+      var st = status && status.fields[field.key];
+      var node = renderField(field);
+      if (field.main) main.appendChild(node);
+      else {
+        extra.appendChild(node);
+        extras += 1;
+        if (st && (st.source === 'config' || st.source === 'keychain')) opened = true;
+      }
+    });
+    $('advanced').classList.toggle('hidden', extras === 0);
+    $('advanced').open = opened;
+    var link = $('docs');
+    if (x.docs && x.docs[0] && /^https:\/\//.test(x.docs[0])) {
+      link.href = x.docs[0];
+      link.textContent = t('docs');
+      link.classList.remove('hidden');
+    } else link.classList.add('hidden');
+    var name = $('profile').value;
+    var known = x.profiles.filter(function (p) { return p.name === name; })[0];
+    $('remove').classList.toggle('hidden', !known || !known.stored);
+  }
+
+  function loadProfile() {
+    var x = currentExchange();
+    var profile = $('profile').value;
+    status = null;
+    if (profile === NEW) {
+      renderFields();
+      return Promise.resolve();
+    }
+    return api('/api/profile?exchange=' + encodeURIComponent(x.id) + '&profile=' + encodeURIComponent(profile)).then(function (data) {
+      status = data.status;
+      renderFields();
+    });
+  }
+
+  function reloadState(exchange, profile) {
+    return api('/api/state').then(function (data) {
+      state = data;
+      fillExchanges(exchange);
+      fillProfiles(profile);
+      return loadProfile();
+    });
+  }
+
+  function readinessLines(st) {
+    if (!st) return [];
+    if (st.missing.length) return [{ text: t('missing', { keys: st.missing.join(', ') }), kind: 'bad' }];
+    return [{ text: t('ready'), kind: 'ok' }];
+  }
+
+  function busy(on) {
+    ['save', 'finish', 'remove', 'exchange', 'profile'].forEach(function (id) { $(id).disabled = on; });
+    $('save').textContent = on ? t('saving') : t('save');
+  }
+
+  function fail(err) {
+    if (closed) return;
+    showMessage([{ text: t('error', { message: err && err.message ? err.message : String(err) }) }], 'bad');
+  }
+
+  function save() {
+    var x = currentExchange();
+    var profile = currentProfile();
+    if ($('profile').value === NEW && !NAME.test(profile)) {
+      showMessage([{ text: t('bad_account_name') }], 'bad');
+      $('new-profile').focus();
+      return;
+    }
+    var values = {};
+    var clear = [];
+    Object.keys(inputs).forEach(function (key) {
+      var item = inputs[key];
+      var st = status && status.fields[key];
+      var value = raw[key] !== undefined ? raw[key] : item.input.value;
+      if (item.field.kind === 'setting') {
+        var before = st && st.source === 'config' && st.shown !== undefined ? st.shown : '';
+        if (value.trim() === before) return;
+        if (value.trim() === '') clear.push(key);
+        else values[key] = value;
+      } else if (value.trim() !== '') values[key] = value;
+    });
+    if (!Object.keys(values).length && !clear.length) {
+      showMessage([{ text: t('nothing') }].concat(readinessLines(status)), '');
+      return;
+    }
+    busy(true);
+    api('/api/save', { exchange: x.id, profile: profile, values: values, clear: clear }).then(function (res) {
+      var lines = [];
+      if (res.saved.length) lines.push({ text: t('saved_ok', { keys: res.saved.join(', ') }), kind: 'ok' });
+      if (res.cleared.length) lines.push({ text: t('cleared_ok', { keys: res.cleared.join(', ') }), kind: 'ok' });
+      res.failed.forEach(function (f) { lines.push({ text: t('failed', { key: f.key, message: f.message + (f.hint ? ' (' + f.hint + ')' : '') }), kind: 'bad' }); });
+      lines = lines.concat(readinessLines(res.status));
+      return reloadState(x.id, profile).then(function () { showMessage(lines, ''); });
+    }).catch(fail).then(function () { busy(false); });
+  }
+
+  function removeAll() {
+    var x = currentExchange();
+    var profile = $('profile').value;
+    if (profile === NEW) return;
+    if (!window.confirm(t('remove_confirm', { name: x.name + ' / ' + profileLabel(profile) }))) return;
+    busy(true);
+    api('/api/remove', { exchange: x.id, profile: profile }).then(function () {
+      return reloadState(x.id, 'default').then(function () { showMessage([{ text: t('removed'), kind: 'ok' }], ''); });
+    }).catch(fail).then(function () { busy(false); });
+  }
+
+  function finish() {
+    busy(true);
+    api('/api/finish', {}).then(function () { final(t('finished')); }, function (err) { busy(false); fail(err); });
+  }
+
+  function tick() {
+    if (closed || !expiresAt) return;
+    var left = expiresAt - Date.now();
+    if (left <= 0) { final(t('expired')); return; }
+    $('foot').textContent = t('expires', { n: Math.max(1, Math.round(left / 60000)) });
+  }
+
+  $('title').textContent = t('title');
+  document.title = t('title');
+  if (!token) { final(t('expired')); return; }
+
+  api('/api/state').then(function (data) {
+    state = data;
+    $('lead').textContent = t(data.store.backend === 'keychain' ? 'lead_keychain' : 'lead_file', { path: data.store.path });
+    $('l-exchange').textContent = t('exchange');
+    $('l-profile').textContent = t('account');
+    $('l-new-profile').textContent = t('new_account_name');
+    $('new-profile-hint').textContent = t('new_account_hint');
+    $('advanced-summary').textContent = t('advanced');
+    $('tip-title').textContent = t('tip_title');
+    $('tip-body').textContent = t('tip_body');
+    $('save').textContent = t('save');
+    $('finish').textContent = t('finish');
+    $('remove').textContent = t('remove');
+    fillExchanges(data.preselect && data.preselect.exchange);
+    fillProfiles(data.preselect && data.preselect.profile);
+    $('exchange').addEventListener('change', function () {
+      showMessage([], '');
+      fillProfiles('default');
+      loadProfile().catch(fail);
+    });
+    $('profile').addEventListener('change', function () {
+      showMessage([], '');
+      $('new-profile-row').classList.toggle('hidden', $('profile').value !== NEW);
+      loadProfile().catch(fail);
+      if ($('profile').value === NEW) $('new-profile').focus();
+    });
+    $('save').addEventListener('click', save);
+    $('remove').addEventListener('click', removeAll);
+    $('finish').addEventListener('click', finish);
+    $('app').classList.remove('hidden');
+    tick();
+    setInterval(tick, 15000);
+    return loadProfile();
+  }).catch(fail);
+})();
+</script>
+</body>
+</html>
+`;
+
+/** The page with a fresh CSP nonce for its one script and one style block. */
+export function renderPage(nonce: string): string {
+  return PAGE.split('__NONCE__').join(nonce);
+}
+
+/** Content-Security-Policy for the page: only its own nonce-tagged script and style run, and it can talk only to this server. */
+export function pagePolicy(nonce: string): string {
+  return [
+    "default-src 'none'",
+    `script-src 'nonce-${nonce}'`,
+    `style-src 'nonce-${nonce}'`,
+    "connect-src 'self'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+  ].join('; ');
+}
