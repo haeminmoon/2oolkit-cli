@@ -4,7 +4,7 @@ import { ActionableError } from '../../../core/errors';
 import { SNAPSHOT_TYPES, SUB_ACCOUNT_TYPES, UNIVERSAL_TRANSFER_TYPES } from '../constants';
 import { BinanceSubAccountClient, movePositionParams, type MovePositionParams } from '../subaccount';
 import { BinanceWalletClient } from '../wallet';
-import { clientOptions, loadCredentials, need, needOne, O, read, write, type AuthLevel, type P } from './shared';
+import { clientOptions, loadCredentials, need, needOne, O, read, write, type AuthLevel, type P, type Params } from './shared';
 
 const wallet = (level: AuthLevel = 'signed') => new BinanceWalletClient(loadCredentials(level), clientOptions());
 const sub = () => new BinanceSubAccountClient(loadCredentials('signed'), clientOptions());
@@ -13,6 +13,18 @@ const coinReq: P = { f: '-c, --coin <coin>', k: 'sym', req: true, d: 'coin, e.g.
 const coin: P = { f: '-c, --coin <coin>', k: 'sym', d: 'coin filter' };
 const asset: P = { f: '-a, --asset <asset>', k: 'sym', d: 'asset filter' };
 const network: P = { f: '-n, --network <network>', d: 'network, e.g. ETH, BSC, TRX' };
+
+/**
+ * A withdrawal names its network. The API takes one without and then uses "the default network of the coin" — which
+ * need not be the network the address is on, and coins sent over the wrong network are gone. So here it is required,
+ * and the preview says it.
+ */
+function needNetwork(p: Params): void {
+  if (p.network === undefined || String(p.network).trim() === '') {
+    throw new ActionableError('--network is required for a withdrawal: without it Binance uses the default network of the coin, which may not be the one the address is on', 'networks of a coin: 2oolkit binance wallet coins');
+  }
+}
+const withdrawNote = (p: Params) => `withdraws ${p.amount} ${p.coin} to ${p.address} on network ${p.network} — check that the address is on that network`;
 const page = (n = 'page'): P => ({ f: `--${n} <n>`, k: 'int', d: n === 'current' ? 'page number (current)' : 'page number' });
 const size = (n = 'limit'): P => ({ f: `--${n} <n>`, k: 'int', d: 'rows per page' });
 const email: P = { f: '-e, --email <email>', req: true, d: 'sub-account email' };
@@ -58,9 +70,10 @@ export function registerWalletCommands(root: Command): void {
       { f: '--wallet-type <n>', n: 'walletType', k: 'choice', c: ['0', '1'], d: '0 spot, 1 funding' },
       O.recv,
     ],
+    check: (p) => needNetwork(p),
     endpoint: 'POST /sapi/v1/capital/withdraw/apply',
     action: 'wallet.withdraw',
-    note: (p) => `withdraws ${p.amount} ${p.coin} to ${p.address}${p.network ? ` on ${p.network}` : ''}`,
+    note: (p) => withdrawNote(p),
     run: (p) => wallet().withdraw({ ...(p as Record<string, unknown>), walletType: num(p, 'walletType') as 0 | 1 | undefined } as never),
   });
   read(g, {
@@ -211,10 +224,13 @@ function registerTravelRuleCommands(wallet0: Command): void {
       { f: '--wallet-type <n>', n: 'walletType', k: 'choice', c: ['0', '1'], d: '0 spot, 1 funding' },
       O.recv,
     ],
-    check: (p) => jsonString(p, 'questionnaire'),
+    check: (p) => {
+      needNetwork(p);
+      jsonString(p, 'questionnaire');
+    },
     endpoint: 'POST /sapi/v1/localentity/withdraw/apply',
     action: 'wallet.travelRule.withdraw',
-    note: (p) => `withdraws ${p.amount} ${p.coin} to ${p.address}${p.network ? ` on ${p.network}` : ''}`,
+    note: (p) => withdrawNote(p),
     run: (p) => wallet().travelRuleWithdraw({ ...(p as Record<string, unknown>), walletType: num(p, 'walletType') } as never),
   });
   const histOpts: P[] = [
@@ -294,12 +310,13 @@ function registerTravelRuleCommands(wallet0: Command): void {
       { f: '--wallet-type <n>', n: 'walletType', k: 'choice', c: ['0', '1'], d: '0 spot, 1 funding' },
     ],
     check: (p) => {
+      needNetwork(p);
       jsonString(p, 'questionnaire');
       jsonString(p, 'originatorPii');
     },
     endpoint: 'POST /sapi/v1/localentity/broker/withdraw/apply',
     action: 'wallet.travelRule.brokerWithdraw',
-    note: (p) => `withdraws ${p.amount} ${p.coin} to ${p.address}`,
+    note: (p) => withdrawNote(p),
     run: (p) => wallet().travelRuleBrokerWithdraw({ ...(p as Record<string, unknown>), walletType: num(p, 'walletType') } as never),
   });
   write(g, {

@@ -1,6 +1,6 @@
 import { type Command, InvalidArgumentError } from 'commander';
 import { parseInteger, parseTime } from '../../../core/cli';
-import { resolveCredentials } from '../../../core/config';
+import { parseSwitch, resolveCredentials } from '../../../core/config';
 import { ArcusClient, type ArcusCredentials } from '../client';
 import { ARCUS_CREDENTIALS } from '../credentials';
 import type { ArcusEnv } from '../constants';
@@ -12,8 +12,9 @@ export function settings(): Record<string, string | undefined> {
   return resolveCredentials(ID, ARCUS_CREDENTIALS);
 }
 
+/** `testnet` is a yes/no switch; a value that is neither is an error rather than "mainnet". */
 export function envFromSettings(s = settings()): ArcusEnv {
-  return /^(1|true|yes)$/i.test(s.testnet ?? '') ? 'testnet' : 'mainnet';
+  return parseSwitch(s.testnet, 'arcus testnet') ? 'testnet' : 'mainnet';
 }
 
 export interface ClientFlags {

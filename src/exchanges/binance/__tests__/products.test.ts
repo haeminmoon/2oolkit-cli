@@ -134,6 +134,20 @@ describe('binance products: request bytes', () => {
     expect(() => idList(['12a'])).toThrow(/digits/);
   });
 
+  it('every product keeps an integer above 2^53 exact in a response, and leaves the others as numbers', async () => {
+    // the id is the one of the options API docs; the margin client stands for every client that is not the options one
+    reply.text = '[{"orderId":4611875134427365377,"symbol":"BTCUSDT","price":"5","origQty":"0.1","time":1592465880683,"updateTime":9007199254740991}]';
+    const rows = (await new BinanceMarginClient(creds, opts).openOrders({ symbol: 'BTCUSDT' })) as Array<Record<string, unknown>>;
+    expect(rows[0].orderId).toBe('4611875134427365377');
+    expect(rows[0].time).toBe(1592465880683);
+    expect(rows[0].updateTime).toBe(Number.MAX_SAFE_INTEGER); // the largest a number holds exactly is still a number
+    expect(rows[0].price).toBe('5');
+    reply = { status: 400, text: '{"code":-2013,"msg":"Order does not exist."}' };
+    await expect(new BinanceMarginClient(creds, opts).openOrders({ symbol: 'X' })).rejects.toMatchObject({ code: -2013, status: 400 });
+    reply = { status: 502, text: '<html>Bad Gateway</html>' };
+    await expect(new BinanceMarginClient(creds, opts).openOrders({ symbol: 'X' })).rejects.toThrow(/HTTP 502/);
+  });
+
   it('options responses keep order ids above 2^53 exact (as strings); errors too', async () => {
     reply.text = '{"orderId":4611875134427365377,"symbol":"BTC-261225-85000-C","price":"5","quantity":"0.1","createDate":1592465880683}';
     const r = (await new BinanceOptionsClient(creds, opts).getOrder({ symbol: 'BTC-261225-85000-C', orderId: '4611875134427365377' })) as Record<string, unknown>;

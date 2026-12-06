@@ -29,7 +29,7 @@ export function buildProgram(): Command {
 
   for (const ex of EXCHANGES) {
     const cmd = program.command(ex.id).description(`${ex.name} — ${ex.description}`);
-    attachProfileOption(cmd, ex.id);
+    attachProfileOption(cmd, ex.id, ex);
     ex.register(cmd);
   }
   return program;

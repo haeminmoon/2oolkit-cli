@@ -1,6 +1,7 @@
 import type { ExchangeModule } from '../../core/types';
 import { registerArcusCommands } from './commands';
 import { ARCUS_CREDENTIALS } from './credentials';
+import { envFromSettings } from './commands/shared';
 
 export { ArcusClient, withTimestamp, validateGrouping } from './client';
 export type { ArcusCredentials, ArcusClientOptions, ArcusWsSignedRequest } from './client';
@@ -50,5 +51,6 @@ export const exchange: ExchangeModule = {
     'https://docs.arcus.xyz/api-reference/rate-limits',
   ],
   credentials: ARCUS_CREDENTIALS,
+  environment: (settings) => envFromSettings(settings),
   register: registerArcusCommands,
 };

@@ -1,6 +1,7 @@
 import type { ExchangeModule } from '../../core/types';
 import { registerBybitCommands } from './commands';
 import { BYBIT_CREDENTIALS } from './credentials';
+import { resolveEnv } from './commands/shared';
 
 export { BybitClient, BybitApiError, validatePlaceOrder, assertOrderLinkId } from './client';
 export type { BybitCredentials, BybitClientOptions } from './client';
@@ -48,5 +49,6 @@ export const exchange: ExchangeModule = {
   kinds: ['spot', 'perp', 'futures', 'options'],
   docs: ['https://bybit-exchange.github.io/docs/v5/intro'],
   credentials: BYBIT_CREDENTIALS,
+  environment: (settings) => resolveEnv(settings),
   register: registerBybitCommands,
 };

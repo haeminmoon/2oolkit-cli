@@ -12,6 +12,7 @@ import {
   candleSelector,
   formatScaled,
   inferGateway,
+  isPlainPath,
   isReadRoute,
   kindParams,
   marketSelector,
@@ -381,6 +382,30 @@ describe('grvt scalars and routing', () => {
     expect(isReadRoute('/api/v1/bridge/withdraw', 'POST')).toBe(false);
     expect(isReadRoute('/api/v1/deposit/generate-address', 'POST')).toBe(false);
     expect(isReadRoute('/auth/builder/authorize', 'POST')).toBe(false);
+  });
+
+  it('a path that would be rewritten on its way out is never a read: what is classified is what is sent', () => {
+    // each of these ends in the name of a read route, and is sent (if at all) as something else
+    for (const path of [
+      'cancel_all_orders#/order', // the fragment is dropped: POST /full/v1/cancel_all_orders
+      '/full/v1/cancel_all_orders#/open_orders',
+      '/full/v1/cancel_all_orders?x=/positions#',
+      '/full/v1/cancel_all_orders;/order',
+      '/full/v1/cancel_all_orders\\order',
+      '/full/v1/order/../cancel_all_orders/../open_orders',
+      '/full/v1/cancel_all_orders/order', // two names after the version: not a route
+      '/full/v1//open_orders',
+      '/full/v1/open_orders/',
+      '/full/v1/open%5Forders',
+      '/full/v1/open_orders ',
+      '/full/v1/cancel_all\torders',
+      'https://example.org/full/v1/open_orders',
+      '',
+    ]) {
+      expect(isReadRoute(path), JSON.stringify(path)).toBe(false);
+    }
+    for (const path of ['open_orders', '/full/v1/open_orders', '/lite/v1/positions', 'ticker', '/full/v1/order', '/time']) expect(isReadRoute(path, path === '/time' ? 'GET' : 'POST'), path).toBe(true);
+    expect([isPlainPath('open_orders'), isPlainPath('/api/v1/referral/epochs?limit=10'), isPlainPath('a#b'), isPlainPath('a/../b'), isPlainPath('a b')]).toEqual([true, true, false, false, false]);
   });
 
   it('stream selectors (docs examples)', () => {

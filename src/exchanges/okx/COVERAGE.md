@@ -443,6 +443,8 @@ Kept on purpose; each item names its source.
 - **10-minute instrument cache** (`getInstrumentCached`) and decimal coin↔contract math — production
   practice (float division drifted off lotSz → 51121 in production).
 - **`OKX_DEMO=true`** also selects demo — production practice.
+  It is read as a yes/no switch (`true`, `1`, `yes`, `on`); a value that is neither yes nor no is an error rather than
+  live. It applies to every account, named ones included: it can only make a request less real.
 - **`speedBump` on single `order place`**: the REST Place-order table omits it, while Place-multiple-orders, Amend and
   the WS order op document it as required for non-post-only EVENTS orders; `--speed-bump` is passed through on both.
 - **Signal bot `instIds`**: the parameter table says comma-separated String, the request example sends an array; the

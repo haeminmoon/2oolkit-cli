@@ -165,6 +165,9 @@ that only query (`bridge/withdrawal-quote`, `referral/daily_data`) are reads; ev
 
 ## Not in the official docs
 
+- **`raw` takes plain routes only** (letters, digits, `_`, `-`, `/`, an optional plain query): a path with a fragment,
+  a backslash, `;`, an escape or dot segments is refused, and `isReadRoute` never calls such a path a read. A gateway
+  route is one name after the version (`/full/v1/<route>`). What is classified as a read is exactly what is sent.
 - **`metadata.broker = "2OOLKIT"`** on every order and algo order (production
   practice). Kept as the non-secret setting `broker`
   (env `GRVT_BROKER`, `none` to omit) per the CLAUDE.md decision on builder/referral codes. The docs and

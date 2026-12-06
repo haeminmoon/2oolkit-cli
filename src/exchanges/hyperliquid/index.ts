@@ -1,6 +1,8 @@
 import type { ExchangeModule } from '../../core/types';
 import { registerHyperliquidCommands } from './commands';
 import { HYPERLIQUID_CREDENTIALS } from './credentials';
+import { ActionableError } from '../../core/errors';
+import { HYPERLIQUID_ENV_ALIASES } from './constants';
 
 export { HyperliquidClient, HYPERLIQUID_DEFAULT_BUILDER, approveAgentFields } from './client';
 export type { SetupResult } from './client';
@@ -49,5 +51,10 @@ export const exchange: ExchangeModule = {
     'https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/signing',
   ],
   credentials: HYPERLIQUID_CREDENTIALS,
+  environment: (settings) => {
+    const env = HYPERLIQUID_ENV_ALIASES[(settings.env ?? 'mainnet').toLowerCase()];
+    if (!env) throw new ActionableError(`invalid hyperliquid env "${settings.env}"`, '2oolkit config set hyperliquid env mainnet|testnet');
+    return env;
+  },
   register: registerHyperliquidCommands,
 };

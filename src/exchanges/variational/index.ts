@@ -1,6 +1,8 @@
 import type { ExchangeModule } from '../../core/types';
 import { registerVariationalCommands } from './commands';
 import { VARIATIONAL_CREDENTIALS } from './credentials';
+import { ActionableError } from '../../core/errors';
+import { VARIATIONAL_ENVS } from './constants';
 
 export { VariationalClient, buildPlaceOrderBody, priceMeetsPrecision, requestTarget as variationalRequestTarget } from './client';
 export type {
@@ -30,5 +32,11 @@ export const exchange: ExchangeModule = {
     'https://docs.variational.io/technical-documentation/api',
   ],
   credentials: VARIATIONAL_CREDENTIALS,
+  // `--env` on the command line wins over the stored setting, as it does for the request itself
+  environment: (settings, options) => {
+    const env = (options.env as string | undefined) ?? settings.env ?? 'mainnet';
+    if (!(VARIATIONAL_ENVS as readonly string[]).includes(env)) throw new ActionableError(`unknown env "${env}"`, '2oolkit config set variational env mainnet|testnet  (or --env)');
+    return env;
+  },
   register: registerVariationalCommands,
 };

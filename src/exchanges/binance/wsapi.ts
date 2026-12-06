@@ -6,6 +6,7 @@ import type { CmAlgoOrderParams, CmModifyOrderParams, CmNewOrderParams } from '.
 import type { UmAlgoOrderParams, UmModifyOrderParams, UmNewOrderParams } from './futures';
 import { BinanceSigner, canonicalFilter, signWsParams, type BinanceParams } from './signing';
 import { guarded } from '../../core/ws-guard';
+import { quoteUnsafeIntegers } from './lossless-json';
 import type {
   SpotCancelReplaceParams, SpotLegacyOcoParams, SpotNewOrderParams, SpotOcoListParams, SpotOpoListParams, SpotOpocoListParams,
   SpotOtoListParams, SpotOtocoListParams, SpotSorOrderParams, SpotSymbolStatus,
@@ -274,7 +275,7 @@ export class BinanceWsApi {
     const text = Array.isArray(data) ? Buffer.concat(data).toString('utf-8') : Buffer.from(data as ArrayBuffer).toString('utf-8');
     let msg: { id?: unknown; status?: number; result?: unknown; error?: { code?: number; msg?: string; data?: unknown }; rateLimits?: unknown };
     try {
-      msg = JSON.parse(text);
+      msg = JSON.parse(quoteUnsafeIntegers(text)); // ids beyond 2^53 stay exact (as strings)
     } catch {
       this.opts.onEvent?.(text);
       return;

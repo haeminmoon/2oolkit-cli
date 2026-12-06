@@ -3,6 +3,7 @@ import WebSocket from 'ws';
 import { binanceHosts, type BinanceEnv } from './constants';
 import { canonicalFilter, signWsParams, type BinanceSigner } from './signing';
 import { guarded } from '../../core/ws-guard';
+import { quoteUnsafeIntegers } from './lossless-json';
 
 /**
  * Binance WebSocket helpers.
@@ -132,7 +133,7 @@ export function openBinanceStream(url: string, handlers: BinanceStreamHandlers, 
     const text = Array.isArray(data) ? Buffer.concat(data).toString('utf-8') : Buffer.from(data as ArrayBuffer).toString('utf-8');
     let msg: unknown;
     try {
-      msg = JSON.parse(text);
+      msg = JSON.parse(quoteUnsafeIntegers(text)); // ids beyond 2^53 stay exact (as strings)
     } catch {
       msg = text;
     }

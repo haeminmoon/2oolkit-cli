@@ -1,6 +1,7 @@
 import type { ExchangeModule } from '../../core/types';
 import { registerBinanceCommands } from './commands';
 import { BINANCE_CREDENTIALS } from './credentials';
+import { loadSettings } from './commands/shared';
 
 export { BinanceClient } from './client';
 export { BinanceSpotClient } from './spot';
@@ -65,5 +66,6 @@ export const exchange: ExchangeModule = {
     'https://developers.binance.com/docs/sub_account',
   ],
   credentials: BINANCE_CREDENTIALS,
+  environment: (settings) => loadSettings(settings).env,
   register: registerBinanceCommands,
 };

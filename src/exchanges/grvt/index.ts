@@ -1,6 +1,7 @@
 import type { ExchangeModule } from '../../core/types';
 import { registerGrvtCommands } from './commands';
 import { GRVT_CREDENTIALS } from './credentials';
+import { resolveGrvtEnv } from './constants';
 
 export { GrvtClient, toExchangeError, bridgeWithdrawBody } from './client';
 export type { GrvtClientOptions, GrvtCredentials, GrvtObject, GrvtRateLimit, GrvtSessionInfo } from './client';
@@ -45,5 +46,6 @@ export const exchange: ExchangeModule = {
     'https://github.com/gravity-technologies/api-spec',
   ],
   credentials: GRVT_CREDENTIALS,
+  environment: (settings) => resolveGrvtEnv(settings.env),
   register: registerGrvtCommands,
 };

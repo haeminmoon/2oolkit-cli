@@ -1,6 +1,7 @@
 import type { ExchangeModule } from '../../core/types';
 import { registerKiwoomCommands } from './commands';
 import { KIWOOM_CREDENTIALS } from './credentials';
+import { parseKiwoomEnv } from './constants';
 
 // Library exports are Kiwoom-prefixed so lib.ts can re-export them next to other exchanges without clashes.
 export { KiwoomClient } from './client';
@@ -72,5 +73,6 @@ export const exchange: ExchangeModule = {
   kinds: ['stock'],
   docs: ['https://openapi.kiwoom.com', 'https://github.com/Kiwoom-Securities/Kiwoom-REST-API'],
   credentials: KIWOOM_CREDENTIALS,
+  environment: (settings) => (parseKiwoomEnv(settings.env) === 'real' ? 'real — REAL MONEY' : 'mock (모의투자)'),
   register: registerKiwoomCommands,
 };

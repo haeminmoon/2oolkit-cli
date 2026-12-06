@@ -20,7 +20,7 @@ if (!id) {
 const mod = require(`./exchanges/${id}`) as { exchange: ExchangeModule };
 const program = new Command('2oolkit').showHelpAfterError();
 const cmd = program.command(mod.exchange.id).description(`${mod.exchange.name} — ${mod.exchange.description}`);
-attachProfileOption(cmd, mod.exchange.id);
+attachProfileOption(cmd, mod.exchange.id, mod.exchange);
 mod.exchange.register(cmd);
 program.parseAsync(['node', '2oolkit', id, ...rest]).catch((err) => {
   console.error(err instanceof Error ? err.message : err);

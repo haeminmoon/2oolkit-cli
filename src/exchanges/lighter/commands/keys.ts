@@ -1,5 +1,5 @@
 import type { Command } from 'commander';
-import { action, oneOf, parseInteger, parseJson, parseList, readCommand, writeCommand } from '../../../core/cli';
+import { action, oneOf, parseInteger, parseJson, parseList, readCommand, secretOption, writeCommand } from '../../../core/cli';
 import { resolveCredentials } from '../../../core/config';
 import { ActionableError } from '../../../core/errors';
 import { LIGHTER_CREDENTIALS } from '../credentials';
@@ -46,14 +46,14 @@ export function registerApiKey(cmd: Command): void {
 
   writeCommand(apikey, 'register', 'Register (replace) an API key: ChangePubKey (Schnorr) / ChangeECDSAPubKey (ECDSA), signed by the new key and the L1 wallet')
     .requiredOption('--index <n>', 'API key index 4-254 (replaces the key there)', (v) => parseInteger(v, 'index'))
-    .option('--private-key <hex>', 'API private key to register (default: the configured apiPrivateKey)')
+    .option('--private-key <hex>', 'API private key to register (default: the configured apiPrivateKey); pass - to read it from standard input instead of the command line')
     .option('--account <index>', 'account (master or sub-account) index', (v) => parseIndex(v, 'account'))
     .action(
       action(async (opts) => {
         if (opts.index < 4 || opts.index > 254) throw new ActionableError('--index must be 4-254 (0-3 belong to the Lighter apps)');
         const c = walletClient();
         const s = resolveCredentials(ID, LIGHTER_CREDENTIALS);
-        const privateKey: string | undefined = opts.privateKey ?? s.apiPrivateKey;
+        const privateKey: string | undefined = secretOption(opts.privateKey, '--private-key') ?? s.apiPrivateKey;
         if (!privateKey) throw new ActionableError('pass --private-key (generate one with `lighter apikey generate`)');
         const publicKey = lighterPublicKeyFromPrivateKey(privateKey);
         const keyType = lighterKeyTypeOf(privateKey);

@@ -2,6 +2,8 @@ import type { ExchangeModule } from '../../core/types';
 import { registerQfexCommands } from './commands';
 import { QFEX_DOCS } from './constants';
 import { QFEX_CREDENTIALS } from './credentials';
+import { ActionableError } from '../../core/errors';
+import { QFEX_ENDPOINTS } from './constants';
 
 export {
   QfexClient,
@@ -77,5 +79,10 @@ export const exchange: ExchangeModule = {
   kinds: ['perp'],
   docs: QFEX_DOCS,
   credentials: QFEX_CREDENTIALS,
+  environment: (settings) => {
+    const env = (settings.env || 'prod').toLowerCase();
+    if (!(env in QFEX_ENDPOINTS)) throw new ActionableError(`qfex: unknown env "${settings.env}"`, '2oolkit config set qfex env prod   (or uat)');
+    return env;
+  },
   register: registerQfexCommands,
 };

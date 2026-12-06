@@ -35,6 +35,13 @@ export interface ExchangeModule {
   /** Official API documentation URLs the implementation follows. */
   docs: string[];
   credentials: CredentialSpec[];
+  /**
+   * The environment the requests of an account go to ("mainnet", "testnet", "demo", …), from its settings and the
+   * options given on `2oolkit <id>`. It is shown in every write preview, so that an order meant for a test
+   * environment is seen to be one before it is sent. Throws when the settings name no environment this exchange
+   * has; exchanges with a single environment leave it out.
+   */
+  environment?(settings: Record<string, string | undefined>, options: Record<string, unknown>): string;
   /** Attach the exchange's command groups to `2oolkit <id>`. */
   register(cmd: Command): void;
 }

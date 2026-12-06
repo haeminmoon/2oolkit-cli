@@ -653,12 +653,22 @@ export function routeOf(path: string): string {
  * edge GETs and the edge POSTs that only query (bridge quote, referral daily data). Everything else changes state.
  */
 export function isReadRoute(path: string, method = 'POST'): boolean {
+  // What is classified has to be what is sent. A path with a fragment, a backslash, dot segments or the like is
+  // rewritten on its way out (`cancel_all_orders#/order` is sent as `cancel_all_orders`), so it is never a read.
+  if (!isPlainPath(path)) return false;
   const p = normalizePath(path).split('?')[0];
   if (p === '/time') return true;
   const gw = inferGateway(p);
-  if (gw === 'md') return true;
   if (gw === 'edge') return method.toUpperCase() === 'GET' || EDGE_READ_POSTS.has(p);
-  return TRADING_READ_ROUTES.has(routeOf(p));
+  // a gateway route is one name after the version: `/full/v1/<route>`
+  const route = /^\/(?:full|lite)\/v\d+\/([A-Za-z0-9_]+)$/.exec(p)?.[1];
+  if (route === undefined) return false;
+  return gw === 'md' ? MARKET_DATA_ROUTES.has(route) : TRADING_READ_ROUTES.has(route);
+}
+
+/** A path made of plain segments (and an optional plain query): nothing a URL parser would drop, decode or rewrite. */
+export function isPlainPath(path: string): boolean {
+  return /^\/?[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_.-]+)*(?:\?[A-Za-z0-9_.=&,:+-]*)?$/.test(path) && !path.includes('..');
 }
 
 /** Normalize a raw path to `/full/v1/<route>` when only a route is given (edge `/auth/…`, `/api/…` and `/time` kept). */

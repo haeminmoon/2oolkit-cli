@@ -50,7 +50,8 @@ export const PACIFICA_CREDENTIALS: CredentialSpec[] = [
   {
     key: 'solanaRpcUrl',
     env: 'PACIFICA_SOLANA_RPC_URL',
-    description: 'Solana RPC for on-chain deposits (default: public mainnet-beta / devnet)',
+    description: 'Solana RPC for on-chain deposits (default: public mainnet-beta / devnet). The address of an RPC provider usually carries its API key, so it is kept and shown like a key',
+    secret: true,
     endpoint: { hosts: 'any' },
   },
 ];

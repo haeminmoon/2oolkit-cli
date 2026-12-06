@@ -413,6 +413,9 @@ through the dry-run gate. Verified: L (GET), D (POST).
 
 ## Not in the official docs
 
+- **`testnet` (legacy flag) is a yes/no switch**: `true`, `1`, `yes`, `on` select testnet when `env` is not set; a
+  value that is neither yes nor no is an error, and so is `testnet=true` together with an explicit `env=mainnet` —
+  two settings that disagree about real money are not resolved by picking one.
 - **recvWindow default 10000 ms** (docs: 5000) to absorb latency / clock drift — production
   practice (`DEFAULT_RECV_WINDOW = 10_000`). Overridable (`recvWindow` option / `BYBIT_RECV_WINDOW`).
 - **Unknown symbol on instruments-info → 10001**, not an empty list; `findInstrument` maps it to `null` — production

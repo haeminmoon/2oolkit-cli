@@ -1,6 +1,7 @@
 import type { ExchangeModule } from '../../core/types';
 import { registerPacificaCommands } from './commands';
 import { PACIFICA_CREDENTIALS } from './credentials';
+import { resolvePacificaEnv } from './constants';
 
 export { isBuilderCodeError as isPacificaBuilderCodeError, PacificaClient, unwrapPacifica } from './client';
 export type { PacificaClientOptions, PacificaCredentials, PacificaPage, PacificaRateLimit } from './client';
@@ -47,5 +48,6 @@ export const exchange: ExchangeModule = {
     'https://github.com/pacifica-fi/python-sdk',
   ],
   credentials: PACIFICA_CREDENTIALS,
+  environment: (settings) => resolvePacificaEnv(settings.env),
   register: registerPacificaCommands,
 };

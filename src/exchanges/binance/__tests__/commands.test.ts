@@ -43,7 +43,7 @@ async function dryRun(args: string[]) {
   const code = process.exitCode;
   process.exitCode = undefined;
   if (code) throw new Error(err.join('\n'));
-  return JSON.parse(out.join('\n')) as { dryRun: boolean; action: string; request: { endpoint: string; params: Record<string, unknown> } & Record<string, unknown> };
+  return JSON.parse(out.join('\n')) as { dryRun: boolean; action: string; note?: string; request: { endpoint: string; params: Record<string, unknown> } & Record<string, unknown> };
 }
 
 describe('binance CLI → native payload (dry run, nothing sent)', () => {
@@ -238,7 +238,32 @@ describe('binance CLI: commands added in the audit', () => {
   it('travel-rule withdraw: questionnaire validated and sent as compact JSON', async () => {
     const r = await dryRun(['wallet', 'travel-rule', 'withdraw', '-c', 'usdt', '--address', 'T1', '--amount', '5', '--questionnaire', '{ "isAddressOwner": 1 }', '-n', 'TRX']);
     expect(r.request).toEqual({ endpoint: 'POST /sapi/v1/localentity/withdraw/apply', params: { coin: 'USDT', address: 'T1', amount: '5', questionnaire: '{"isAddressOwner":1}', network: 'TRX' } });
-    await expect(dryRun(['wallet', 'travel-rule', 'withdraw', '-c', 'usdt', '--address', 'T1', '--amount', '5', '--questionnaire', '{bad'])).rejects.toThrow(/questionnaire must be valid JSON/);
+    await expect(dryRun(['wallet', 'travel-rule', 'withdraw', '-c', 'usdt', '--address', 'T1', '--amount', '5', '--questionnaire', '{bad', '-n', 'TRX'])).rejects.toThrow(/questionnaire must be valid JSON/);
+  });
+
+  it('a withdrawal names its network: without one Binance would pick the default network of the coin', async () => {
+    // made-up destination and ids
+    const base = ['-c', 'usdt', '--address', 'TXabc', '--amount', '25'];
+    await expect(dryRun(['wallet', 'withdraw', ...base])).rejects.toThrow(/--network is required for a withdrawal/);
+    await expect(dryRun(['wallet', 'withdraw', ...base, '-n', ' '])).rejects.toThrow(/--network is required/);
+    await expect(dryRun(['wallet', 'travel-rule', 'withdraw', ...base, '--questionnaire', '{}'])).rejects.toThrow(/--network is required/);
+    await expect(dryRun(['wallet', 'travel-rule', 'broker-withdraw', ...base, '--withdraw-order-id', 'w1', '--questionnaire', '{}', '--originator-pii', '{}'])).rejects.toThrow(/--network is required/);
+    const shown = await dryRun(['wallet', 'withdraw', ...base, '-n', 'TRX']);
+    expect(shown.note).toBe('withdraws 25 USDT to TXabc on network TRX — check that the address is on that network');
+    const broker = await dryRun(['wallet', 'travel-rule', 'broker-withdraw', ...base, '--withdraw-order-id', 'w1', '--questionnaire', '{}', '--originator-pii', '{}', '-n', 'BSC']);
+    expect(broker.note).toMatch(/on network BSC/);
+  });
+
+  it('an order id beyond 2^53 is passed digit for digit, in every product', async () => {
+    // 4611875134427365377 is the options order id of the API docs; as a number it would become …365400
+    const big = '4611875134427365377';
+    const spotCancel = await dryRun(['spot', 'order', 'cancel', '-s', 'BTCUSDT', '--order-id', big]);
+    expect(spotCancel.request.params.orderId).toBe(big);
+    const small = await dryRun(['spot', 'order', 'cancel', '-s', 'BTCUSDT', '--order-id', '12345']);
+    expect(small.request.params.orderId).toBe(12345); // a number while a number holds it
+    for (const notAnInteger of ['1e3', '0x10', '12.5', '12abc', '']) {
+      await expect(dryRun(['spot', 'order', 'cancel', '-s', 'BTCUSDT', '--order-id', notAnInteger]), notAnInteger).rejects.toThrow(/must be an integer|argument missing|required/);
+    }
   });
 
   it('sub-account api-key create (v2 by default, publicKey in the body) and ip rules', async () => {

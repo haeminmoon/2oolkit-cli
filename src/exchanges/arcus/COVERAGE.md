@@ -154,6 +154,8 @@ with a pointer to the dedicated command. Non-GET goes through `confirmWrite`.
 
 Behaviour kept although the docs do not state it (source → why kept):
 
+- **`testnet` is a yes/no switch**: `true`, `1`, `yes`, `on` select testnet, `false`, `0`, `no`, `off` or nothing
+  mainnet; any other value is an error rather than mainnet.
 - **Candles are newest first with the forming bar at `[0]`** — docs: "Bars are returned oldest-first". Live probe
   2026-12-05 (`market candles BTC-USD --countback 3` → `isFinal` false, true, true with descending `openTime`) and
   production observation. Documented on `getCandles`; the payload is returned unchanged.

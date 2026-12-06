@@ -1,6 +1,6 @@
 import { Command, InvalidArgumentError } from 'commander';
 import { action, confirmWrite, oneOf, parseDecimal, parseInteger, parseJson, parseTime, readCommand, readInputFile, writeCommand } from '../../../core/cli';
-import { requireCredentials, resolveCredentials } from '../../../core/config';
+import { parseSwitch, requireCredentials, resolveCredentials } from '../../../core/config';
 import { ActionableError } from '../../../core/errors';
 import { OkxClient, type OkxClientOptions } from '../client';
 import type { OkxEnv } from '../constants';
@@ -11,12 +11,18 @@ export const ID = 'okx';
 /** Non-secret settings (env, hosts) from config/env. OKX_DEMO=true also selects demo. */
 export function okxClientOptions(): OkxClientOptions {
   const c = resolveCredentials(ID, OKX_CREDENTIALS);
+  return { env: okxEnv(c), baseUrl: c.baseUrl || undefined, wsBaseUrl: c.wsBaseUrl || undefined };
+}
+
+/** The environment a set of settings selects: live unless `env` (or OKX_DEMO) says demo; any other name is an error. */
+export function okxEnv(c: Record<string, string | undefined>): OkxEnv {
   const raw = (c.env ?? 'live').toLowerCase();
   if (raw !== 'live' && raw !== 'demo') {
     throw new ActionableError(`okx: env must be live or demo, got "${c.env}"`, '2oolkit config set okx env demo');
   }
-  const env: OkxEnv = raw === 'demo' || process.env.OKX_DEMO === 'true' ? 'demo' : 'live';
-  return { env, baseUrl: c.baseUrl || undefined, wsBaseUrl: c.wsBaseUrl || undefined };
+  // OKX_DEMO is a yes/no switch read for every account: it can only make a request less real. "1" or "on" is yes;
+  // a value that is neither is an error rather than "live".
+  return raw === 'demo' || parseSwitch(process.env.OKX_DEMO, 'OKX_DEMO') ? 'demo' : 'live';
 }
 
 export const publicClient = (): OkxClient => new OkxClient({}, okxClientOptions());

@@ -144,8 +144,6 @@ export type OptionsHistoryOrdersParams = {
 };
 
 export class BinanceOptionsClient extends BinanceRestBase {
-  protected override readonly losslessInts = true;
-
   constructor(creds: BinanceCredentials = {}, opts: BinanceClientOptions = {}) {
     super(creds, opts, () => OPTIONS_HOSTS[opts.env ?? 'prod'].rest, '/eapi/v1/time');
   }

@@ -59,6 +59,18 @@ export function normalizeEnum(value: string): string {
 }
 
 /** Parse one raw CLI value according to the spec kind. Throws InvalidArgumentError. */
+/**
+ * An integer exactly as typed: a number while a number can hold it, the digits as a string beyond 2^53 (order ids
+ * of some products are that large; as a number such an id would be rounded and name another order). The request
+ * carries either form digit for digit.
+ */
+export function exactInteger(value: string, name: string): number | string {
+  const v = value.trim();
+  if (!/^[+-]?\d+$/.test(v)) throw new InvalidArgumentError(`${name} must be an integer, got "${value}"`);
+  const n = Number(v);
+  return Number.isSafeInteger(n) ? n : v.replace(/^\+/, '');
+}
+
 export function parseValue(spec: P, raw: unknown): unknown {
   const name = label(spec);
   const k = spec.k ?? 'str';
@@ -80,7 +92,7 @@ export function parseValue(spec: P, raw: unknown): unknown {
     case 'dec':
       return parseDecimal(v, name);
     case 'int':
-      return parseInteger(v, name);
+      return exactInteger(v, name);
     case 'time':
       return parseTime(v, name);
     case 'bool': {
@@ -93,7 +105,7 @@ export function parseValue(spec: P, raw: unknown): unknown {
     case 'csv':
       return parseList(v).join(',');
     case 'ints':
-      return parseList(v).map((x) => parseInteger(x, name));
+      return parseList(v).map((x) => exactInteger(x, name));
     case 'json':
       return parseJson(v, name);
   }

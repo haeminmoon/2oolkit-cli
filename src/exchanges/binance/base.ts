@@ -66,8 +66,12 @@ export abstract class BinanceRestBase {
   protected readonly signer?: BinanceSigner;
   /** Set by wallet / sub-account clients: /sapi exists only on the production spot host. */
   protected readonly sapiOnly: boolean = false;
-  /** Set by the options client: parse responses keeping integers beyond 2^53 (option order ids) exact, as strings. */
-  protected readonly losslessInts: boolean = false;
+  /**
+   * Responses are parsed keeping integers beyond 2^53 exact, as strings (smaller ones stay numbers). Option order ids
+   * are that large today; an id of any other product that grows past it must not be rounded either — a cancel by a
+   * rounded id is a cancel of another order, or of none.
+   */
+  protected readonly losslessInts: boolean = true;
   private synced = false;
 
   constructor(

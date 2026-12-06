@@ -1,7 +1,7 @@
 import type { Command } from 'commander';
 import { action, confirmWrite, oneOf, parseJson, withWrite } from '../../../core/cli';
 import { ActionableError } from '../../../core/errors';
-import { inferGateway, isReadRoute, normalizePath, type GrvtGateway } from '../builders';
+import { inferGateway, isPlainPath, isReadRoute, normalizePath, type GrvtGateway } from '../builders';
 import { ID, privateClient, publicClient } from './shared';
 
 /**
@@ -27,6 +27,7 @@ export function registerRaw(cmd: Command): void {
       action(async (method: string, rawPath: string, opts) => {
         const m = method.toUpperCase();
         if (m !== 'POST' && m !== 'GET') throw new ActionableError('GRVT routes are POST (GET for /time and edge /api/v1 reads)');
+        if (!isPlainPath(rawPath)) throw new ActionableError(`"${rawPath}" is not a route: use letters, digits, "_", "-" and "/" (e.g. open_orders, /api/v1/referral/epochs)`);
         const path = normalizePath(rawPath);
         const gateway: GrvtGateway = opts.gateway ?? inferGateway(path);
         if (m === 'GET' && gateway !== 'edge' && path !== '/time') throw new ActionableError('gateway RPCs are POST; GET is only for /time and edge /api/v1 routes');

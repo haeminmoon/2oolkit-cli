@@ -1,6 +1,8 @@
 import type { ExchangeModule } from '../../core/types';
 import { registerLighterCommands } from './commands';
 import { LIGHTER_CREDENTIALS } from './credentials';
+import { ActionableError } from '../../core/errors';
+import { LIGHTER_ENVS, type LighterEnv } from './types';
 
 export { LighterClient, LighterApiError, LighterUnknownOutcomeError, isDefiniteRejection, checkScheduleWindow } from './client';
 export type { LighterCredentials, LighterClientOptions, LighterSendResult } from './client';
@@ -59,5 +61,10 @@ export const exchange: ExchangeModule = {
     'https://docs.lighter.xyz/developers/reference/data-structures-constants-and-errors',
   ],
   credentials: LIGHTER_CREDENTIALS,
+  environment: (settings) => {
+    const env = (settings.env ?? 'mainnet') as LighterEnv;
+    if (!LIGHTER_ENVS.includes(env)) throw new ActionableError(`lighter env must be one of ${LIGHTER_ENVS.join(', ')}`, '2oolkit config set lighter env mainnet');
+    return env;
+  },
   register: registerLighterCommands,
 };

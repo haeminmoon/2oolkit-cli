@@ -289,6 +289,7 @@ export function resolveCredentials(exchange: string, specs: CredentialSpec[], pr
       get: () => {
         if (!fetched) {
           const value = storedValue(exchange, profile, spec.key, raw);
+          if (value !== undefined) checkEndpoint(exchange, spec, value); // an address kept in the secret store is checked like any other
           if (spec.secret) rememberSecret(value);
           fetched = { value: value ?? spec.default };
         }
@@ -343,6 +344,17 @@ export function maskId(value: string | undefined): string {
   if (!value) return '(not set)';
   if (value.length <= 10) return '****';
   return `${value.slice(0, 4)}…${value.slice(-4)}`;
+}
+
+/**
+ * A yes/no setting. What is neither is an error: a value such as "on" or "enabled" must not quietly mean "no" — for a
+ * switch that selects a test environment, that would send to the real one.
+ */
+export function parseSwitch(value: string | undefined, name: string): boolean {
+  const v = (value ?? '').trim().toLowerCase();
+  if (v === '' || v === 'false' || v === '0' || v === 'no' || v === 'off') return false;
+  if (v === 'true' || v === '1' || v === 'yes' || v === 'on') return true;
+  throw new ActionableError(`${name} must be true or false, got "${value}"`, 'use true or false');
 }
 
 function nonEmpty(v: string | undefined): string | undefined {

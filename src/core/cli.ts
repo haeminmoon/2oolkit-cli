@@ -1,17 +1,81 @@
 import * as fs from 'fs';
 import { Command, InvalidArgumentError } from 'commander';
-import { DEFAULT_PROFILE, activeProfile, listProfiles, setActiveProfile } from './config';
+import { DEFAULT_PROFILE, activeProfile, isSensitiveSpec, listProfiles, resolveCredentials, setActiveProfile } from './config';
 import { ActionableError, handleError } from './errors';
 import { isJson, output, toJson, type OutputOptions } from './output';
+import type { ExchangeModule } from './types';
 
 /**
  * `2oolkit <exchange> --profile <name> …`: every credential lookup of that exchange in this run uses the profile.
  * Accepted before or after the subcommand.
  */
-export function attachProfileOption(cmd: Command, exchange: string): Command {
+export function attachProfileOption(cmd: Command, exchange: string, module?: ExchangeModule): Command {
   cmd.option('-P, --profile <name>', 'credential profile on this machine (default "default"; also TOOLKIT_PROFILE=<exchange>:<name>)');
-  cmd.hook('preAction', (thisCommand) => setActiveProfile(exchange, thisCommand.opts().profile as string | undefined));
+  ATTACHED.set(exchange, { module, options: () => cmd.opts() });
+  cmd.hook('preAction', (thisCommand) => {
+    setActiveProfile(exchange, thisCommand.opts().profile as string | undefined);
+    if (module) warnIgnoredEnvironment(module);
+  });
   return cmd;
+}
+
+/** The exchanges of this program, with the options given on `2oolkit <id>`: what a write preview needs to say where a request goes. */
+const ATTACHED = new Map<string, { module?: ExchangeModule; options: () => Record<string, unknown> }>();
+
+const hostOf = (address: string): string => {
+  try {
+    return new URL(address).host; // the host only: an address can carry a provider key in its path or query
+  } catch {
+    return 'an address that could not be read';
+  }
+};
+
+/** Settings that decide where requests go: the environment switches and every address that replaces the exchange's own. */
+const selectsEnvironment = (spec: { key: string; endpoint?: unknown }) => spec.endpoint !== undefined || /^(env|environment|testnet|demo)$/i.test(spec.key);
+
+/**
+ * Where the requests of this run go: the environment the account's settings select, plus any address that replaces
+ * one of the exchange's own. `undefined` for an exchange with one environment and no replaced address.
+ */
+export function previewEnvironment(exchange: string): string | undefined {
+  const entry = ATTACHED.get(exchange);
+  if (!entry?.module) return undefined;
+  const specs = entry.module.credentials.filter((s) => !isSensitiveSpec(s));
+  const settings = resolveCredentials(exchange, specs);
+  const parts: string[] = [];
+  const env = entry.module.environment?.(settings, entry.options());
+  if (env) parts.push(env);
+  for (const spec of specs) {
+    const value = settings[spec.key];
+    if (spec.endpoint !== undefined && value && value !== spec.default) parts.push(`${spec.key} → ${hostOf(value)}`);
+  }
+  return parts.length ? parts.join(', ') : undefined;
+}
+
+const warned = new Set<string>();
+
+/**
+ * A named account does not read environment variables. Someone who exports `<EXCHANGE>_ENV=testnet` and then names
+ * an account would otherwise trade on whatever that account is stored for, believing it is the test environment.
+ * Said once, on stderr, when the variable asks for something else than the account uses.
+ */
+function warnIgnoredEnvironment(module: ExchangeModule): void {
+  try {
+    const profile = activeProfile(module.id);
+    if (profile === DEFAULT_PROFILE) return;
+    const specs = module.credentials.filter((s) => !isSensitiveSpec(s) && selectsEnvironment(s));
+    if (!specs.length) return;
+    const stored = resolveCredentials(module.id, specs);
+    for (const spec of specs) {
+      const asked = process.env[spec.env]?.trim();
+      if (!asked || asked === (stored[spec.key] ?? '') || warned.has(spec.env)) continue;
+      warned.add(spec.env);
+      const uses = stored[spec.key] ? `"${spec.endpoint !== undefined ? hostOf(stored[spec.key]!) : stored[spec.key]}"` : 'its default';
+      console.error(`Note: ${spec.env} is set in this shell, but the account ${module.id}:${profile} does not read environment variables — its ${spec.key} is ${uses}. To change it: 2oolkit config set ${module.id} ${spec.key} --profile ${profile}`);
+    }
+  } catch {
+    // an unknown account or an unreadable config is reported by the command itself
+  }
 }
 
 /**
@@ -83,11 +147,22 @@ export interface WritePreview {
   redact?: string[];
 }
 
+/**
+ * Field names whose value is something the user typed to prove who they are — a password, a passphrase, a
+ * one-time code, a recovery key, a private key. A preview is printed to a terminal and may be handed to an AI
+ * model, so such a value is never echoed back, in any command, whether or not the command asked for it.
+ */
+const TYPED_SECRET =
+  /^((new|old|login|trade|fund|withdraw|sub)?_?(password|passphrase|passwd|pwd)|totp(_?code)?|otp(_?code)?|two_?factor(_?(token|code|proof))?|proof|recovery_?key|google_?code|(sub_?)?private_?key|secret(_?key)?|api_?secret|mnemonic|seed_?phrase)$/i;
+
 function redactFields(value: unknown, keys: Set<string>): unknown {
   if (Array.isArray(value)) return value.map((v) => redactFields(v, keys));
   if (value !== null && typeof value === 'object') {
     const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) out[k] = keys.has(k) ? '***' : redactFields(v, keys);
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      const hide = keys.has(k) || (TYPED_SECRET.test(k) && v !== undefined && v !== null && v !== '' && v !== false);
+      out[k] = hide ? '***' : redactFields(v, keys);
+    }
     return out;
   }
   return value;
@@ -113,17 +188,19 @@ function previewProfile(exchange: string): string | undefined {
  */
 export function confirmWrite(opts: OutputOptions & { yes?: boolean }, preview: WritePreview): boolean {
   if (opts.yes) return true;
-  if (preview.redact?.length) {
+  {
     const { redact, ...rest } = preview;
-    preview = { ...rest, request: redactFields(preview.request, new Set(redact)) };
+    preview = { ...rest, request: redactFields(preview.request, new Set(redact ?? [])) };
   }
   const profile = previewProfile(preview.exchange);
+  const environment = previewEnvironment(preview.exchange);
   if (isJson(opts)) {
-    console.log(toJson({ dryRun: true, ...preview, ...(profile ? { profile } : {}), hint: 'add --yes to send' }));
+    console.log(toJson({ dryRun: true, ...preview, ...(profile ? { profile } : {}), ...(environment ? { environment } : {}), hint: 'add --yes to send' }));
   } else {
     console.log(`DRY RUN — nothing was sent. Add --yes to execute.`);
     console.log(`exchange  ${preview.exchange}`);
     if (profile) console.log(`profile   ${profile}`);
+    if (environment) console.log(`env       ${environment}`);
     console.log(`action    ${preview.action}`);
     if (preview.note) console.log(`note      ${preview.note}`);
     console.log(`request   ${toJson(preview.request).replace(/\n/g, '\n          ')}`);
@@ -139,9 +216,16 @@ export function parseNumber(value: string, name = 'value'): number {
   return n;
 }
 
+/**
+ * A whole number written in digits. "1e3" and "0x10" are refused (nobody means them, and a typo should not become
+ * an amount or an id), and so is a number too large to hold exactly: beyond 2^53 a number is rounded, and a rounded
+ * order id names another order.
+ */
 export function parseInteger(value: string, name = 'value'): number {
-  const n = parseNumber(value, name);
-  if (!Number.isInteger(n)) throw new InvalidArgumentError(`${name} must be an integer, got "${value}"`);
+  const v = value.trim();
+  if (!/^[+-]?\d+$/.test(v)) throw new InvalidArgumentError(`${name} must be an integer, got "${value}"`);
+  const n = Number(v);
+  if (!Number.isSafeInteger(n)) throw new InvalidArgumentError(`${name} is too large to be passed exactly (more than 2^53), got "${value}"`);
   return n;
 }
 
@@ -189,6 +273,22 @@ export function oneOf<T extends string>(allowed: readonly T[], name = 'value'): 
  * value is ever read from disk.
  */
 export const NO_FILE_INPUT_ENV = 'TOOLKIT_NO_FILE_INPUT';
+
+/**
+ * A secret that a command takes as an option (a private key to register, the key of a new sub-account). Given as
+ * `-` it is read from standard input, so it is in no command line. Given inline it still works, with a note on
+ * stderr about where it now is: the shell history and, while the command ran, the process list.
+ */
+export function secretOption(value: string | undefined, option: string): string | undefined {
+  if (value === undefined) return undefined;
+  if (value === '-') {
+    const piped = readInputFile(0, option).trim();
+    if (!piped) throw new ActionableError(`${option} -: nothing arrived on standard input`, `pipe the value in: pbpaste | 2oolkit … ${option} -`);
+    return piped;
+  }
+  console.error(`warning: ${option} was given on the command line, so its value is now in your shell history and was visible in the process list. Next time pass "${option} -" and pipe the value in.`);
+  return value;
+}
 
 /** Read the file (or stdin, given 0) an option names. Every command that takes file input goes through here. */
 export function readInputFile(file: string | 0, option: string): string {

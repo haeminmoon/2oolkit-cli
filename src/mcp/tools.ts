@@ -110,10 +110,11 @@ export function shapeOutput(stdout: string): unknown {
 export function describeForPerson(question: string, preview: Record<string, unknown>): string {
   const clean = (v: unknown) => String(v).replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, '');
   const lines = [`2oolkit — ${question}`];
-  for (const key of ['exchange', 'profile', 'command', 'action', 'bot', 'strategy', 'note']) {
+  // `environment` near the top: whether this is real money is the first thing to see
+  for (const key of ['exchange', 'profile', 'environment', 'command', 'action', 'bot', 'strategy', 'note']) {
     if (preview[key] !== undefined && typeof preview[key] !== 'object') lines.push(`${key}: ${clean(preview[key])}`);
   }
-  const detail = Object.fromEntries(Object.entries(preview).filter(([k, v]) => !['dryRun', 'exchange', 'profile', 'command', 'action', 'note', 'hint', 'ready'].includes(k) && v !== undefined));
+  const detail = Object.fromEntries(Object.entries(preview).filter(([k, v]) => !['dryRun', 'exchange', 'profile', 'environment', 'command', 'action', 'note', 'hint', 'ready'].includes(k) && v !== undefined));
   let body = clean(JSON.stringify(detail, null, 1));
   if (body.length > 3_000) body = `${body.slice(0, 3_000)}\n… (cut: ${body.length} characters in all — decline and ask for a smaller request if you cannot see all of it)`;
   if (body !== '{}') lines.push(body);

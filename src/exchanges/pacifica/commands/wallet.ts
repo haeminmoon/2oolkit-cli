@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import { Command } from 'commander';
-import { action, confirmWrite, readCommand, writeCommand } from '../../../core/cli';
+import { action, confirmWrite, readCommand, secretOption, writeCommand } from '../../../core/cli';
 import { ActionableError } from '../../../core/errors';
 import * as R from '../requests';
 import { generateKeypair, publicKeyFromSecret } from '../signing';
@@ -147,11 +147,12 @@ export function registerSubaccountCommands(cmd: Command): void {
   const sub = cmd.command('subaccount').description('Create, list and fund subaccounts');
 
   writeCommand(sub, 'create', 'Create a subaccount (cross-signed by both keys; the subaccount must be a fresh address)')
-    .option('--sub-private-key <base58>', 'secret key of the new subaccount')
+    .option('--sub-private-key <base58>', 'secret key of the new subaccount; pass - to read it from standard input instead of the command line')
     .option('--generate', 'generate a new subaccount keypair (its secret key is printed once)')
     .action(
       action(async (o) => {
         if (!!o.subPrivateKey === !!o.generate) throw new ActionableError('pass --sub-private-key <base58> or --generate');
+        o.subPrivateKey = secretOption(o.subPrivateKey, '--sub-private-key');
         const client = mainKeyClient();
         let subaccount: string;
         try {

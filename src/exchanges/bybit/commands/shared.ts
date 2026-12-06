@@ -1,6 +1,6 @@
 import { Argument, InvalidArgumentError, type Command } from 'commander';
 import { confirmWrite, parseDecimal, parseInteger, parseJson, parseTime } from '../../../core/cli';
-import { credentialSource, requireCredentials, resolveCredentials, type ResolvedCredentials } from '../../../core/config';
+import { credentialSource, parseSwitch, requireCredentials, resolveCredentials, type ResolvedCredentials } from '../../../core/config';
 import { ActionableError } from '../../../core/errors';
 import { isJson } from '../../../core/output';
 import { BybitClient, type BybitClientOptions } from '../client';
@@ -13,11 +13,15 @@ export const ID = 'bybit';
 /** env setting → BybitEnv. The legacy BYBIT_TESTNET=true flag applies only when env was not set explicitly. */
 export function resolveEnv(creds: ResolvedCredentials): BybitEnv {
   const envSpec = BYBIT_CREDENTIALS.find((s) => s.key === 'env')!;
-  if (credentialSource(ID, envSpec) === 'default' && creds.testnet === 'true') return 'testnet';
+  const legacyTestnet = parseSwitch(creds.testnet, 'bybit testnet'); // "1" or "on" is yes, anything unclear is an error
+  const explicit = credentialSource(ID, envSpec) !== 'default';
+  if (!explicit && legacyTestnet) return 'testnet';
   const env = (creds.env ?? 'mainnet') as BybitEnv;
   if (!BYBIT_ENVS.includes(env)) {
     throw new ActionableError(`bybit: env must be one of ${BYBIT_ENVS.join(', ')} (got "${env}")`, '2oolkit config set bybit env mainnet');
   }
+  // Two settings that disagree about real money are not resolved by picking one.
+  if (legacyTestnet && env === 'mainnet') throw new ActionableError('bybit: testnet is true but env is mainnet — they disagree', 'keep one: 2oolkit config set bybit env testnet   (or unset testnet)');
   return env;
 }
 

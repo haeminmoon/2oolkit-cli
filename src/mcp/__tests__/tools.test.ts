@@ -304,6 +304,12 @@ describe('MCP tools: who confirms a change', () => {
     expect(text).toMatch(/… \(cut: \d+ characters in all/);
     expect(text.length).toBeLessThan(3_400);
   });
+
+  it('the dialog names the environment near the top: real money or a test environment is the first thing to see', () => {
+    const text = describeForPerson('Send this request?', { dryRun: true, exchange: 'demo', profile: 'demo:corp', environment: 'testnet', command: 'order place', action: 'order.create', request: { qty: '1' } });
+    expect(text.split('\n').slice(0, 6)).toEqual(['2oolkit — Send this request?', 'exchange: demo', 'profile: demo:corp', 'environment: testnet', 'command: order place', 'action: order.create']);
+    expect(text.match(/testnet/g)).toHaveLength(1); // once, not again in the details
+  });
 });
 
 describe('MCP runner: how many commands at once', () => {

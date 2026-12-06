@@ -958,6 +958,14 @@ preview. Nothing authenticated was sent. ¹ documented MARKET_DATA but the schem
 
 ## Not in the official docs
 
+- **A withdrawal needs `--network`** (`wallet withdraw`, `travel-rule withdraw`, `travel-rule broker-withdraw`): the
+  API takes `network` as optional and then uses "the default network of the coin". The CLI refuses a withdrawal
+  without it, and the preview names the network — coins sent over a network the address is not on are lost. The
+  client methods keep the documented optional parameter; `raw` reaches the endpoint as documented.
+- **Integers beyond 2^53 are kept exact everywhere**, not only for options: every REST response, user-data and
+  WebSocket API frame is parsed with `lossless-json.ts` (such an integer comes back as a string, smaller ones stay
+  numbers), and an id given as a flag is passed digit for digit (`exactInteger`). Not sent exactly: an id above 2^53 in
+  a WebSocket API request (it is sent as a JSON string there).
 - MARKET_DATA endpoints that answer anonymously — spot `GET /api/v3/historicalBlockTrades`, USDⓈ-M
   `/futures/data/topLongShort{Position,Account}Ratio`: the docs mark them MARKET_DATA (API key). The client sends the
   key when one is configured and an anonymous request otherwise (live probe 2026-12-05: all answer without a key).

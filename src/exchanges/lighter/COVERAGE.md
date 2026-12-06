@@ -115,6 +115,8 @@ snapshot arrives, then closes it (no duplicates); partial `market_ids` unsubscri
 
 ## Not in the official docs
 
+- `apikey register --private-key -` reads the key from standard input; given inline it still works, with a warning
+  that the value is now in the shell history and was visible in the process list.
 - WS: answering a server `{"type":"ping"}` with `{"type":"pong"}` — only client→server ping is documented; production observation,
   kept because a missed server ping costs nothing to answer.
 - Binary-options market resolution: `orderBookDetails` does not return BO markets (live 2026-12-05), so `resolveMarket` falls back

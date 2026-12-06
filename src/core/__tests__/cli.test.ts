@@ -11,6 +11,7 @@ import {
   parseNumber,
   parseTime,
   readCommand,
+  secretOption,
   writeCommand,
 } from '../cli';
 import { ActionableError, ExchangeError, handleError, serializeError } from '../errors';
@@ -47,6 +48,12 @@ describe('parsers', () => {
     expect(() => parseNumber('abc')).toThrow();
     expect(parseInteger('10')).toBe(10);
     expect(() => parseInteger('1.5', 'limit')).toThrow('limit must be an integer, got "1.5"');
+    // digits only: a typo must not become an amount or an id
+    expect([parseInteger('007'), parseInteger(' 42 '), parseInteger('-3'), parseInteger('+5'), parseInteger('9007199254740991')]).toEqual([7, 42, -3, 5, Number.MAX_SAFE_INTEGER]);
+    for (const bad of ['1e3', '0x10', '0b11', '1_000', '', ' ', 'Infinity', '12abc']) expect(() => parseInteger(bad, 'id'), bad).toThrow(/id must be an integer/);
+    // beyond 2^53 a number is rounded — and a rounded order id names another order
+    expect(() => parseInteger('9007199254740993', 'order-id')).toThrow('order-id is too large to be passed exactly (more than 2^53), got "9007199254740993"');
+    expect(() => parseInteger('4611875134427365377', 'order-id')).toThrow(/too large to be passed exactly/);
   });
 
   it('parseTime accepts epoch ms, epoch s and dates', () => {
@@ -87,14 +94,64 @@ describe('confirmWrite', () => {
   it('prints a JSON dry run with nested secrets redacted, leaving the request untouched', () => {
     expect(confirmWrite({ json: true }, preview)).toBe(false);
     const printed = JSON.parse(logs.join('\n'));
-    expect(printed).toEqual({ dryRun: true, exchange: 'ex', action: 'order.create', request: { symbol: 'BTC', auth: { password: '***', otp: '1' } }, hint: 'add --yes to send' });
+    // `password` was named by the command; `otp` is masked by its name alone
+    expect(printed).toEqual({ dryRun: true, exchange: 'ex', action: 'order.create', request: { symbol: 'BTC', auth: { password: '***', otp: '***' } }, hint: 'add --yes to send' });
     expect(preview.request.auth.password).toBe('p');
+    expect(preview.request.auth.otp).toBe('1'); // what is sent is untouched
+  });
+
+  it('never echoes what was typed to prove who the user is, whether or not the command named the field', () => {
+    // made-up values; the field names are the ones commands of several exchanges put into a request
+    const typed = {
+      passphrase: 'made-up-passphrase-1',
+      pwd: 'made-up-pwd-2',
+      password: 'made-up-password-3',
+      newPassword: 'made-up-password-4',
+      loginPwd: 'made-up-pwd-5',
+      twoFactorToken: '123456',
+      two_factor: { type: 'totp', code: '654321' },
+      proof: { type: 'recovery_key', key: 'made-up-recovery-key-6' },
+      recovery_key: 'made-up-recovery-key-7',
+      totp: '111222',
+      private_key: 'made-up-private-key-8',
+      subPrivateKey: 'made-up-private-key-9',
+      apiSecret: 'made-up-secret-10',
+      secretKey: 'made-up-secret-11',
+      mnemonic: 'made up words that are not a wallet',
+    };
+    const plain = { symbol: 'BTC', price: '1', code: 'REFERRAL1', key: 'label-of-a-key', clientId: 'abc', token: 'USDC', passwordless: true, secretType: 'none', privateKeyPath: '/a/path', twoFactor: false, proof: '' };
+    expect(confirmWrite({ json: true }, { exchange: 'ex', action: 'a', request: { ...plain, nested: [{ ...typed }] } })).toBe(false);
+    const printed = JSON.parse(logs.join('\n')) as { request: Record<string, unknown> & { nested: Array<Record<string, unknown>> } };
+    for (const [name, shown] of Object.entries(printed.request.nested[0])) expect(shown, name).toBe('***');
+    expect(logs.join('\n')).not.toMatch(/made-up|123456|654321|111222|made up words/);
+    // names that only look similar, and empty values, stay as they are
+    const { nested: _nested, ...rest } = printed.request;
+    expect(rest).toEqual(plain);
   });
 
   it('prints a readable dry run by default', () => {
     expect(confirmWrite({}, { exchange: 'ex', action: 'wallet.withdraw', request: { amount: '1' }, note: 'fee 0.1' })).toBe(false);
     expect(logs[0]).toContain('DRY RUN — nothing was sent');
     expect(logs.join('\n')).toMatch(/note\s+fee 0\.1/);
+  });
+});
+
+describe('a secret given as an option', () => {
+  it('works inline with a note about where it now is; "-" takes it from standard input, which an AI tool does not have', () => {
+    const errors: string[] = [];
+    const spy = vi.spyOn(console, 'error').mockImplementation((...a) => void errors.push(a.join(' ')));
+    try {
+      expect(secretOption(undefined, '--private-key')).toBeUndefined();
+      expect(errors).toEqual([]);
+      expect(secretOption('made-up-private-key-0001', '--private-key')).toBe('made-up-private-key-0001');
+      expect(errors).toEqual([expect.stringMatching(/^warning: --private-key was given on the command line.*shell history.*process list.*--private-key -/)]);
+      expect(errors.join()).not.toContain('made-up-private-key-0001');
+      process.env.TOOLKIT_NO_FILE_INPUT = '1';
+      expect(() => secretOption('-', '--private-key')).toThrow(/reading a file is not available through an AI tool/);
+    } finally {
+      delete process.env.TOOLKIT_NO_FILE_INPUT;
+      spy.mockRestore();
+    }
   });
 });
 
