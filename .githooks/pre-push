@@ -15,10 +15,10 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   echo "push of $local_ref refused: these commits are authored or committed with an address that must not be published:" >&2
   for email in $bad; do
     # shellcheck disable=SC2086
-    git log --format="  %h  …@${email#*@}  %s" --author="<$email>" $range >&2
+    git log --format="  %h  …@${email#*@}  %s" --author="<$email>" $range
     # shellcheck disable=SC2086
-    git log --format="  %h  …@${email#*@}  %s" --committer="<$email>" $range >&2
-  done
+    git log --format="  %h  …@${email#*@}  %s" --committer="<$email>" $range
+  done | sort -u >&2
 done
 if [ "$status" -ne 0 ]; then
   echo "Rewrite them first. A branch that started from an old root: git rebase --onto main <old root> <branch>" >&2

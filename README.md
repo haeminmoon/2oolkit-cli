@@ -7,7 +7,11 @@ Supported: Hyperliquid, Lighter, GRVT, Pacifica, Backpack, Flipster, QFEX, Arcus
 Upbit, Bithumb, Kiwoom Securities (키움증권), Toss Securities (토스증권).
 
 ```bash
-npm i -g github:haeminmoon/2oolkit-cli    # from this repository: built on install, needs Node 20+ and git
+npx github:haeminmoon/2oolkit-cli exchanges    # run it straight from this repository (the first run builds it; Node 20+, git)
+
+# install the `2oolkit` command: two steps, because npm does not build a repository during a global install
+npm pack github:haeminmoon/2oolkit-cli && npm i -g ./2oolkit-cli-*.tgz
+
 2oolkit exchanges                         # supported exchanges + credential status
 2oolkit okx market ticker BTC-USDT-SWAP
 2oolkit upbit market candles KRW-BTC -i 240m --count 5
