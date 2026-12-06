@@ -364,8 +364,13 @@ describe('2oolkit bot: several bots side by side', () => {
   const row = async (name: string) => (await bot('status', name, '--json')).json() as { state: string; pid?: number; port?: number; folder: string; network?: string; settings: Record<string, string> };
 
   it('each has its own folder, settings, port, process and log — and a command names the bot it is for', async () => {
-    await bot('create', 'btc', '-s', 'DEMO_GRID', '-a', 'okx=main', '--set', 'COIN=BTC', '--start', '--yes', '--json');
-    await bot('create', 'eth', '-s', 'DEMO_GRID_V2', '-a', 'okx=sub1', '--set', 'COIN=ETH', '--start', '--yes', '--json');
+    const c1 = await bot('create', 'btc', '-s', 'DEMO_GRID', '-a', 'okx=main', '--set', 'COIN=BTC', '--start', '--yes', '--json');
+    const c2 = await bot('create', 'eth', '-s', 'DEMO_GRID_V2', '-a', 'okx=sub1', '--set', 'COIN=ETH', '--start', '--yes', '--json');
+    // TEMPORARY DIAGNOSTIC (the Node 20 reporter cannot print a failure): what the two starts said, and each folder
+    process.stderr.write(`DIAG create btc: code=${c1.code} out=${c1.text.slice(0, 300)} err=${c1.err.slice(0, 300)}\n`);
+    process.stderr.write(`DIAG create eth: code=${c2.code} out=${c2.text.slice(0, 300)} err=${c2.err.slice(0, 300)}\n`);
+    for (const name of ['btc', 'eth']) process.stderr.write(`DIAG folder ${name}: ${fs.existsSync(botDir(name)) ? fs.readdirSync(botDir(name)).join(',') : '(missing)'}\n`);
+    for (const name of ['btc', 'eth']) process.stderr.write(`DIAG status ${name}: ${JSON.stringify(await row(name)).slice(0, 300)}\n`);
     const [btc, eth] = [await row('btc'), await row('eth')];
     expect([btc.state, eth.state]).toEqual(['running', 'running']);
     expect(btc.pid).not.toBe(eth.pid);
