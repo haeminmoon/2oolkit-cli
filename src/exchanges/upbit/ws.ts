@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import WebSocket from 'ws';
 import { parseJsonLossless } from './json';
-import { guarded } from '../../core/ws-guard';
+import { dropFurtherFrames, guarded } from '../../core/ws-guard';
 
 /**
  * Upbit WebSocket (https://docs.upbit.com/kr/reference/websocket-guide).
@@ -140,6 +140,7 @@ export function openUpbitStream(opts: UpbitStreamOptions): UpbitStream {
   return {
     send: (request) => socket.send(JSON.stringify(request)),
     close: () => {
+      dropFurtherFrames(socket);
       if (socket.readyState === WebSocket.CONNECTING) socket.terminate();
       else socket.close();
     },

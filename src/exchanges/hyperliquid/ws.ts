@@ -2,7 +2,7 @@ import { inflateRawSync } from 'zlib';
 import WebSocket from 'ws';
 import { HYPERLIQUID_WS_URLS, type HyperliquidEnv } from './constants';
 import type { ExchangeRequestBody } from './types';
-import { guarded, isObject } from '../../core/ws-guard';
+import { dropFurtherFrames, guarded, isObject } from '../../core/ws-guard';
 
 /**
  * Hyperliquid WebSocket client (docs: Websocket → Subscriptions, Post requests, Timeouts and heartbeats).
@@ -205,7 +205,7 @@ export class HyperliquidWsClient {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error(`websocket post ${id} timed out`));
+        reject(new Error(`websocket post ${id} timed out — its outcome is unknown: an order or a cancel in it may have taken effect. Check open orders and positions before sending it again`));
       }, this.opts.postTimeoutMs ?? 30_000);
       this.pending.set(id, { resolve, reject, timer });
       this.send({ method: 'post', id, request: { type, payload } });
@@ -225,6 +225,7 @@ export class HyperliquidWsClient {
 
   close(): void {
     this.closedByUser = true;
+    dropFurtherFrames(this.ws);
     this.stopPing();
     this.ws?.close();
   }

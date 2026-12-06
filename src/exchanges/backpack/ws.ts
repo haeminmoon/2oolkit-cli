@@ -4,7 +4,8 @@ import { ExchangeError } from '../../core/errors';
 import { BACKPACK_WS_URL, DEFAULT_WINDOW, MAX_WINDOW, WS_MAX_STREAMS_PER_REQUEST } from './constants';
 import { buildWsSigningString, signMessage } from './signing';
 import type { BackpackCredentials } from './types';
-import { guarded, isObject } from '../../core/ws-guard';
+import { dropFurtherFrames, guarded, isObject } from '../../core/ws-guard';
+import { hideFromInspection } from '../../core/inspect';
 
 /**
  * Backpack WebSocket API (docs → Websocket → Streams).
@@ -138,6 +139,7 @@ export class BackpackWebSocket extends EventEmitter {
 
   constructor(private readonly opts: BackpackWebSocketOptions = {}) {
     super();
+    hideFromInspection(this, 'opts'); // not listed by console.log / JSON.stringify
     const window = opts.window ?? DEFAULT_WINDOW;
     if (!Number.isInteger(window) || window <= 0 || window > MAX_WINDOW) {
       throw new ExchangeError('backpack', undefined, `window must be an integer between 1 and ${MAX_WINDOW} ms`);
@@ -207,6 +209,7 @@ export class BackpackWebSocket extends EventEmitter {
 
   close(): void {
     this.closedByUser = true;
+    dropFurtherFrames(this.socket);
     this.socket?.close();
   }
 

@@ -17,6 +17,7 @@ import {
   type WsPostType,
 } from './constants';
 import { marketProtectivePrice } from './margin';
+import { hideFromInspection } from '../../core/inspect';
 import {
   actionFromPath,
   apiKeyFromSecret,
@@ -151,6 +152,7 @@ export class ArcusClient {
     private readonly creds: ArcusCredentials = {},
     private readonly opts: ArcusClientOptions = {},
   ) {
+    hideFromInspection(this, 'creds'); // not listed by console.log / JSON.stringify
     this.env = opts.env ?? 'mainnet';
     this.baseUrl = (opts.baseUrl ?? ARCUS_HTTP_URL[this.env]).replace(/\/+$/, '');
     this.timeoutMs = opts.timeoutMs;

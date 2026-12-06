@@ -44,6 +44,7 @@ import type {
   QfexWithdrawParams,
 } from './types';
 import { num, stringifyWire } from './wire';
+import { hideFromInspection } from '../../core/inspect';
 
 /**
  * QFEX REST client (api.qfex.com) + funding service (banker.qfex.com) + factories for the two WebSockets.
@@ -118,6 +119,7 @@ export class QfexClient {
     private readonly creds: QfexCredentials = {},
     private readonly opts: QfexClientOptions = {},
   ) {
+    hideFromInspection(this, 'creds'); // not listed by console.log / JSON.stringify
     this.env = opts.env ?? 'prod';
     if (!QFEX_ENDPOINTS[this.env]) throw new QfexValidationError(`unknown env "${this.env}" (prod | uat)`);
     this.endpoints = { ...QFEX_ENDPOINTS[this.env], ...opts.endpoints };

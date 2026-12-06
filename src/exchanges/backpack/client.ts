@@ -1,5 +1,6 @@
 import { buildQuery, HttpError, request, type HttpMethod, type QueryParams } from '../../core/http';
 import { ExchangeError } from '../../core/errors';
+import { hideFromInspection } from '../../core/inspect';
 import {
   BACKPACK_BASE_URL,
   DEFAULT_WINDOW,
@@ -105,6 +106,7 @@ export class BackpackClient {
     private readonly creds: BackpackCredentials = {},
     opts: BackpackClientOptions = {},
   ) {
+    hideFromInspection(this, 'creds', 'cachedSecret'); // not listed by console.log / JSON.stringify
     this.baseUrl = (opts.baseUrl ?? BACKPACK_BASE_URL).replace(/\/+$/, '');
     const window = opts.window ?? DEFAULT_WINDOW;
     if (!Number.isInteger(window) || window <= 0 || window > MAX_WINDOW) {

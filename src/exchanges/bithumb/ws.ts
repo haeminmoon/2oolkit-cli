@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import WebSocket from 'ws';
 import { parseJsonLossless } from './json';
-import { guarded } from '../../core/ws-guard';
+import { dropFurtherFrames, guarded } from '../../core/ws-guard';
 
 /**
  * Bithumb WebSocket (https://apidocs.bithumb.com/reference/기본-정보).
@@ -115,6 +115,7 @@ export function openBithumbStream(opts: BithumbStreamOptions): BithumbStream {
   return {
     send: (request) => socket.send(JSON.stringify(request)),
     close: () => {
+      dropFurtherFrames(socket);
       if (socket.readyState === WebSocket.CONNECTING) socket.terminate();
       else socket.close();
     },

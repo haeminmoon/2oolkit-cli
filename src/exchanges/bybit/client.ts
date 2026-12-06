@@ -9,6 +9,7 @@ import { BybitEventApi } from './event';
 import { hedgePositionIdx } from './helpers';
 import { BybitRfqApi } from './rfq';
 import { buildRestAuthHeaders, buildSignedBody, buildSignedQuery, detectSignType, type BybitSignType } from './signing';
+import { hideFromInspection } from '../../core/inspect';
 import type {
   AccountInfo,
   ApiRateLimitSetItem,
@@ -224,6 +225,7 @@ export class BybitClient {
     private readonly creds: BybitCredentials = {},
     private readonly opts: BybitClientOptions = {},
   ) {
+    hideFromInspection(this, 'creds'); // not listed by console.log / JSON.stringify
     this.env = opts.env ?? 'mainnet';
     this.baseUrl = (opts.baseUrl ?? BYBIT_REST_URL[this.env]).replace(/\/+$/, '');
     this.recvWindow = opts.recvWindow ?? DEFAULT_RECV_WINDOW;

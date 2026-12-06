@@ -5,9 +5,11 @@
  */
 import { WebSocketServer } from 'ws';
 import { afterEach, describe, expect, it } from 'vitest';
+import { EventEmitter } from 'events';
 import * as fs from 'fs';
+import type { AddressInfo } from 'net';
 import * as path from 'path';
-import { guarded } from '../core/ws-guard';
+import { dropFurtherFrames, guarded } from '../core/ws-guard';
 import { ArcusWsClient } from '../exchanges/arcus/ws';
 import { BackpackWebSocket } from '../exchanges/backpack';
 import { GrvtWsClient } from '../exchanges/grvt/ws';
@@ -127,6 +129,74 @@ describe('every socket hands its frames to a guarded handler', () => {
     };
     walk(root);
     expect(bare).toEqual([]);
+  });
+});
+
+describe('a client that was closed handles no further frame', () => {
+  it('guarded: as a listener of a socket, it drops what the socket still delivers after dropFurtherFrames', () => {
+    const socket = new EventEmitter();
+    const other = new EventEmitter();
+    const seen: string[] = [];
+    socket.on('message', guarded((text: string) => void seen.push(`a:${text}`), () => undefined));
+    other.on('message', guarded((text: string) => void seen.push(`b:${text}`), () => undefined));
+    socket.emit('message', 'one');
+    dropFurtherFrames(socket);
+    socket.emit('message', 'two'); // on its way when the client was closed
+    other.emit('message', 'three'); // another socket is not affected
+    dropFurtherFrames(undefined);
+    expect(seen).toEqual(['a:one', 'b:three']);
+  });
+
+  it('real clients against a local server: a frame delivered after close() reaches no handler', async () => {
+    const server = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+    await new Promise<void>((resolve) => server.once('listening', () => resolve()));
+    const url = `ws://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    try {
+      const made: Array<{ name: string; client: { connect(): Promise<void>; close(): void }; socket: () => EventEmitter | undefined; method: string }> = [
+        (() => { const c = new OkxWebSocket({ url }); return { name: 'okx', client: c, socket: () => (c as unknown as { ws?: EventEmitter }).ws, method: 'onFrame' }; })(),
+        (() => { const c = new ArcusWsClient({ url }); return { name: 'arcus', client: c, socket: () => (c as unknown as { ws?: EventEmitter }).ws, method: 'handle' }; })(),
+        (() => { const c = new HyperliquidWsClient({ url, reconnect: false }); return { name: 'hyperliquid', client: c, socket: () => (c as unknown as { ws?: EventEmitter }).ws, method: 'handleRaw' }; })(),
+      ];
+      for (const { name, client, socket, method } of made) {
+        await client.connect();
+        const ws = socket()!;
+        expect(ws, name).toBeDefined();
+        const handled: string[] = [];
+        const target = client as unknown as Record<string, (text: string) => void>;
+        const original = target[method].bind(client);
+        target[method] = (text: string) => {
+          handled.push(text);
+          original(text);
+        };
+        ws.emit('message', Buffer.from('{"before":1}'));
+        client.close();
+        ws.emit('message', Buffer.from('{"after":1}')); // already on its way when close() was called
+        expect(handled, name).toEqual(['{"before":1}']);
+      }
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it('every client that registers a frame handler ends it in close(): by the guard, or by removing its listeners', () => {
+    const root = path.resolve(__dirname, '../exchanges');
+    const missing: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const file = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name !== '__tests__' && entry.name !== 'commands') walk(file);
+        } else if (entry.name.endsWith('.ts')) {
+          const text = fs.readFileSync(file, 'utf8');
+          if (!text.includes("on('message', guarded(")) continue;
+          // pacifica checks `closedByUser` in the handler itself (its frames are decoded asynchronously)
+          const ends = text.includes('dropFurtherFrames(') || text.includes('removeAllListeners()') || /if \(this\.closedByUser \|\| ws !== this\.ws\) return;/.test(text);
+          if (!ends) missing.push(path.relative(root, file));
+        }
+      }
+    };
+    walk(root);
+    expect(missing).toEqual([]);
   });
 });
 

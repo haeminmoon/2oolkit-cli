@@ -50,6 +50,7 @@ import {
 } from './session';
 import { GrvtSigner, expirationIn, randomNonce, type CurrencyMeta, type InstrumentMeta } from './signing';
 import { GrvtWsClient } from './ws';
+import { hideFromInspection } from '../../core/inspect';
 import type {
   GrvtAlgoOrder,
   GrvtAuthorizeBuilderRequest,
@@ -167,6 +168,7 @@ export class GrvtClient {
     private readonly creds: GrvtCredentials = {},
     private readonly opts: GrvtClientOptions = {},
   ) {
+    hideFromInspection(this, 'creds', 'session', 'signerInstance'); // not listed by console.log / JSON.stringify
     const base = GRVT_ENVIRONMENTS[resolveGrvtEnv(opts.env)];
     this.env = { ...base, ...opts.urls, name: base.name };
     this.broker = opts.broker ?? DEFAULT_BROKER;

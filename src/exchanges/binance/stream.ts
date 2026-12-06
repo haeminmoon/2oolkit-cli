@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 import WebSocket from 'ws';
 import { binanceHosts, type BinanceEnv } from './constants';
 import { canonicalFilter, signWsParams, type BinanceSigner } from './signing';
-import { guarded } from '../../core/ws-guard';
+import { dropFurtherFrames, guarded } from '../../core/ws-guard';
 import { quoteUnsafeIntegers } from './lossless-json';
 
 /**
@@ -148,6 +148,7 @@ export function openBinanceStream(url: string, handlers: BinanceStreamHandlers, 
     socket,
     send: (msg) => socket.send(JSON.stringify(msg)),
     close: () => {
+      dropFurtherFrames(socket);
       if (socket.readyState === WebSocket.CONNECTING || socket.readyState === WebSocket.OPEN) socket.close();
     },
     closed,

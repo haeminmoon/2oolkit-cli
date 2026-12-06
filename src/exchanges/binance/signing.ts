@@ -1,4 +1,5 @@
 import { createHmac, createPrivateKey, sign as cryptoSign, type KeyObject } from 'crypto';
+import { hideFromInspection } from '../../core/inspect';
 
 /**
  * Binance request signing (Spot "Request Security", Futures "SIGNED Endpoint Security").
@@ -28,6 +29,7 @@ export class BinanceSigner {
   private readonly key?: KeyObject;
 
   constructor(opts: BinanceSignerOptions) {
+    hideFromInspection(this, 'secret', 'key'); // not listed by console.log / JSON.stringify
     if (opts.privateKey) {
       this.key = toKeyObject(opts.privateKey, opts.privateKeyPassphrase);
       const t = this.key.asymmetricKeyType;

@@ -47,6 +47,7 @@ import type {
 } from './types';
 import { parseJsonLossless } from './json';
 import { openUpbitStream, type UpbitStream, type UpbitStreamHandlers } from './ws';
+import { hideFromInspection } from '../../core/inspect';
 
 export type { UpbitCandleUnit, UpbitOrderParams } from './types';
 
@@ -102,6 +103,7 @@ export class UpbitClient {
     private readonly creds: UpbitCredentials = {},
     options: string | UpbitClientOptions = {},
   ) {
+    hideFromInspection(this, 'creds'); // not listed by console.log / JSON.stringify
     const opts: UpbitClientOptions = typeof options === 'string' ? { baseUrl: options } : options;
     const region = opts.region ?? 'kr';
     if (!UPBIT_REST_HOSTS[region]) throw new ExchangeError('upbit', undefined, `unknown region "${region}" (kr, sg, id, th)`);

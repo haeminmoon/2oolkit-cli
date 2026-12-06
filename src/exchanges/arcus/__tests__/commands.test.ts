@@ -2,7 +2,7 @@ import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { exchange } from '..';
 import { describeKey } from '../commands/apikey';
-import { buildEntryTpsl, buildModifyParams, buildPlaceOrder, buildTpslLegs, normalizeOrderJson, scheduleDeadlineUs, toTif, toTpslType } from '../commands/order';
+import { buildEntryTpsl, buildModifyParams, buildPlaceOrder, buildTpslLegs, normalizeOrderJson, scheduleDeadlineUs, toTif, toTpslType, wsOutcome } from '../commands/order';
 import { buildCloseOrder } from '../commands/position';
 import { ndjsonLine } from '../commands/stream';
 import { unitsToQuantums, usdToQuantums } from '../commands/wallet';
@@ -245,5 +245,22 @@ describe('arcus CLI dry runs (no network, no credentials)', () => {
     out = [];
     const all = JSON.parse(await run('order', 'cancel-all', '-s', 'BTC-USD', '--json'));
     expect(all).toMatchObject({ action: 'order.cancelAll', request: { market: 'BTC-USD' } });
+  });
+});
+
+describe('arcus --ws: what the WebSocket order API answered', () => {
+  it('a refusal is an error with the exchange’s own reason, never a result that reads like a placed order', () => {
+    const done = { method: 'post', id: 1, status: 200, result: { orderId: 'o-1' } };
+    const accepted = { method: 'post', id: 2, status: 202, result: { orderId: 'o-2' } };
+    expect(wsOutcome(done)).toBe(done);
+    expect(wsOutcome(accepted)).toBe(accepted);
+    const refused = { method: 'post', id: 3, status: 422, error: { type: 'INSUFFICIENT_MARGIN', message: 'not enough margin for this order' } };
+    expect(() => wsOutcome(refused)).toThrow(/not enough margin for this order/);
+    try {
+      wsOutcome(refused);
+    } catch (err) {
+      expect(err).toMatchObject({ exchange: 'arcus', code: 'INSUFFICIENT_MARGIN', status: 422, data: refused });
+    }
+    expect(() => wsOutcome({ method: 'post', id: 4, status: 503 })).toThrow(/the WebSocket order API answered 503/);
   });
 });

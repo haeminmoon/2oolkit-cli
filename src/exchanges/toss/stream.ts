@@ -11,7 +11,8 @@ import type {
   TossStreamSubscription,
 } from './types';
 import { isKrSymbol } from './util';
-import { guarded } from '../../core/ws-guard';
+import { dropFurtherFrames, guarded } from '../../core/ws-guard';
+import { hideFromInspection } from '../../core/inspect';
 
 /**
  * Toss realtime WebSocket (AsyncAPI: https://openapi.tossinvest.com/openapi-docs/latest/asyncapi.json).
@@ -99,6 +100,7 @@ export class TossStream extends EventEmitter {
 
   constructor(opts: TossStreamOptions) {
     super();
+    hideFromInspection(this, 'tokens', 'token'); // not listed by console.log / JSON.stringify
     this.url = opts.url ?? TOSS_WS_URL;
     this.tokens = opts.tokens;
     this.pingIntervalMs = opts.pingIntervalMs ?? STREAM_PING_INTERVAL_MS;
@@ -159,6 +161,7 @@ export class TossStream extends EventEmitter {
     this.reconnectTimer = undefined;
     const ws = this.ws;
     this.ws = undefined;
+    dropFurtherFrames(ws);
     try {
       ws?.close(1000, 'client close');
     } catch {

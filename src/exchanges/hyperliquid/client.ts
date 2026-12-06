@@ -1,5 +1,6 @@
 import { HttpError, request } from '../../core/http';
 import { ExchangeError } from '../../core/errors';
+import { hideFromInspection } from '../../core/inspect';
 import {
   allStatusesFailed,
   builderWire,
@@ -124,6 +125,7 @@ export class HyperliquidClient {
   private perpDexsCache?: Promise<Array<{ name: string } | null>>;
 
   constructor(creds: HyperliquidCredentials = {}, opts: HyperliquidClientOptions = {}) {
+    hideFromInspection(this, 'privateKey'); // not listed by console.log / JSON.stringify
     this.opts = opts;
     this.env = opts.env ?? 'mainnet';
     if (!HYPERLIQUID_BASE_URLS[this.env]) throw new Error(`invalid env "${this.env}" (mainnet | testnet)`);

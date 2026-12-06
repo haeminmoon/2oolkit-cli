@@ -34,7 +34,8 @@ import type {
   QfexWsError,
 } from './types';
 import { stringifyWire } from './wire';
-import { guarded, isObject } from '../../core/ws-guard';
+import { dropFurtherFrames, guarded, isObject } from '../../core/ws-guard';
+import { hideFromInspection } from '../../core/inspect';
 
 /**
  * Authenticated trade WebSocket (wss://trade.qfex.com) — the only way to place, modify and cancel orders on QFEX.
@@ -267,6 +268,7 @@ export class QfexTradeSession extends EventEmitter {
 
   constructor(opts: QfexTradeSessionOptions) {
     super();
+    hideFromInspection(this, 'opts'); // not listed by console.log / JSON.stringify
     if (!opts.apiKey || !opts.secretKey) throw new QfexValidationError('QFEX apiKey and secretKey are required for the trade WebSocket');
     this.opts = { connectTimeoutMs: 20_000, requestTimeoutMs: 15_000, staleTimeoutMs: 45_000, autoReconnect: false, ...opts };
     this.channels = new Set(opts.channels ?? []);
@@ -327,6 +329,7 @@ export class QfexTradeSession extends EventEmitter {
       this.state = 'closed';
       return;
     }
+    dropFurtherFrames(ws);
     await new Promise<void>((resolve) => {
       const done = () => {
         clearTimeout(force);

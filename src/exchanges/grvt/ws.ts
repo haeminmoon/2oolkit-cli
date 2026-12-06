@@ -1,6 +1,6 @@
 import WebSocket from 'ws';
 import { ExchangeError } from '../../core/errors';
-import { guarded, isObject } from '../../core/ws-guard';
+import { dropFurtherFrames, guarded, isObject } from '../../core/ws-guard';
 
 /**
  * GRVT WebSocket (JSON-RPC 2.0 over `wss://<gateway>/ws/full`; docs: WebSocket guide).
@@ -141,7 +141,7 @@ export class GrvtWsClient {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error(`WebSocket request timed out: ${method}`));
+        reject(new Error(`WebSocket request timed out: ${method} — its outcome is unknown: an order or a cancel in it may have taken effect. Check open orders and positions before sending it again`));
       }, this.opts.requestTimeoutMs ?? 10_000);
       this.pending.set(id, { resolve, reject, timer });
       ws.send(JSON.stringify({ jsonrpc: '2.0', method, params, id }));
@@ -149,6 +149,7 @@ export class GrvtWsClient {
   }
 
   close(): void {
+    dropFurtherFrames(this.ws);
     if (this.pingTimer) clearInterval(this.pingTimer);
     this.ws?.close();
   }

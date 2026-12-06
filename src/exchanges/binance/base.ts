@@ -3,6 +3,7 @@ import { HttpError, requestRaw, type HttpMethod } from '../../core/http';
 import { binanceHosts, type BinanceEnv, type BinanceHosts } from './constants';
 import { parseJsonLossless } from './lossless-json';
 import { BinanceSigner, encodeParams, signQuery, signQueryAndBody, type BinanceParams } from './signing';
+import { hideFromInspection } from '../../core/inspect';
 
 /**
  * Shared REST transport for every Binance product client.
@@ -81,6 +82,7 @@ export abstract class BinanceRestBase {
     /** Path of this API's server-time endpoint (for `syncTime`). */
     protected readonly timePath: string,
   ) {
+    hideFromInspection(this, 'creds', 'signer'); // not listed by console.log / JSON.stringify
     this.env = opts.env ?? 'prod';
     this.hosts = binanceHosts(this.env);
     this.baseUrl = (opts.baseUrl ?? defaultBaseUrl(this.hosts)).replace(/\/+$/, '');

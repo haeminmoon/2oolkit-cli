@@ -15,6 +15,7 @@ import {
 } from './constants';
 import { buildSortedQuery, flipsterAuthHeaders, type FlipsterAuthHeaders } from './signing';
 import { FlipsterStream, type FlipsterStreamOptions } from './ws';
+import { hideFromInspection } from '../../core/inspect';
 import type {
   AccountInfo,
   AdjustMarginRequest,
@@ -172,6 +173,7 @@ export class FlipsterClient {
     private readonly creds: FlipsterCredentials = {},
     opts: FlipsterClientOptions = {},
   ) {
+    hideFromInspection(this, 'creds'); // not listed by console.log / JSON.stringify
     this.baseUrl = (opts.baseUrl ?? FLIPSTER_BASE_URL).replace(/\/+$/, '');
     this.wsUrl = opts.wsUrl ?? FLIPSTER_WS_URL;
     this.expiresOffsetSec = opts.expiresOffsetSec ?? DEFAULT_EXPIRES_OFFSET_SEC;

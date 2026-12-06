@@ -5,8 +5,9 @@ import { binanceHosts, type BinanceEnv } from './constants';
 import type { CmAlgoOrderParams, CmModifyOrderParams, CmNewOrderParams } from './coinm';
 import type { UmAlgoOrderParams, UmModifyOrderParams, UmNewOrderParams } from './futures';
 import { BinanceSigner, canonicalFilter, signWsParams, type BinanceParams } from './signing';
-import { guarded } from '../../core/ws-guard';
+import { dropFurtherFrames, guarded } from '../../core/ws-guard';
 import { quoteUnsafeIntegers } from './lossless-json';
+import { hideFromInspection } from '../../core/inspect';
 import type {
   SpotCancelReplaceParams, SpotLegacyOcoParams, SpotNewOrderParams, SpotOcoListParams, SpotOpoListParams, SpotOpocoListParams,
   SpotOtoListParams, SpotOtocoListParams, SpotSorOrderParams, SpotSymbolStatus,
@@ -145,6 +146,7 @@ export class BinanceWsApi {
     protected readonly creds: BinanceCredentials = {},
     protected readonly opts: BinanceWsApiOptions = {},
   ) {
+    hideFromInspection(this, 'creds', 'signer'); // not listed by console.log / JSON.stringify
     this.env = opts.env ?? 'prod';
     this.methods = WS_API_METHODS[product];
     const base = opts.url ?? wsApiUrl(product, this.env);
@@ -228,7 +230,7 @@ export class BinanceWsApi {
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(frame.id);
-        reject(new BinanceApiError(undefined, `WebSocket API request timed out: ${method}`, undefined));
+        reject(new BinanceApiError(undefined, `WebSocket API request timed out: ${method} — its outcome is unknown: an order or a cancel in it may have taken effect. Check open orders and positions before sending it again`, undefined));
       }, this.opts.timeoutMs ?? 30_000);
       this.pending.set(frame.id, { method, resolve: resolve as (v: unknown) => void, reject, timer });
       this.socket!.send(JSON.stringify(frame));
@@ -242,6 +244,7 @@ export class BinanceWsApi {
 
   close(): void {
     const s = this.socket;
+    dropFurtherFrames(s);
     if (s && (s.readyState === WebSocket.OPEN || s.readyState === WebSocket.CONNECTING)) s.close();
   }
 

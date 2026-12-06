@@ -15,6 +15,7 @@ import {
 import * as R from './requests';
 import type * as T from './types';
 import { createKeypairSigner, signPayload, type PacificaSigner } from './signing';
+import { hideFromInspection } from '../../core/inspect';
 import {
   computeUnitPriceInstruction,
   depositAccounts,
@@ -110,6 +111,7 @@ export class PacificaClient {
     private readonly creds: PacificaCredentials = {},
     private readonly opts: PacificaClientOptions = {},
   ) {
+    hideFromInspection(this, 'creds', 'ctx', 'mainSignerCache'); // not listed by console.log / JSON.stringify
     this.env = opts.env ?? 'mainnet';
     this.baseUrl = (opts.baseUrl ?? PACIFICA_REST_URLS[this.env]).replace(/\/+$/, '');
   }

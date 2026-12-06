@@ -43,6 +43,7 @@ import type {
   BithumbWithdrawCoinParams,
 } from './types';
 import { openBithumbStream, type BithumbStream, type BithumbStreamHandlers } from './ws';
+import { hideFromInspection } from '../../core/inspect';
 
 /**
  * Bithumb REST client — Open API v2.1.5 (JWT) plus the legacy API 1.0 (HMAC) endpoints that have
@@ -83,6 +84,7 @@ export class BithumbClient {
     private readonly creds: BithumbCredentials = {},
     options: string | BithumbClientOptions = {},
   ) {
+    hideFromInspection(this, 'creds'); // not listed by console.log / JSON.stringify
     const opts: BithumbClientOptions = typeof options === 'string' ? { baseUrl: options } : options;
     this.baseUrl = (opts.baseUrl ?? BITHUMB_BASE_URL).replace(/\/+$/, '');
     this.wsBaseUrl = (opts.wsBaseUrl ?? BITHUMB_WS_BASE_URL).replace(/\/+$/, '');

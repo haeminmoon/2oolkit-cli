@@ -8,7 +8,9 @@
  * not throw out of the callback either).
  */
 export function guarded<A extends unknown[]>(handle: (...args: A) => void, report: (err: Error) => void): (...args: A) => void {
-  return (...args: A) => {
+  // A regular function, not an arrow: as an event listener its `this` is the socket it was registered on.
+  return function (this: unknown, ...args: A): void {
+    if (typeof this === 'object' && this !== null && CLOSED.has(this)) return; // the client was closed: see dropFurtherFrames
     try {
       handle(...args);
     } catch (err) {
@@ -19,6 +21,17 @@ export function guarded<A extends unknown[]>(handle: (...args: A) => void, repor
       }
     }
   };
+}
+
+const CLOSED = new WeakSet<object>();
+
+/**
+ * Called by a client's `close()` with its socket. Closing takes a moment and frames already on their way still
+ * arrive; a caller that closed a client is done with it, and a handler running after that would touch state the
+ * caller believes is at rest. From here on the socket's guarded handler drops them.
+ */
+export function dropFurtherFrames(socket: object | null | undefined): void {
+  if (socket) CLOSED.add(socket);
 }
 
 /** A decoded frame a handler may reach into: JSON `null`, numbers, strings and booleans are valid JSON and are not. */

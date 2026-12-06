@@ -240,7 +240,7 @@ export class PacificaWsClient extends EventEmitter {
     return new Promise<PacificaWsResponse>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error(`Pacifica WS request ${type} timed out`));
+        reject(new Error(`Pacifica WS request ${type} timed out — its outcome is unknown: an order or a cancel in it may have taken effect. Check open orders and positions before sending it again`));
       }, this.opts.requestTimeoutMs ?? 15_000);
       this.pending.set(id, { resolve, reject, timer });
       this.sendJson({ id, params: { [type]: body } });

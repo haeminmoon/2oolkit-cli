@@ -10,6 +10,7 @@ import {
   type VariationalEnv,
 } from './constants';
 import { parseSeed, privateKeyFromSeed, publicKeyFromPrivate, signRequest } from './signing';
+import { hideFromInspection } from '../../core/inspect';
 import type {
   Account,
   ApiStatusResponse,
@@ -147,6 +148,7 @@ export class VariationalClient {
     private readonly creds: VariationalCredentials = {},
     opts: VariationalClientOptions = {},
   ) {
+    hideFromInspection(this, 'creds', 'key'); // not listed by console.log / JSON.stringify
     this.env = opts.env ?? 'mainnet';
     if (!VARIATIONAL_API_URLS[this.env]) throw new Error(`Variational env must be mainnet or testnet, got "${this.env}"`);
     this.baseUrl = (opts.baseUrl ?? VARIATIONAL_API_URLS[this.env]).replace(/\/+$/, '');

@@ -11,7 +11,7 @@
 import WebSocket from 'ws';
 import { ARCUS_WS_URL, type ArcusEnv, type WsChannel, type WsGetType } from './constants';
 import type { ArcusWsSignedRequest } from './client';
-import { guarded, isObject } from '../../core/ws-guard';
+import { dropFurtherFrames, guarded, isObject } from '../../core/ws-guard';
 
 export interface ArcusWsSubscribeOptions {
   /** Price levels per side, 1–100 (l2Orderbook / l2OrderbookUpdates). */
@@ -159,6 +159,7 @@ export class ArcusWsClient {
   }
 
   close(): void {
+    dropFurtherFrames(this.ws);
     this.ws?.close();
   }
 
@@ -166,7 +167,7 @@ export class ArcusWsClient {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error(`WebSocket RPC ${id} timed out after ${this.rpcTimeoutMs} ms (an id-less error frame may have been sent)`));
+        reject(new Error(`WebSocket RPC ${id} timed out after ${this.rpcTimeoutMs} ms (an id-less error frame may have been sent) — its outcome is unknown: an order or a cancel in it may have taken effect. Check open orders and positions before sending it again`));
       }, this.rpcTimeoutMs);
       this.pending.set(id, { resolve, reject, timer });
       try {

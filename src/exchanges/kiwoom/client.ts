@@ -50,6 +50,7 @@ import { findEndpoint, type KiwoomEndpoint } from './endpoints';
 import { KiwoomRealtime, type KiwoomRealtimeOptions } from './realtime';
 import { credentialFingerprint, isTokenStale, MemoryTokenStore, parseKiwoomExpiry, type KiwoomToken, type KiwoomTokenStore } from './token';
 import type { KiwoomCallOptions, KiwoomEnv, KiwoomPage, KiwoomPagedResult, KiwoomPayload } from './types';
+import { hideFromInspection } from '../../core/inspect';
 
 /**
  * Kiwoom Securities REST client (국내주식 + 미국주식, 실전/모의).
@@ -146,6 +147,7 @@ export class KiwoomClient extends KiwoomApiMethods {
     options: KiwoomClientOptions = {},
   ) {
     super();
+    hideFromInspection(this, 'creds', 'memo'); // not listed by console.log / JSON.stringify
     this.opts = { ...DEFAULTS, ...stripUndefined(options) };
     this.env = options.env ?? 'real';
     if (!KIWOOM_REST_URLS[this.env]) throw new Error(`Invalid Kiwoom env "${String(this.env)}" (real | mock)`);

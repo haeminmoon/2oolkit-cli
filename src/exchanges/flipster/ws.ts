@@ -4,7 +4,8 @@ import { ActionableError } from '../../core/errors';
 import { DEFAULT_EXPIRES_OFFSET_SEC, FLIPSTER_WS_PATH, FLIPSTER_WS_URL, KLINE_INTERVALS } from './constants';
 import { flipsterAuthHeaders } from './signing';
 import type { FlipsterCredentials, KlineInterval, StreamMessage } from './types';
-import { guarded } from '../../core/ws-guard';
+import { dropFurtherFrames, guarded } from '../../core/ws-guard';
+import { hideFromInspection } from '../../core/inspect';
 
 /**
  * Flipster WebSocket client (wss://trading-api.flipster.io/api/v1/stream).
@@ -85,6 +86,7 @@ export class FlipsterStream extends EventEmitter {
     opts: FlipsterStreamOptions = {},
   ) {
     super();
+    hideFromInspection(this, 'creds'); // not listed by console.log / JSON.stringify
     this.opts = {
       url: opts.url ?? FLIPSTER_WS_URL,
       expiresOffsetSec: opts.expiresOffsetSec ?? DEFAULT_EXPIRES_OFFSET_SEC,
@@ -184,6 +186,7 @@ export class FlipsterStream extends EventEmitter {
 
   close(): void {
     this.closedByUser = true;
+    dropFurtherFrames(this.ws);
     this.stopHeartbeat();
     this.ws?.close();
   }

@@ -6,6 +6,7 @@ import { TOKEN_REFRESH_MARGIN_MS, TOSS_TOKEN_PATH } from './constants';
 import { TossApiError, toTossError } from './errors';
 import { retryDelay } from './rate-limit';
 import type { TossOAuth2TokenResponse } from './types';
+import { hideFromInspection } from '../../core/inspect';
 
 /**
  * OAuth2 client-credentials tokens for the Toss Open API.
@@ -180,6 +181,7 @@ export class TossTokenManager {
   private readonly issue: typeof issueToken;
 
   constructor(private readonly opts: TossTokenManagerOptions) {
+    hideFromInspection(this, 'opts'); // not listed by console.log / JSON.stringify
     this.store = opts.store ?? new MemoryTokenStore();
     this.marginMs = opts.marginMs ?? TOKEN_REFRESH_MARGIN_MS;
     this.now = opts.now ?? Date.now;

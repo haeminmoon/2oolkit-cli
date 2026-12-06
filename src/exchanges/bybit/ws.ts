@@ -3,7 +3,8 @@ import WebSocket from 'ws';
 import { BYBIT_WS_HOST, DEFAULT_RECV_WINDOW, type BybitEnv } from './constants';
 import { buildWsAuthMessage, type BybitSignType } from './signing';
 import type { BybitWsTradeOp, BybitWsTradeRequest } from './types';
-import { guarded } from '../../core/ws-guard';
+import { dropFurtherFrames, guarded } from '../../core/ws-guard';
+import { hideFromInspection } from '../../core/inspect';
 
 /**
  * Bybit V5 WebSocket (docs /v5/ws/connect, /v5/websocket/*).
@@ -139,6 +140,7 @@ export class BybitWebSocket extends EventEmitter {
 
   constructor(private readonly opts: BybitWebSocketOptions) {
     super();
+    hideFromInspection(this, 'opts'); // not listed by console.log / JSON.stringify
     this.url = opts.url ?? bybitWsUrl(opts.env ?? 'mainnet', opts.channel, { host: opts.host, maxActiveTime: opts.maxActiveTime });
   }
 
@@ -279,6 +281,7 @@ export class BybitWebSocket extends EventEmitter {
 
   close(): void {
     this.closedByUser = true;
+    dropFurtherFrames(this.ws);
     this.stopPing();
     this.ws?.close();
   }

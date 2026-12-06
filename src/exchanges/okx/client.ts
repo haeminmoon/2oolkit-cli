@@ -55,6 +55,7 @@ import type {
   OkxWsMessage,
 } from './types';
 import * as units from './units';
+import { hideFromInspection } from '../../core/inspect';
 
 /**
  * OKX V5 REST client — spot, margin, perpetual/expiry futures, funding, sub-accounts.
@@ -163,6 +164,7 @@ export class OkxClient {
     private readonly creds: OkxCredentials = {},
     opts: OkxClientOptions = {},
   ) {
+    hideFromInspection(this, 'creds'); // not listed by console.log / JSON.stringify
     this.env = opts.env ?? 'live';
     this.baseUrl = (opts.baseUrl ?? OKX_REST_URL).replace(/\/+$/, '');
     this.wsBaseUrl = opts.wsBaseUrl?.replace(/\/+$/, '');

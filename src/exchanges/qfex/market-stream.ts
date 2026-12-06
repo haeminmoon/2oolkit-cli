@@ -2,7 +2,7 @@ import { EventEmitter } from 'events';
 import WebSocket from 'ws';
 import { QFEX_ENDPOINTS, type QfexCandleResolution, type QfexMdsChannel } from './constants';
 import { QfexDisconnectedError, QfexTimeoutError } from './errors';
-import { guarded } from '../../core/ws-guard';
+import { dropFurtherFrames, guarded } from '../../core/ws-guard';
 
 /**
  * Public market-data WebSocket (wss://mds.qfex.com). No authentication.
@@ -123,6 +123,7 @@ export class QfexMarketStream extends EventEmitter {
     if (this.watchdog) clearInterval(this.watchdog);
     const ws = this.ws;
     if (!ws) return;
+    dropFurtherFrames(ws);
     await new Promise<void>((resolve) => {
       const force = setTimeout(() => {
         try {

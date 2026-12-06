@@ -1,6 +1,6 @@
 import { type Command, InvalidArgumentError } from 'commander';
 import { action, confirmWrite, oneOf, parseDecimal, parseInteger, parseJson, parseList, parseTime, readCommand, readInputFile, writeCommand } from '../../../core/cli';
-import { ActionableError } from '../../../core/errors';
+import { ActionableError, ExchangeError } from '../../../core/errors';
 import type { ArcusClient } from '../client';
 import {
   BATCH_GROUPINGS,
@@ -254,10 +254,22 @@ export async function postViaWs(client: ArcusClient, type: WsPostType, params: u
   const ws = new ArcusWsClient({ env: client.env });
   await ws.connect();
   try {
-    return await ws.post(request);
+    return wsOutcome(await ws.post(request));
   } finally {
     ws.close();
   }
+}
+
+/**
+ * The reply of the WebSocket order API as a command result. The reply carries its own status: 200 done, 202
+ * accepted, 4xx / 5xx refused. A refusal is an error like the same refusal over REST — printed as one, with a
+ * non-zero exit code — and never a result that reads as if the order were placed.
+ */
+export function wsOutcome<T extends { status: number; error?: { type?: string; message?: string } }>(reply: T): T {
+  if (typeof reply?.status === 'number' && reply.status >= 400) {
+    throw new ExchangeError(ID, reply.error?.type ?? reply.status, reply.error?.message ?? `the WebSocket order API answered ${reply.status}`, reply, reply.status);
+  }
+  return reply;
 }
 
 const wsOption = (cmd: Command) => cmd.option('--ws', 'send over the WebSocket order API instead of REST');

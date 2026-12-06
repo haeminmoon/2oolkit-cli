@@ -3,7 +3,8 @@ import WebSocket from 'ws';
 import { OKX_WS_BUSINESS_CHANNELS, OKX_WS_BUSINESS_LOGIN_CHANNELS, OKX_WS_PRIVATE_CHANNELS } from './constants';
 import { okxWsLoginArgs, type OkxAuthCredentials } from './signing';
 import type { OkxWsArg } from './types';
-import { guarded, isObject } from '../../core/ws-guard';
+import { dropFurtherFrames, guarded, isObject } from '../../core/ws-guard';
+import { hideFromInspection } from '../../core/inspect';
 
 /**
  * Minimal OKX V5 WebSocket client (https://www.okx.com/docs-v5/en/#overview-websocket).
@@ -83,6 +84,7 @@ export class OkxWebSocket extends EventEmitter {
 
   constructor(private readonly opts: OkxWebSocketOptions) {
     super();
+    hideFromInspection(this, 'opts'); // not listed by console.log / JSON.stringify
     this.pingIntervalMs = opts.pingIntervalMs ?? 20_000;
     this.requestTimeoutMs = opts.requestTimeoutMs ?? 10_000;
   }
@@ -162,6 +164,7 @@ export class OkxWebSocket extends EventEmitter {
   }
 
   close(): void {
+    dropFurtherFrames(this.ws);
     this.disarmPing();
     this.ws?.close();
   }
@@ -171,7 +174,7 @@ export class OkxWebSocket extends EventEmitter {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error(`OKX WebSocket ${String(msg.op)} timed out`));
+        reject(new Error(`OKX WebSocket ${String(msg.op)} timed out — its outcome is unknown: an order or a cancel in it may have taken effect. Check open orders and positions before sending it again`));
       }, this.requestTimeoutMs);
       this.pending.set(id, { resolve, reject, timer });
       try {
