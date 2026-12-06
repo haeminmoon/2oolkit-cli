@@ -108,7 +108,7 @@ describe('kiwoom token', () => {
     const t: KiwoomToken = { token: 'abc', tokenType: 'bearer', expiresDt: '20991231235959', expiresAt: 4102444799000, env: 'real', issuedAt: 1 };
     store.save('k', t);
     expect(new FileTokenStore(file).load('k')).toEqual(t);
-    expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+    if (process.platform !== 'win32') expect(fs.statSync(file).mode & 0o777).toBe(0o600);
     store.clear('k');
     expect(store.load('k')).toBeUndefined();
     fs.writeFileSync(file, 'not json');

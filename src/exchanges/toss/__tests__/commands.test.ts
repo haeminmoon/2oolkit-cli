@@ -178,7 +178,7 @@ describe('toss CLI reads', () => {
     expect(calls[1].url).toBe('https://openapi.tossinvest.com/api/v1/prices?symbols=005930%2CAAPL');
     expect(calls[1].headers.Authorization).toBe('Bearer AT');
     const file = path.join(home, 'cache', 'toss-token.json');
-    expect((fs.statSync(file).mode & 0o777).toString(8)).toBe('600');
+    if (process.platform !== 'win32') expect((fs.statSync(file).mode & 0o777).toString(8)).toBe('600');
     out = [];
     expect(await cli('auth', 'status', '--json')).toBe(0);
     expect(json()).toMatchObject({ cached: true, valid: true, tokenType: 'Bearer' });

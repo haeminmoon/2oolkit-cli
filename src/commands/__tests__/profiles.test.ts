@@ -167,7 +167,7 @@ describe('2oolkit profiles (keychain backend, fake security runner)', () => {
     expect(plan.imports.every((r: { replaces: boolean }) => r.replaces === false)).toBe(true);
     expect(plan.unmappedVariables).toEqual(['SOME_OTHER_TOOL_TOKEN']);
     expect(plan.incompleteProfiles).toEqual([]);
-    expect(plan.warnings[0]).toMatch(/readable by other users \(mode 644\)/);
+    if (process.platform !== 'win32') expect(plan.warnings[0]).toMatch(/readable by other users \(mode 644\)/);
     expectNoValuePrinted();
     expect(kc.items.size).toBe(0);
     expect(fs.existsSync(path.join(tmp, 'home', 'config.json'))).toBe(false);

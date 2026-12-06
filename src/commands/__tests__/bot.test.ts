@@ -140,7 +140,7 @@ describe('2oolkit bot: strategies', () => {
   });
 });
 
-describe.skipIf(process.platform === 'win32')('2oolkit bot: a bot from definition to removal', () => {
+describe('2oolkit bot: a bot from definition to removal', () => {
   beforeEach(async () => {
     await install();
     addOkxProfile('main', KEYS.main);

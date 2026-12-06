@@ -36,7 +36,8 @@ src/
 │   ├── errors.ts          ActionableError (user-fixable, with hint), ExchangeError(exchange, code, msg, data, status), handleError()
 │   ├── config.ts          ~/.2oolkit/config.json (0600), profiles (`<exchange>:<name>` sections), env overrides for the default
 │   │                      profile; resolveCredentials()/requireCredentials(); getConfigDir(); maskSecret()/maskId()
-│   ├── secrets.ts         secret store: macOS login Keychain via `/usr/bin/security` (value on stdin), else the config file
+│   ├── secrets.ts         secret store: macOS login Keychain via `/usr/bin/security` (value on stdin), Windows data protection
+│   │                      (`dpapi.ts`: PowerShell, value on stdin, ciphertext in `secrets.dpapi.json`), else the config file
 │   ├── cli.ts             readCommand/writeCommand/action/confirmWrite (+ `redact` for secrets in previews, profile line) + parsers
 │   ├── output.ts          table / --json output
 │   ├── jwt.ts             HS256/384/512 JWT, sha512Hex, uuid
@@ -95,10 +96,15 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   named profile (`--profile`, `TOOLKIT_PROFILE=okx:corp,lighter:bot1`) ignores env vars, and an unknown one is an error,
   never a fall-back to another account. Always resolve through `resolveCredentials` / `requireCredentials` (they apply
   the active profile); a command must not read a credential from `process.env` itself.
-- Sensitive settings = every `secret: true` spec plus key identifiers (`isSensitiveSpec`). On macOS they live in the
-  login Keychain (`@keychain` marker in the file) and are fetched lazily, the first time the property is read — so
-  don't spread or serialise a credentials object in a path that does not sign. Status output (`credentialSource`,
-  `profiles list`, `exchanges`) checks existence only.
+- Sensitive settings = every `secret: true` spec plus key identifiers (`isSensitiveSpec`). They live in the secret
+  store of the machine — macOS: the login Keychain (`@keychain` marker in the file); Windows: encrypted under the
+  signed-in account by Windows data protection (`@dpapi` marker, ciphertext in `secrets.dpapi.json`); Linux: the config
+  file — and are fetched lazily, the first time the property is read, so don't spread or serialise a credentials
+  object in a path that does not sign. The marker names the store (`markStore`): code asks the marker, never the
+  platform. Status output (`credentialSource`, `profiles list`, `exchanges`) checks existence only.
+- Windows store (`core/dpapi.ts`): the value reaches PowerShell inside a script on stdin, never on a command line;
+  every write is decrypted again and compared before it is kept; an error carries the exception's type name only.
+  `dpapi.test.ts` runs the store logic everywhere against a stand-in and the real encryption on Windows (CI).
 - Flag every secret `secret: true` in `credentials.ts` (a test checks key names that look secret). Show a secret with
   `maskSecret` (nothing of it) and a key id with `maskId`; hints say `2oolkit config set <ex> <key>` with no value
   placeholder (the value is typed hidden or piped, never an argument).
@@ -232,7 +238,8 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
 
 ## Decisions
 - No license or registration gates: the CLI never checks a 2oolkit license or referral registration.
-- Keys stay on the user's machine: OS keychain where there is one (macOS today), otherwise the 0600 config file. No
+- Keys stay on the user's machine: the operating system's secret store where there is one (macOS Keychain, Windows
+  data protection), otherwise the 0600 config file. No
   hosted service ever holds a user's keys, and nothing in the CLI prints a stored secret.
 - AI access is local stdio MCP only (`2oolkit mcp`, or `ssh host 2oolkit mcp` for a server): read-only by default,
   orders/positions behind preview + token, no funds operations, no key value in or out of a tool, no HTTP endpoint for

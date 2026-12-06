@@ -100,7 +100,7 @@ describe('bot launch: what the process is given', () => {
   });
 });
 
-describe.skipIf(process.platform === 'win32')('bot launch: a real process (stand-in runtime)', () => {
+describe('bot launch: a real process (stand-in runtime)', () => {
   let runtime: InstalledRuntime;
   beforeEach(async () => {
     runtime = await installFakeRuntime();

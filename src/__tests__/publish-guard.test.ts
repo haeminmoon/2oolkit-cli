@@ -114,7 +114,7 @@ describe.skipIf(!fs.existsSync(path.join(ROOT, '.git')))('publish guard: this re
   });
 
   it('the ignore file keeps credential files out as well', () => {
-    const ignore = fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8').split('\n');
+    const ignore = fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8').split(/\r?\n/);
     for (const pattern of ['.env', '.env.*', '*.env', '*.pem', '*.key', '.npmrc', 'private/', 'CLAUDE.local.md']) expect(ignore, pattern).toContain(pattern);
   });
 

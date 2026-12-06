@@ -56,7 +56,7 @@ describe('token stores', () => {
     expect(s.load('a')).toBeUndefined();
     s.save(token('a', 'x', 123));
     s.save(token('b', 'y', 456));
-    expect((fs.statSync(file).mode & 0o777).toString(8)).toBe('600');
+    if (process.platform !== 'win32') expect((fs.statSync(file).mode & 0o777).toString(8)).toBe('600');
     expect(new FileTokenStore(file).load('b')).toEqual(token('b', 'y', 456));
     s.clear('a');
     expect(s.load('a')).toBeUndefined();

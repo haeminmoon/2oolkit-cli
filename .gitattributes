@@ -1,0 +1,2 @@
+# One line ending everywhere: a Windows checkout must not turn the hooks, the fixtures or the generated files into CRLF.
+* text=auto eol=lf

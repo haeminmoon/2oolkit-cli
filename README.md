@@ -40,10 +40,17 @@ and the one-time setup before anything is sent.
 
 ## Credentials & profiles
 
-Keys never leave this machine. On macOS, secrets and API-key ids are stored in the login Keychain and
-`~/.2oolkit/config.json` (0600) keeps only non-secret settings plus a `@keychain` marker; on Linux and Windows
-everything is in that file. Market data never needs credentials (except exchanges whose API requires a key for
-everything, e.g. Flipster, Kiwoom, Toss).
+Keys never leave this machine. Secrets and API-key ids go to the secret store of the operating system, and
+`~/.2oolkit/config.json` (0600) keeps only non-secret settings plus a marker:
+
+| | where secrets are kept |
+|---|---|
+| macOS | the login Keychain (`@keychain` marker) |
+| Windows | encrypted for the signed-in Windows account by Windows data protection, in `secrets.dpapi.json` next to the config file (`@dpapi` marker) |
+| Linux | the config file itself (0600) |
+
+Market data never needs credentials (except exchanges whose API requires a key for everything, e.g. Flipster,
+Kiwoom, Toss).
 
 ```bash
 2oolkit setup                                    # register keys on a page in your browser (see below)
@@ -62,17 +69,17 @@ pbpaste | 2oolkit config set okx secretKey       # or piped in; `< key.pem` stor
 2oolkit config set okx apiKey --profile corp     # or in a .env: OKX_API_KEY_CORP=…, OKX_API_KEY_2=… → okx:corp, okx:2
 2oolkit okx --profile corp account balance       # -P corp; or TOOLKIT_PROFILE=okx:corp (comma-separated per exchange)
 2oolkit profiles rename okx:2 sub --yes
-2oolkit profiles remove okx:sub --yes            # deletes its keychain items too
+2oolkit profiles remove okx:sub --yes            # deletes what the secret store holds for it too
 ```
 
 - The `default` profile resolves each setting as environment variable (e.g. `OKX_API_KEY`) → stored value → default.
   A named profile ignores environment variables, so keys exported in a shell cannot leak into another account, and
   a profile that does not exist is an error — never a silent fall-back to the default account.
 - When an exchange has more than one profile, every write preview shows the profile it would use.
-- A secret is read from the keychain only when a command actually uses it; public market data never does.
+- A secret is read from the secret store only when a command actually uses it; public market data never does.
   `config` and `profiles` never print any part of a stored secret (key ids show their first and last four characters).
-- `2oolkit profiles secure --yes` moves keys that an older config file holds in plain text into the keychain.
-- `TOOLKIT_HOME` changes the directory; `TOOLKIT_SECRET_STORE=file|keychain` overrides where secrets go.
+- `2oolkit profiles secure --yes` moves keys that an older config file holds in plain text into the secret store.
+- `TOOLKIT_HOME` changes the directory; `TOOLKIT_SECRET_STORE=file|keychain|dpapi` overrides where secrets go.
 
 **`2oolkit setup [exchange] [--profile <name>]`** opens a key registration page in the default browser: pick the
 exchange and account, paste the keys, press Save. The page is served by the CLI itself on `127.0.0.1` (random port,
@@ -80,9 +87,9 @@ one-time token, closes on Done or after 10 idle minutes) and loads nothing from 
 straight to the secret store. It can add, replace and delete keys but never shows a stored one. On a machine without
 a browser use `config set`, or `2oolkit setup --no-open --port 8765` through an SSH tunnel (`ssh -L 8765:127.0.0.1:8765`).
 
-What the keychain buys: no plaintext keys on disk (backups, synced folders, an accidentally committed file) and no
-access while the keychain is locked. What it does not: a program already running as your user can ask the keychain
-the same way this CLI does. Give API keys the narrowest permissions the exchange offers (no withdrawal, IP allowlist).
+What the secret store buys: no plaintext keys on disk (backups, synced folders, an accidentally committed file, a
+copied profile folder), and on macOS no access while the keychain is locked. What it does not: a program already
+running as your user can ask the store the same way this CLI does. Give API keys the narrowest permissions the exchange offers (no withdrawal, IP allowlist).
 
 ## Safety
 

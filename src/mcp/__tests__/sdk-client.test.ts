@@ -128,7 +128,7 @@ describe('2oolkit mcp with the reference client', () => {
  * Bots through the real server: the stand-in runtime (see the bot fixture) installed into a scratch home with two
  * made-up OKX accounts. Every step runs the real CLI in a child process, which starts and stops a real process.
  */
-describe.skipIf(process.platform === 'win32')('2oolkit mcp bots with the reference client', () => {
+describe('2oolkit mcp bots with the reference client', () => {
   const SECRETS = [...Object.values(KEYS.main), ...Object.values(KEYS.sub1)];
   let home: string;
   let client: Client;
