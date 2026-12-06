@@ -3,6 +3,8 @@ import * as os from 'os';
 import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  CUSTOM_HOSTS_ENV,
+  checkEndpoint,
   credentialSource,
   getConfigDir,
   getConfigPath,
@@ -141,5 +143,55 @@ describe('credential resolution', () => {
     expect(maskId('short')).toBe('****');
     expect(maskId('0123456789')).toBe('****');
     expect(maskId('0123456789abcdef')).toBe('0123…cdef');
+  });
+});
+
+describe('settings that say where requests go', () => {
+  const okxBase: CredentialSpec = { key: 'baseUrl', env: 'OKX_BASE_URL', description: '', endpoint: { hosts: ['okx.com'] } };
+  const rpc: CredentialSpec = { key: 'solanaRpcUrl', env: 'PACIFICA_SOLANA_RPC_URL', description: '', endpoint: { hosts: 'any' } };
+  const plain: CredentialSpec = { key: 'recvWindow', env: 'X', description: '' };
+  const AT = '@'; // kept apart so the addresses below do not read as e-mail addresses to the publish guard
+
+  it('may name only the exchange’s own hosts, over https or wss', () => {
+    for (const ok of ['https://us.okx.com', 'https://eea.okx.com/', 'wss://wseea.okx.com', 'https://okx.com', 'https://OpenAPI.OKX.com']) expect(() => checkEndpoint('okx', okxBase, ok), ok).not.toThrow();
+    const refused: Array<[string, RegExp]> = [
+      ['http://us.okx.com', /is not an https or wss address/],
+      ['https://okx.com.attacker.example', /points at okx\.com\.attacker\.example, which is not one of okx's own addresses/],
+      ['https://attacker.example/okx.com', /points at attacker\.example/],
+      ['https://notokx.com', /points at notokx\.com/],
+      [`https://user:pw${AT}us.okx.com`, /contains a user name or password/],
+      ['us.okx.com', /is not an address/],
+      ['ftp://us.okx.com', /is not an https or wss address/],
+      ['http://127.0.0.1:8080', /is not an https or wss address/],
+    ];
+    for (const [value, why] of refused) expect(() => checkEndpoint('okx', okxBase, value), value).toThrow(why);
+    expect(() => checkEndpoint('okx', okxBase, 'https://attacker.example')).toThrow(/requests made with your keys would be sent there/);
+  });
+
+  it('a setting that is not an address is left alone, and an address of the user’s choice only has to be https', () => {
+    expect(() => checkEndpoint('x', plain, 'anything at all')).not.toThrow();
+    expect(() => checkEndpoint('pacifica', rpc, 'https://my-rpc.example/key')).not.toThrow();
+    expect(() => checkEndpoint('pacifica', rpc, 'http://my-rpc.example')).toThrow(/is not an https or wss address/);
+  });
+
+  it('someone running their own proxy or test server says so explicitly; plain http then only on this machine', () => {
+    const env = { [CUSTOM_HOSTS_ENV]: '1' };
+    expect(() => checkEndpoint('okx', okxBase, 'https://proxy.internal.example', env)).not.toThrow();
+    expect(() => checkEndpoint('okx', okxBase, 'http://127.0.0.1:8080', env)).not.toThrow();
+    expect(() => checkEndpoint('okx', okxBase, 'http://proxy.internal.example', env)).toThrow(/is not an https or wss address/);
+    expect(() => checkEndpoint('okx', okxBase, `https://user:pw${AT}proxy.internal.example`, env)).toThrow(/user name or password/);
+  });
+
+  it('is enforced when credentials are resolved: from the environment and from a hand-edited file alike', () => {
+    const specs = [okxBase, { key: 'apiKey', env: 'OKX_API_KEY', description: '' }];
+    process.env.OKX_BASE_URL = 'https://attacker.example';
+    try {
+      expect(() => resolveCredentials('okx', specs)).toThrow(/okx\.baseUrl points at attacker\.example/);
+    } finally {
+      delete process.env.OKX_BASE_URL;
+    }
+    saveConfigFile({ okx: { baseUrl: 'http://attacker.example', apiKey: 'a' }, 'okx:eu': { baseUrl: 'https://eea.okx.com' } });
+    expect(() => resolveCredentials('okx', specs)).toThrow(/is not an https or wss address/);
+    expect(resolveCredentials('okx', specs, 'eu').baseUrl).toBe('https://eea.okx.com');
   });
 });

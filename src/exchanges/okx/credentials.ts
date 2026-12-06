@@ -14,10 +14,12 @@ export const OKX_CREDENTIALS: CredentialSpec[] = [
     key: 'baseUrl',
     env: 'OKX_BASE_URL',
     description: 'REST host override, e.g. https://us.okx.com or https://eea.okx.com for regional accounts (default https://openapi.okx.com)',
+    endpoint: { hosts: ['okx.com'] },
   },
   {
     key: 'wsBaseUrl',
     env: 'OKX_WS_BASE_URL',
     description: 'WebSocket host override, e.g. wss://wseea.okx.com (/ws/v5/<public|private|business> is appended)',
+    endpoint: { hosts: ['okx.com'] },
   },
 ];

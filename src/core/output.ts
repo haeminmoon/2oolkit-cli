@@ -1,3 +1,5 @@
+import { scrub, scrubDeep } from './redaction';
+
 export interface OutputOptions {
   output?: string;
   json?: boolean;
@@ -9,7 +11,8 @@ export function isJson(opts: OutputOptions | undefined): boolean {
 
 /** JSON.stringify that survives BigInt values. */
 export function toJson(data: unknown): string {
-  return JSON.stringify(data, (_k, v) => (typeof v === 'bigint' ? v.toString() : v), 2);
+  // The secret net (redaction.ts): on the values, so a multi-line key is caught, and on the text, for anything else.
+  return scrub(JSON.stringify(scrubDeep(data), (_k, v) => (typeof v === 'bigint' ? v.toString() : v), 2));
 }
 
 /**
@@ -21,7 +24,7 @@ export function output(data: unknown, opts?: OutputOptions): void {
     console.log(toJson(data));
     return;
   }
-  printHuman(data);
+  printHuman(scrubDeep(data));
 }
 
 function printHuman(data: unknown): void {

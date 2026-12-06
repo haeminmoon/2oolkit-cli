@@ -6,6 +6,7 @@
 
 import { randomBytes } from 'crypto';
 import { getBytes, hashMessage, Signature, SigningKey } from 'ethers';
+import { hexPrivateKey } from '../../core/keys';
 import {
   assertCryptoSelfTest,
   EC_ORDER,
@@ -1013,7 +1014,7 @@ export function lighterKeyTypeOf(privateKey: string): LighterKeyType {
  */
 export function lighterPublicKeyFromPrivateKey(privateKey: string): string {
   if (lighterKeyTypeOf(privateKey) === 'ecdsa') {
-    return strip0x(SigningKey.computePublicKey(`0x${strip0x(privateKey.trim())}`, true));
+    return strip0x(SigningKey.computePublicKey(hexPrivateKey(privateKey, 'Lighter API private key'), true));
   }
   const sk = scalarFromBytes(hexToBytes('API private key', privateKey, 40));
   if (sk === 0n) throw new Error('❌ Lighter API private key is zero');

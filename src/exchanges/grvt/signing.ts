@@ -1,5 +1,6 @@
 import { randomInt } from 'crypto';
 import { Signature as EthSignature, Wallet } from 'ethers';
+import { hexPrivateKey } from '../../core/keys';
 import type { TypedDataField } from '../../core/types';
 import {
   BUILDER_FEE_DECIMALS,
@@ -621,7 +622,7 @@ export class GrvtSigner {
     privateKey: string,
     private readonly chainId: number,
   ) {
-    this.wallet = new Wallet(privateKey.startsWith('0x') ? privateKey : `0x${privateKey}`);
+    this.wallet = new Wallet(hexPrivateKey(privateKey, 'the GRVT signing key'));
   }
 
   /** Signer address, lowercase. */

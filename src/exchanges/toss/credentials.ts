@@ -15,5 +15,5 @@ export const TOSS_CREDENTIALS: CredentialSpec[] = [
     env: 'TOSS_ACCOUNT_SEQ',
     description: 'default accountSeq for account/order commands (default: first BROKERAGE account from `toss account list`)',
   },
-  { key: 'baseUrl', env: 'TOSS_API_BASE_URL', description: 'REST base URL override', default: TOSS_BASE_URL },
+  { key: 'baseUrl', env: 'TOSS_API_BASE_URL', description: 'REST base URL override', default: TOSS_BASE_URL, endpoint: { hosts: ['tossinvest.com'] } },
 ];

@@ -15,6 +15,13 @@ export interface CredentialSpec {
   required?: boolean;
   /** Value used when neither config nor env provides one (non-secret settings such as `env`). */
   default?: string;
+  /**
+   * The setting is an address that requests are sent to — requests that carry the account's key, signature and
+   * sometimes a secret. `hosts` are the names it may point at (a name itself or any subdomain of it); `'any'` is for
+   * an address the user chooses that receives no credential of the exchange (a public RPC node). It must be https
+   * or wss either way. See `checkEndpoint` in core/config.ts.
+   */
+  endpoint?: { hosts: string[] | 'any' };
 }
 
 /** What every exchange folder exports as `exchange` from its index.ts. */

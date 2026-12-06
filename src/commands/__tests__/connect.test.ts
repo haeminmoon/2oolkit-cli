@@ -173,7 +173,8 @@ describe('2oolkit connect: where a tool is looked for', () => {
       // a planted file in the current folder is not found: not by itself, not through "." or an empty PATH entry
       expect(findOnPath('claude', { PATH: '' })).toBeUndefined();
       expect(findOnPath('claude', { PATH: `.${sep}${sep}relative/bin` })).toBeUndefined();
-      expect(findOnPath('claude', { PATH: `.${sep}${dir}` })).toBe(path.join(dir, name));
+      // (Windows adds the extension from PATHEXT, in whatever case it is written there)
+      expect(findOnPath('claude', { PATH: `.${sep}${dir}` })?.toLowerCase()).toBe(path.join(dir, name).toLowerCase());
       expect(findOnPath('codex', { PATH: dir })).toBeUndefined();
     } finally {
       process.chdir(cwd);

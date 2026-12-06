@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { ActionableError } from './errors';
+import { rememberSecret } from './redaction';
 import { keychainAccount, markStore, secretBackend, secretDelete, secretGet, secretHas, secretSet, storeMark } from './secrets';
 import type { CredentialSpec } from './types';
 
@@ -104,7 +105,10 @@ export function loadConfigFile(): ConfigFile {
   try {
     parsed = JSON.parse(text);
   } catch (err) {
-    throw new ActionableError(`${file} is not valid JSON: ${(err as Error).message}`, `fix the file by hand or move it away and run \`2oolkit config set\` again`);
+    // The parser's own message quotes the text around the mistake — which, in this file, can be part of a key.
+    const at = /position (\d+)/.exec((err as Error).message)?.[1];
+    const where = at === undefined ? '' : ` (line ${text.slice(0, Number(at)).split('\n').length})`;
+    throw new ActionableError(`${file} is not valid JSON${where}`, `fix the file by hand or move it away and run \`2oolkit config set\` again`);
   }
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new ActionableError(`${file} must contain a JSON object ({ "<exchange>": { "<key>": "<value>" } })`);
@@ -209,6 +213,41 @@ export function renameProfile(exchange: string, from: string, to: string): void 
   }
 }
 
+/** Set to 1 by someone who runs their own proxy or mock server and knows their keys are sent there. */
+export const CUSTOM_HOSTS_ENV = 'TOOLKIT_ALLOW_CUSTOM_HOSTS';
+
+const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+/**
+ * A setting that says where requests go decides who receives the account's key and signature (for some exchanges the
+ * passphrase or the client secret too). So it may only name the exchange's own hosts, over https or wss. Anything
+ * else is refused where the value is stored and again where it is used — an environment variable or a hand-edited
+ * file is checked the same way.
+ */
+export function checkEndpoint(exchange: string, spec: CredentialSpec, value: string, env: NodeJS.ProcessEnv = process.env): void {
+  if (!spec.endpoint) return;
+  const fail = (problem: string): never => {
+    throw new ActionableError(
+      `${exchange}.${spec.key} ${problem}: requests made with your keys would be sent there`,
+      `remove it (2oolkit config unset ${exchange} ${spec.key}, or unset ${spec.env}); if it is your own proxy or test server, set ${CUSTOM_HOSTS_ENV}=1`,
+    );
+  };
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return fail('is not an address (expected https://… or wss://…)');
+  }
+  if (url.username || url.password) fail('contains a user name or password');
+  const custom = env[CUSTOM_HOSTS_ENV] === '1';
+  const secure = url.protocol === 'https:' || url.protocol === 'wss:';
+  const plainLoopback = (url.protocol === 'http:' || url.protocol === 'ws:') && LOOPBACK.has(url.hostname);
+  if (!secure && !(custom && plainLoopback)) fail(`is not an https or wss address (${url.protocol}//${url.hostname})`);
+  if (custom || spec.endpoint.hosts === 'any') return;
+  const host = url.hostname.toLowerCase();
+  if (!spec.endpoint.hosts.some((h) => host === h || host.endsWith(`.${h}`))) fail(`points at ${host}, which is not one of ${exchange}'s own addresses`);
+}
+
 export type ResolvedCredentials = Record<string, string | undefined>;
 
 function storedValue(exchange: string, profile: string, key: string, raw: string | undefined): string | undefined {
@@ -237,14 +276,24 @@ export function resolveCredentials(exchange: string, specs: CredentialSpec[], pr
     const env = profile === DEFAULT_PROFILE ? nonEmpty(process.env[spec.env]) : undefined;
     const raw = stored[spec.key];
     if (env !== undefined || !markStore(raw)) {
-      out[spec.key] = env ?? nonEmpty(raw) ?? spec.default;
+      const given = env ?? nonEmpty(raw);
+      if (given !== undefined) checkEndpoint(exchange, spec, given);
+      if (spec.secret) rememberSecret(given); // from now on it is masked in anything this process prints
+      out[spec.key] = given ?? spec.default;
       continue;
     }
     let fetched: { value: string | undefined } | undefined;
     Object.defineProperty(out, spec.key, {
       enumerable: true,
       configurable: true,
-      get: () => (fetched ??= { value: storedValue(exchange, profile, spec.key, raw) ?? spec.default }).value,
+      get: () => {
+        if (!fetched) {
+          const value = storedValue(exchange, profile, spec.key, raw);
+          if (spec.secret) rememberSecret(value);
+          fetched = { value: value ?? spec.default };
+        }
+        return fetched.value;
+      },
       set: (value: string | undefined) => {
         fetched = { value };
       },

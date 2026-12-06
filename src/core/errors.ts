@@ -1,4 +1,5 @@
 import { HttpError } from './http';
+import { scrub, scrubDeep } from './redaction';
 
 /** An error the user can fix; `hint` is printed as a suggested next step. */
 export class ActionableError extends Error {
@@ -45,12 +46,12 @@ export function handleError(err: unknown, opts: { json?: boolean } = {}): void {
     return;
   }
   if (err instanceof ActionableError) {
-    console.error(`Error: ${err.message}`);
-    if (err.hint) console.error(`Try: ${err.hint}`);
+    console.error(`Error: ${scrub(err.message)}`);
+    if (err.hint) console.error(`Try: ${scrub(err.hint)}`);
     return;
   }
   if (err instanceof Error) {
-    console.error(`Error: ${err.message}`);
+    console.error(`Error: ${scrub(err.message)}`);
     const status = statusOf(err);
     if (status === 429) {
       const retry = retryAfterOf(err);
@@ -60,10 +61,10 @@ export function handleError(err: unknown, opts: { json?: boolean } = {}): void {
     } else if (status === 403) {
       console.error('Try: check credentials (`2oolkit config list`), API-key permissions and IP allowlist');
     }
-    if (process.env.DEBUG && err.stack) console.error(err.stack);
+    if (process.env.DEBUG && err.stack) console.error(scrub(err.stack));
     return;
   }
-  console.error('Unknown error:', err);
+  console.error('Unknown error:', scrub(String(err)));
 }
 
 /** HTTP status carried by any error shape (HttpError, ExchangeError, exchange-specific errors with `status`). */
@@ -81,7 +82,12 @@ function retryAfterOf(err: Error): string | undefined {
   return typeof field === 'number' || typeof field === 'string' ? String(field) : undefined;
 }
 
+/** An error as data, for `--json`. Passed through the secret net like everything that is printed. */
 export function serializeError(err: unknown): Record<string, unknown> {
+  return scrubDeep(describeError(err));
+}
+
+function describeError(err: unknown): Record<string, unknown> {
   if (err instanceof HttpError) {
     return { error: err.name, status: err.status, method: err.method, message: err.message, body: err.body };
   }

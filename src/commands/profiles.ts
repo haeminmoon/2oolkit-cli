@@ -1,20 +1,7 @@
 import * as fs from 'fs';
 import { Command } from 'commander';
 import { action, readCommand, writeCommand } from '../core/cli';
-import {
-  DEFAULT_PROFILE,
-  type ConfigFile,
-  credentialSource,
-  isSensitiveSpec,
-  isValidProfileName,
-  listProfiles,
-  loadConfigFile,
-  profileSection,
-  renameProfile,
-  setConfigValue,
-  unsetConfigValue,
-  validateProfileName,
-} from '../core/config';
+import { DEFAULT_PROFILE, type ConfigFile, credentialSource, isSensitiveSpec, isValidProfileName, listProfiles, loadConfigFile, profileSection, renameProfile, setConfigValue, unsetConfigValue, validateProfileName, checkEndpoint } from '../core/config';
 import { ActionableError } from '../core/errors';
 import { assertProfileUnused } from '../bot/store';
 import { markStore, secretBackend, secretStoreName } from '../core/secrets';
@@ -251,6 +238,8 @@ export function registerProfilesCommands(program: Command): void {
           const t = targets.get(v.name)!;
           if (v.value === '') continue;
           try {
+            const spec = findExchange(t.exchange)?.credentials.find((c) => c.key === t.key);
+            if (spec) checkEndpoint(t.exchange, spec, v.value); // a prepared .env must not be able to point requests elsewhere
             setConfigValue(t.exchange, t.key, v.value, { profile: t.profile, secret: t.secret });
           } catch (err) {
             throw new ActionableError(`stopped at ${v.name} → ${targetRef(t)} after storing ${stored} value(s): ${(err as Error).message}`, 'fix the cause and run the import again (values already stored are simply replaced)');

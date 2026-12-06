@@ -1,17 +1,4 @@
-import {
-  DEFAULT_PROFILE,
-  credentialSource,
-  getConfigPath,
-  isSensitiveSpec,
-  isValidProfileName,
-  listProfiles,
-  loadConfigFile,
-  maskId,
-  profileSection,
-  resolveCredentials,
-  setConfigValue,
-  unsetConfigValue,
-} from '../core/config';
+import { DEFAULT_PROFILE, credentialSource, getConfigPath, isSensitiveSpec, isValidProfileName, listProfiles, loadConfigFile, maskId, profileSection, resolveCredentials, setConfigValue, unsetConfigValue, checkEndpoint } from '../core/config';
 import { assertProfileUnused } from '../bot/store';
 import { ActionableError } from '../core/errors';
 import { markStore, secretBackend, type SecretBackend } from '../core/secrets';
@@ -194,6 +181,11 @@ export function applySave(ex: ExchangeModule, profile: string, values: unknown, 
     if (value === '') continue; // an empty field means "leave it as it is"
     if (value.length > MAX_VALUE_LENGTH) throw new SetupInputError(`${key}: the value is too long (${value.length} characters)`);
     if (markStore(value)) throw new SetupInputError(`${key}: "${value}" cannot be stored as a value`);
+    try {
+      checkEndpoint(ex.id, spec, value);
+    } catch (err) {
+      throw new SetupInputError((err as Error).message);
+    }
     writes.push({ spec, value });
   }
   const clears = ((clear ?? []) as string[]).map(specOf).filter((spec) => !writes.some((w) => w.spec.key === spec.key));

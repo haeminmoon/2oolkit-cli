@@ -31,5 +31,6 @@ export const BACKPACK_CREDENTIALS: CredentialSpec[] = [
     env: 'BACKPACK_BASE_URL',
     description: 'REST base URL override',
     default: 'https://api.backpack.exchange',
+    endpoint: { hosts: ['backpack.exchange'] },
   },
 ];

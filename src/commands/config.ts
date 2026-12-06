@@ -1,17 +1,8 @@
 import { Command } from 'commander';
 import * as readline from 'readline';
+import { Writable } from 'stream';
 import { action, readCommand } from '../core/cli';
-import {
-  DEFAULT_PROFILE,
-  credentialSource,
-  getConfigPath,
-  isSensitiveSpec,
-  maskId,
-  resolveCredentials,
-  setConfigValue,
-  unsetConfigValue,
-  validateProfileName,
-} from '../core/config';
+import { DEFAULT_PROFILE, credentialSource, getConfigPath, isSensitiveSpec, maskId, resolveCredentials, setConfigValue, unsetConfigValue, validateProfileName, checkEndpoint } from '../core/config';
 import { secretBackend, secretStoreName } from '../core/secrets';
 import { ActionableError } from '../core/errors';
 import { assertProfileUnused } from '../bot/store';
@@ -53,19 +44,27 @@ async function promptValue(label: string, hidden: boolean): Promise<string> {
     for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk));
     return Buffer.concat(chunks).toString('utf8').trim();
   }
-  const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true });
-  if (hidden) {
-    const out = rl as unknown as { _writeToOutput: (s: string) => void; output: NodeJS.WriteStream };
-    out._writeToOutput = (s: string) => {
-      if (s.startsWith(label)) out.output.write(s);
-    };
+  if (!hidden) {
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true });
+    const answer = await new Promise<string>((resolve) => {
+      rl.once('close', () => resolve('')); // Ctrl-D / closed terminal: nothing saved
+      rl.question(label, resolve);
+    });
+    rl.close();
+    return answer.trim();
   }
+  // Hidden: the label is written once and readline gets an output that discards everything. Readline redraws the
+  // whole line — label and what was typed — on Backspace, on any edit key and when the line reaches the terminal
+  // width, so letting "writes that start with the label" through would show the secret.
+  process.stdout.write(label);
+  const sink = new Writable({ write: (_chunk, _encoding, done) => done() });
+  const rl = readline.createInterface({ input: process.stdin, output: sink, terminal: true });
   const answer = await new Promise<string>((resolve) => {
-    rl.once('close', () => resolve('')); // Ctrl-D / closed terminal: nothing saved
-    rl.question(label, resolve);
+    rl.once('close', () => resolve(''));
+    rl.question('', resolve);
   });
   rl.close();
-  if (hidden) process.stdout.write('\n');
+  process.stdout.write('\n');
   return answer.trim();
 }
 
@@ -102,6 +101,7 @@ export function registerConfigCommands(program: Command): void {
         if (value !== undefined && sensitive) {
           console.error(`warning: ${key} was given on the command line, so it is now in your shell history and was visible in the process list. Next time omit the value (hidden prompt) or pipe it in.`);
         }
+        checkEndpoint(ex.id, spec, v);
         setConfigValue(ex.id, key, v, { profile, secret: sensitive });
         const where = sensitive && secretBackend() !== 'file' ? secretStoreName() : getConfigPath();
         // The length (never the value) lets a truncated or doubled paste be noticed.

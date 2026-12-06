@@ -2,6 +2,7 @@ import { randomInt } from 'crypto';
 import { Wallet } from 'ethers';
 import { ExchangeError } from '../../core/errors';
 import { HttpError, request, type HttpMethod, type QueryParams } from '../../core/http';
+import { hexPrivateKey } from '../../core/keys';
 import {
   buildOrderParams,
   marketMeta,
@@ -261,7 +262,7 @@ export class LighterClient {
 
   private wallet(): Wallet {
     if (!this.#ethPrivateKey) throw new Error('Lighter ethPrivateKey (L1 wallet key) is required for this action');
-    this.#wallet ??= new Wallet(this.#ethPrivateKey);
+    this.#wallet ??= new Wallet(hexPrivateKey(this.#ethPrivateKey, 'Lighter ethPrivateKey'));
     return this.#wallet;
   }
 

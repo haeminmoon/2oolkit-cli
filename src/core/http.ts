@@ -103,24 +103,62 @@ export async function requestRaw<T = unknown>(url: string, opts: RequestOptions 
     if (!hasHeader(headers, 'content-type')) headers['Content-Type'] = 'application/json';
   }
 
+  // One time limit for the whole exchange — connecting, the headers and the body: a body that stalls after the
+  // headers must not leave a caller (a bot's cancel, say) waiting for ever.
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? DEFAULT_TIMEOUT_MS);
-  let res: Response;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    res = await fetch(fullUrl, { method, headers, body, signal: controller.signal });
-  } catch (err) {
-    if ((err as Error).name === 'AbortError') {
-      throw new Error(`Request timed out after ${opts.timeoutMs ?? DEFAULT_TIMEOUT_MS}ms: ${method} ${stripQuery(fullUrl)}`);
+    let res: Response;
+    try {
+      // Redirects are not followed: the request carries API keys, signatures and sometimes a secret in its headers
+      // or body, and a redirect would hand them to whatever address the answer names.
+      res = await fetch(fullUrl, { method, headers, body, signal: controller.signal, redirect: 'manual' });
+    } catch (err) {
+      if ((err as Error).name === 'AbortError') throw new Error(`Request timed out after ${timeoutMs}ms: ${method} ${stripQuery(fullUrl)}`);
+      throw new Error(`Network error: ${method} ${stripQuery(fullUrl)}: ${(err as Error).message}`);
     }
-    throw new Error(`Network error: ${method} ${stripQuery(fullUrl)}: ${(err as Error).message}`);
+    if (res.status >= 300 && res.status < 400) {
+      await res.body?.cancel().catch(() => undefined);
+      throw new Error(`${method} ${stripQuery(fullUrl)} answered with a redirect (HTTP ${res.status}); it was not followed, so that credentials are never sent on to another address`);
+    }
+
+    let text: string;
+    try {
+      text = await readBody(res);
+    } catch (err) {
+      if ((err as Error).name === 'AbortError') throw new Error(`Request timed out after ${timeoutMs}ms while reading the response: ${method} ${stripQuery(fullUrl)}`);
+      throw err instanceof ResponseTooLarge ? new Error(`${method} ${stripQuery(fullUrl)}: ${err.message}`) : new Error(`Network error: ${method} ${stripQuery(fullUrl)}: ${(err as Error).message}`);
+    }
+    const data = opts.responseType === 'text' ? text : parseBody(text);
+    if (!res.ok) throw new HttpError(res.status, method, fullUrl, data, res.headers);
+    return { status: res.status, headers: res.headers, data: data as T };
   } finally {
     clearTimeout(timer);
   }
+}
 
-  const text = await res.text();
-  const data = opts.responseType === 'text' ? text : parseBody(text);
-  if (!res.ok) throw new HttpError(res.status, method, fullUrl, data, res.headers);
-  return { status: res.status, headers: res.headers, data: data as T };
+/** No API answer is anywhere near this size; a response that is must not be read into memory to the end. */
+export const MAX_RESPONSE_BYTES = 128 * 1024 * 1024;
+
+class ResponseTooLarge extends Error {}
+
+async function readBody(res: Response): Promise<string> {
+  if (!res.body) return '';
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const reader = res.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_RESPONSE_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      throw new ResponseTooLarge(`the response is larger than ${MAX_RESPONSE_BYTES / 1024 / 1024} MB; reading stopped`);
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString('utf8');
 }
 
 /** Perform a request and return the parsed body. Throws HttpError on non-2xx. */
