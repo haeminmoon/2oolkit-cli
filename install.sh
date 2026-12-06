@@ -27,7 +27,7 @@
 set -eu
 
 REPO="haeminmoon/2oolkit-cli"
-NODE_LINE="latest-v24.x"
+NODE_LINE="latest-v26.x" # the current LTS line (security fixes until April 2029)
 MIN_NODE=22
 
 say() { printf '%s\n' "$*"; }

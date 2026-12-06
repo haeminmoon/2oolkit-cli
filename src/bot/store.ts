@@ -72,10 +72,17 @@ export function saveBot(def: BotDefinition): void {
  */
 export function deleteBot(name: string): void {
   const dir = botDir(name);
-  try {
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 30, retryDelay: 100 });
-  } catch (err) {
-    throw new ActionableError(`bot ${name} could not be removed completely: ${(err as NodeJS.ErrnoException).code ?? 'error'} on ${dir}`, 'a program may still be using that folder; try again in a moment');
+  const giveUp = Date.now() + 4_000;
+  for (;;) {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+      return;
+    } catch (err) {
+      if (Date.now() > giveUp) {
+        throw new ActionableError(`bot ${name} could not be removed completely: ${(err as NodeJS.ErrnoException).code ?? 'error'} on ${dir}`, 'a program may still be using that folder; try again in a moment');
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 150); // a short pause, then again
+    }
   }
 }
 

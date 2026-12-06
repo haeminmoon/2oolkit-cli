@@ -22,7 +22,7 @@ irm https://raw.githubusercontent.com/haeminmoon/2oolkit-cli/main/install.ps1 | 
 
 The script (read it first: [install.sh](install.sh), [install.ps1](install.ps1)) does four things:
 
-1. finds Node.js 20+ on the machine, or downloads the official one from nodejs.org for 2oolkit's own use;
+1. finds Node.js 22+ on the machine, or downloads the official one from nodejs.org for 2oolkit's own use;
 2. downloads the 2oolkit program — one file — from the latest [release](https://github.com/haeminmoon/2oolkit-cli/releases)
    and checks it against the release's checksum;
 3. creates the `2oolkit` command (in `~/.2oolkit/bin`, added to your PATH);
@@ -39,7 +39,7 @@ you take yourself: `2oolkit connect --allow-write --yes` (each change is still s
 Run the install line again to update.
 
 Without the script: `npm i -g https://github.com/haeminmoon/2oolkit-cli/releases/latest/download/2oolkit-cli.tgz`
-(needs Node.js 20+), then `2oolkit connect --yes`.
+(needs Node.js 22+), then `2oolkit connect --yes`.
 
 ```bash
 2oolkit exchanges                         # supported exchanges + credential status

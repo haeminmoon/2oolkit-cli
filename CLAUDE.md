@@ -4,7 +4,7 @@ One npm package (`@2oolkit/cli`), a trading toolkit: the `2oolkit` command for e
 module per exchange), a library that trading bots import directly, an MCP server (`2oolkit mcp`) and bot management
 (`2oolkit bot`).
 
-- TypeScript 5.9, CommonJS output (consuming bots are CJS), Node ≥ 20, tsup build, vitest tests, commander 14.
+- TypeScript 5.9, CommonJS output (consuming bots are CJS), Node ≥ 22, tsup build, vitest tests, commander 14.
 - `npm run typecheck` · `npm test` (offline) · `npm run test:live` (public endpoints, `LIVE=1`) · `npm run build` ·
   `npm run build:release` (the files of a release → `build/release/`)
 - `npx tsx src/index.ts <exchange> …` runs the full CLI; `npx tsx src/dev.ts <exchange> …` loads one exchange only.
@@ -262,7 +262,7 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
 
 ### Distribution (`install.sh`, `install.ps1`, `scripts/build-release.mjs`, `.github/workflows/release.yml`)
 - Users install with one line that runs `install.sh` (macOS, Linux) or `install.ps1` (Windows) from this repository.
-  The script uses the machine's Node.js 20+ or downloads the official one from nodejs.org into `~/.2oolkit/app`
+  The script uses the machine's Node.js 22+ or downloads the official one from nodejs.org into `~/.2oolkit/app`
   (checked against nodejs.org's checksums), downloads `2oolkit.cjs` from the release (checked against the release's
   `SHA256SUMS`), writes the `2oolkit` command into `~/.2oolkit/bin`, puts it on the PATH and runs `2oolkit connect`.
   No administrator rights; nothing is installed system-wide. Keep both scripts doing the same steps in the same order,
@@ -306,6 +306,10 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   co-author and tagger addresses are GitHub no-reply addresses (`git config publishguard.allowedemail <regex>` widens
   it for one clone; the no-reply address of the assistant that co-writes here is allowed as a co-author). An address
   in a pushed commit stays public.
+- Node.js versions (user decision, 2026-12-06): only lines that still get security fixes. `engines` names the oldest
+  one (22 today), the test matrix runs every supported line (22, 24, 26), the installers download the current LTS
+  line for 2oolkit's own use (`NODE_LINE`). When a line reaches its end of life (nodejs.org release schedule) it
+  leaves `engines`, the matrix and the build target together — no workaround is written for an unsupported line.
 - Platforms: `.github/workflows/test.yml` runs typecheck, build, the offline suite and the install scripts on Linux,
   macOS and Windows for every push. A test that depends on unix file modes or signals says so with a
   `process.platform` condition; nothing else may skip a platform. The bot tests' stand-in runtime is a script on unix

@@ -40,7 +40,7 @@ await build({
   esbuildPlugins: [noOptionalAddons],
   entry: { '2oolkit': path.join(root, 'src/index.ts') },
   format: ['cjs'],
-  target: 'node20',
+  target: 'node22',
   platform: 'node',
   noExternal: [/.*/],
   outDir: stage,

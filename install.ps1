@@ -30,7 +30,7 @@ function Install-2oolkit {
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
   $repo = 'haeminmoon/2oolkit-cli'
-  $nodeLine = 'latest-v24.x'
+  $nodeLine = 'latest-v26.x' # the current LTS line (security fixes until April 2029)
   $minNode = 22
 
   function Say([string]$text) { Write-Host $text }
