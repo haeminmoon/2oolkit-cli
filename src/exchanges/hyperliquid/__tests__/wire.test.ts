@@ -363,6 +363,34 @@ describe('CLI dry run and send', () => {
     ]);
   });
 
+  it('with the builder turned off, approve-builder-fee approves nothing by default — the built-in builder is not a fallback', async () => {
+    vi.stubEnv('HYPERLIQUID_BUILDER_ADDRESS', 'none');
+    const off = await run(['account', 'approve-builder-fee']);
+    expect(off.json.message).toMatch(/the builder is turned off \(builderAddress is none\)/);
+    expect(off.json.hint).toMatch(/--builder <address>/);
+    expect(off.signs).toBe(0);
+    // naming one still works (a made-up address)
+    const named = await run(['account', 'approve-builder-fee', '--builder', `0x${'12'.repeat(20)}`]);
+    expect(named.json).toMatchObject({ dryRun: true, action: 'account.approve-builder-fee' });
+    expect(JSON.stringify(named.json)).toContain('0x1212121212121212121212121212121212121212');
+    vi.unstubAllEnvs();
+  });
+
+  it('raw: the preview shows a sub-account address only when the action takes one, and says where it acts otherwise', async () => {
+    const sub = `0x${'34'.repeat(20)}`; // made up
+    vi.stubEnv('HYPERLIQUID_SUB_ACCOUNT_ADDRESS', sub);
+    // made-up private key bytes (RFC-style test pattern, no account): only so the command reaches its preview
+    vi.stubEnv('HYPERLIQUID_PRIVATE_KEY', `0x${'01'.repeat(32)}`);
+    const withVault = await run(['raw', 'POST', '/exchange', '--private', '--params', '{"type":"scheduleCancel","time":1700000000000}']);
+    const without = await run(['raw', 'POST', '/exchange', '--private', '--params', '{"type":"setReferrer","code":"X"}']);
+    expect(withVault.json.dryRun && without.json.dryRun).toBe(true);
+    expect(withVault.json.request.vaultAddress).toBe(sub);
+    expect(without.json.request.vaultAddress).toBeUndefined();
+    expect(without.json.request.actsOn).toMatch(/the main account: "setReferrer" does not take a vault or sub-account address/);
+    expect(withVault.signs + without.signs).toBe(0);
+    vi.unstubAllEnvs();
+  });
+
   it('validates builder fee rate, agent expiry and twap duration before previewing', async () => {
     expect((await run(['account', 'approve-builder-fee', '--max-fee-rate', '2%'])).json.message).toMatch(/1% builder fee cap/);
     expect((await run(['account', 'approve-builder-fee', '--max-fee-rate', '0.1'])).json.message).toMatch(/percent string/);

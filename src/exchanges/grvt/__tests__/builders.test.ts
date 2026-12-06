@@ -50,6 +50,18 @@ describe('grvt order builder', () => {
     });
     expect(BigInt(o.signature!.expiration!)).toBe(BigInt(1_700_000_000_000 + 28 * 24 * 3600 * 1000) * 1_000_000n);
     expect(BigInt(o.metadata.client_order_id) >= 1n << 63n).toBe(true);
+    // an order that cannot rest (market, IOC, FOK) is signed for ten minutes, not for 28 days
+    const tenMinutes = BigInt(1_700_000_000_000 + 10 * 60 * 1000) * 1_000_000n;
+    const base = { instrument: 'BTC_USDT_Perp', side: 'buy' as const, size: '0.01' };
+    const market = buildGrvtOrder({ ...base, type: 'market' }, ctx);
+    const ioc = buildGrvtOrder({ ...base, price: '60000', timeInForce: 'IMMEDIATE_OR_CANCEL' }, ctx);
+    const fok = buildGrvtOrder({ ...base, price: '60000', timeInForce: 'FILL_OR_KILL' }, ctx);
+    expect([market.is_market, ioc.time_in_force, fok.time_in_force]).toEqual([true, 'IMMEDIATE_OR_CANCEL', 'FILL_OR_KILL']);
+    for (const order of [market, ioc, fok]) expect(BigInt(order.signature!.expiration!)).toBe(tenMinutes);
+    // a caller cannot stretch it either; an expiration given outright is the caller's own
+    const stretched = buildGrvtOrder({ ...base, price: '60000', timeInForce: 'IMMEDIATE_OR_CANCEL' }, { ...ctx, orderTtlMs: 20 * 24 * 3600 * 1000 });
+    expect(BigInt(stretched.signature!.expiration!)).toBe(tenMinutes);
+    expect(buildGrvtOrder({ ...base, type: 'market', expiration: '1700000001000000000' }, ctx).signature!.expiration).toBe('1700000001000000000');
     expect(o.builder).toBeUndefined();
   });
 

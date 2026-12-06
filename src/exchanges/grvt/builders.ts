@@ -18,6 +18,7 @@ import {
   type GrvtTriggerBy,
   type GrvtTriggerType,
   type GrvtWalletType,
+  IMMEDIATE_ORDER_TTL_MS,
 } from './constants';
 import { expirationIn, generateClientOrderId, randomNonce, scaleDecimal } from './signing';
 import type {
@@ -200,7 +201,10 @@ export function buildGrvtOrder(input: GrvtOrderInput, ctx: OrderContext = {}): G
     throw new Error('accepting an RFQ needs time in force IOC or FOK');
   }
 
-  const ttl = Math.min(ctx.orderTtlMs ?? DEFAULT_ORDER_TTL_MS, MAX_SIGNATURE_TTL_MS - 60_000);
+  // A resting (GTT) order lives as long as its signature. An order that cannot rest — market, IOC, FOK — needs the
+  // signature only for the moment it is sent: signed for minutes, a copy of the request is worthless soon after.
+  const rests = !isMarket && tif !== 'IMMEDIATE_OR_CANCEL' && tif !== 'FILL_OR_KILL';
+  const ttl = rests ? Math.min(ctx.orderTtlMs ?? DEFAULT_ORDER_TTL_MS, MAX_SIGNATURE_TTL_MS - 60_000) : Math.min(ctx.orderTtlMs ?? IMMEDIATE_ORDER_TTL_MS, IMMEDIATE_ORDER_TTL_MS);
   const order: GrvtOrder = {
     sub_account_id: subAccountId,
     is_market: isMarket,

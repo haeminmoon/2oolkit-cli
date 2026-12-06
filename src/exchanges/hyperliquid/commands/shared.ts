@@ -8,6 +8,7 @@ import { DEFAULT_BUILDER_FEE, DEFAULT_BUILDER_MAX_FEE_RATE, HYPERLIQUID_ENV_ALIA
 import { HYPERLIQUID_CREDENTIALS } from '../credentials';
 import { isAddress, normalizeAddress } from '../signing';
 import type { ActionOptions, Grouping, HyperliquidBuilder, OrderSpec } from '../types';
+import { VAULT_CAPABLE_ACTIONS } from '../actions';
 
 export const ID = 'hyperliquid';
 
@@ -146,7 +147,11 @@ export function actionOptions(opts: { vault?: string; expiresAfter?: number }, s
 /** Body preview shown by dry runs: action + vault/expiry as they will be signed. */
 export function preview(action: unknown, ao: ActionOptions = {}): Record<string, unknown> {
   const out: Record<string, unknown> = { action };
-  if (ao.vaultAddress) out.vaultAddress = ao.vaultAddress;
+  // The client sends a vault / sub-account address only with the action types that take one. The preview shows what
+  // is sent — and says so when a configured address does not apply, because the action then acts on the main account.
+  const type = String((action as { type?: unknown } | null)?.type ?? '');
+  if (ao.vaultAddress && VAULT_CAPABLE_ACTIONS.has(type)) out.vaultAddress = ao.vaultAddress;
+  else if (ao.vaultAddress) out.actsOn = `the main account: "${type}" does not take a vault or sub-account address (${ao.vaultAddress} is not sent)`;
   if (ao.expiresAfter !== undefined) out.expiresAfter = ao.expiresAfter;
   return out;
 }

@@ -214,7 +214,10 @@ wallet), `subAccountAddress` (HYPERLIQUID_SUB_ACCOUNT_ADDRESS; default `vaultAdd
 - **EIP-712 field lists only in the TS SDK**: `sendToEvmWithData` (testnet probe: signer matched), `cDeposit`, `cWithdraw`.
 - **WebSocket**: channel `activeSpotAssetCtx` for spot `activeAssetCtx` subscriptions (Python SDK `websocket_manager.py`);
   50 s ping interval (docs only give the 60 s idle timeout).
-- **`subAccountAddress`** setting as default `vaultAddress` and reader (2oolkit behaviour).
+- **`subAccountAddress`** setting as default `vaultAddress` and reader (2oolkit behaviour). The address is sent only
+  with the action types that take one; for any other action a dry run says that it acts on the main account.
+- **`account approve-builder-fee` with the builder turned off** (`builderAddress none`) approves nothing by default:
+  it needs `--builder <address>`. The built-in builder is not a fallback for someone who switched it off.
 - **`approve-agent --generate`** creates the agent key locally (Python SDK `approve_agent` does the same).
 
 ## Exchange-specific semantics

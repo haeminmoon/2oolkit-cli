@@ -179,7 +179,9 @@ that only query (`bridge/withdrawal-quote`, `referral/daily_data`) are reads; ev
   GRVT ever rejects it.
 - **Order signature lifetime 28 days** (production practice). The docs
   allow up to 30 days (TP/SL up to 180) and say the SDKs use 24 h; GTT orders are cancelled when their signature
-  expires, so resting orders need the longer lifetime. Other signatures use 24 h (SDK default).
+  expires, so resting orders need the longer lifetime. Other signatures use 24 h (SDK default). An order that
+  cannot rest — market, IOC, FOK — is signed for 10 minutes (`IMMEDIATE_ORDER_TTL_MS`): it needs its signature only
+  while it is being sent, and a copy of the request should not stay valid for weeks.
 - **`INSTRUMENT_HASH_FALLBACK`** table used only when `instrument_hash` comes back empty (production workaround:
   `instrument_hash` can come back missing or null). The contract says to use the API hash
   and compute locally only when the instrument list is unavailable; the live test asserts the table still matches.

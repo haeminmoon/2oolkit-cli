@@ -83,6 +83,8 @@ export const MAX_CANCEL_TTL_MS = 5000;
  * are signed for 28 days (just under the 30-day cap).
  */
 export const DEFAULT_ORDER_TTL_MS = 28 * 24 * 3600 * 1000;
+/** Signature lifetime of an order that cannot rest (market, IOC, FOK): long enough for clock differences, no longer. */
+export const IMMEDIATE_ORDER_TTL_MS = 10 * 60 * 1000;
 /** Default expiration for every other signature (transfer, withdrawal, margin, leverage): 24h, as the official SDK. */
 export const DEFAULT_SIGNATURE_TTL_MS = 24 * 3600 * 1000;
 

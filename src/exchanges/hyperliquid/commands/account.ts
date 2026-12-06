@@ -134,7 +134,10 @@ export function registerAccountCommands(cmd: Command): void {
     .action(
       action(async (opts) => {
         const s = loadSettings();
-        const builder = opts.builder ?? s.builder?.address ?? DEFAULT_BUILDER_ADDRESS;
+        // With the builder turned off (builderAddress none) nothing is approved by default: the built-in builder is
+        // not a fallback for someone who switched it off.
+        if (!opts.builder && !s.builder) throw new ActionableError('the builder is turned off (builderAddress is none), so there is no builder to approve by default', 'name one with --builder <address>, or turn the default back on: 2oolkit config unset hyperliquid builderAddress');
+        const builder = opts.builder ?? s.builder!.address;
         const rate = String(opts.maxFeeRate ?? s.builderMaxFeeRate);
         const issue = maxFeeRateIssue(rate);
         if (issue) throw new ActionableError(issue);
