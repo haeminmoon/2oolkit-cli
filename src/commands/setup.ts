@@ -1,4 +1,5 @@
 import { Command } from 'commander';
+import { secretStoreName } from '../core/secrets';
 import { action, parseInteger } from '../core/cli';
 import { validateProfileName } from '../core/config';
 import { ActionableError } from '../core/errors';
@@ -57,7 +58,7 @@ export function registerSetupCommand(program: Command, version: string, openBrow
         process.off('SIGTERM', onSignal);
 
         const store = storeInfo();
-        const where = store.backend === 'keychain' ? 'macOS Keychain' : store.path;
+        const where = store.backend === 'file' ? store.path : secretStoreName(store.backend);
         const lines = describeChanges(summary);
         const ending = summary.reason === 'expired' ? `The page closed after ${opts.timeout} minutes without activity. ` : '';
         return lines.length ? `${ending}Changes (secret store: ${where}):\n${lines.map((l) => `  ${l}`).join('\n')}` : `${ending}Nothing was changed.`;

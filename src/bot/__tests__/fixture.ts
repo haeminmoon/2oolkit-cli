@@ -1,3 +1,4 @@
+import { spawnSync } from 'child_process';
 import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -73,12 +74,16 @@ export function testCatalog(version = TEST_VERSION) {
   };
 }
 
-/** The stand-in runtime. It records what it was given into its own folder, where a test can read it. */
-export function fakeRuntimeSource(): string {
-  return `#!${process.execPath}
-const fs = require('fs');
+/**
+ * The stand-in runtime's program. It records what it was given into its own folder, where a test can read it.
+ * `HERE` is that folder: next to its own file where a script can be started directly, the working directory on
+ * Windows (which is also where the real runtime looks there).
+ */
+function fakeRuntimeScript(here: string): string {
+  return `const fs = require('fs');
 const path = require('path');
-const dir = path.dirname(process.argv[1]);
+delete process.env.FAKE_RUNTIME_JS;
+const dir = ${here};
 fs.writeFileSync(path.join(dir, 'seen-env.json'), JSON.stringify(process.env));
 let settings = '';
 try { settings = fs.readFileSync(path.join(dir, 'setting.env'), 'utf8'); } catch {}
@@ -91,6 +96,45 @@ if (exit) { console.error('rejected setting'); process.exit(Number(exit[1])); }
 if (/^IGNORE_TERM=true$/m.test(settings)) process.on('SIGTERM', () => console.log('still here'));
 setInterval(() => {}, 1000);
 `;
+}
+
+/**
+ * Windows starts only real executables, so there the stand-in is a few lines of C# compiled on the spot (the compiler
+ * ships with Windows) that run the same program under this Node, as a child of the process the launcher started.
+ */
+function buildWindowsRuntime(): Buffer {
+  const csc = path.join(process.env.WINDIR ?? 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-runtime-'));
+  try {
+    const script = Buffer.from(fakeRuntimeScript('process.cwd()')).toString('base64');
+    fs.writeFileSync(
+      path.join(dir, 'runtime.cs'),
+      `using System; using System.Diagnostics;
+class Runtime {
+  static int Main() {
+    var start = new ProcessStartInfo(@"${process.execPath}", "-e \\"eval(Buffer.from(process.env.FAKE_RUNTIME_JS,'base64').toString())\\"");
+    start.UseShellExecute = false;
+    start.EnvironmentVariables["FAKE_RUNTIME_JS"] = "${script}";
+    using (var p = Process.Start(start)) { p.WaitForExit(); return p.ExitCode; }
+  }
+}
+`,
+    );
+    const out = path.join(dir, 'runtime.exe');
+    const r = spawnSync(csc, ['/nologo', '/target:exe', `/out:${out}`, path.join(dir, 'runtime.cs')], { encoding: 'utf8', windowsHide: true });
+    if (r.status !== 0 || !fs.existsSync(out)) throw new Error(`could not build the stand-in runtime with ${csc}: ${r.error?.message ?? ''}${r.stdout}${r.stderr}`);
+    return fs.readFileSync(out);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+let built: Buffer | undefined;
+
+/** The stand-in runtime as the file a release would carry for this platform: the same bytes on every call. */
+export function fakeRuntime(): Buffer {
+  if (process.platform === 'win32') return (built ??= buildWindowsRuntime());
+  return (built ??= Buffer.from(`#!${process.execPath}\n${fakeRuntimeScript('path.dirname(process.argv[1])')}`));
 }
 
 const sha256 = (data: Buffer) => createHash('sha256').update(data).digest('hex');
@@ -108,7 +152,7 @@ export interface FakeServerOptions {
 
 export function fakeReleaseServer(opts: FakeServerOptions = {}) {
   const version = opts.version ?? TEST_VERSION;
-  const exe = Buffer.from(fakeRuntimeSource());
+  const exe = fakeRuntime();
   const catalog = Buffer.from(JSON.stringify(testCatalog(version)));
   const name = opts.otherPlatformOnly ? 'bot-for-another-platform' : runtimeAssetName();
   const base = `https://github.com/${TEST_REPO}/releases/download/v${version}/`;
@@ -125,7 +169,7 @@ export function fakeReleaseServer(opts: FakeServerOptions = {}) {
     if (url.startsWith(api)) return new Response('{}', { status: 404 });
     if (url === base + name) {
       const served = opts.corrupt === 'content' ? Buffer.from(exe.map((b, i) => (i === 40 ? b ^ 1 : b))) : opts.corrupt === 'longer' ? Buffer.concat([exe, Buffer.from('extra')]) : exe;
-      return new Response(served, { status: 200 });
+      return new Response(new Uint8Array(served), { status: 200 });
     }
     if (url === base + CATALOG_ASSET) return new Response(catalog, { status: 200 });
     return new Response('not found', { status: 404 });

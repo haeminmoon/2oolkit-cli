@@ -162,7 +162,8 @@ describe.skipIf(process.platform === 'win32')('bot launch: a real process (stand
     const r = await start(definition({ settings: { COIN: 'BTC', IGNORE_TERM: 'true' } }));
     await vi.waitFor(() => expect(fs.readFileSync(readRun('grid1')!.log, 'utf8')).toContain('setting IGNORE_TERM=true'));
     expect(await stopBot('grid1', { graceMs: 300 })).toEqual({ was: 'running', stopped: true });
-    expect(fs.readFileSync(readRun('grid1')!.log, 'utf8')).toContain('still here'); // it got the polite signal first
+    // it got the polite signal first (Windows has none: there a stop ends the process tree at once)
+    if (process.platform !== 'win32') expect(fs.readFileSync(readRun('grid1')!.log, 'utf8')).toContain('still here');
     await ended(r.pid!);
   });
 

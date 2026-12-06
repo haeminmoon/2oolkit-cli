@@ -15,7 +15,7 @@ import {
   runtimeExecutable,
   writeDownloadState,
 } from '../runtime';
-import { fakeReleaseServer, fakeRuntimeSource, tempHome, TEST_REPO, writeCatalogFile } from './fixture';
+import { fakeReleaseServer, fakeRuntime, tempHome, TEST_REPO, writeCatalogFile } from './fixture';
 
 let home: string;
 beforeEach(() => {
@@ -62,8 +62,8 @@ describe('bot runtime: install', () => {
     const installed = await installRuntime({ release: await release(server), fetchImpl: server.fetchImpl, onProgress: (n) => progress.push(n) });
     expect(installed).toMatchObject({ version: '9.9.9', asset: runtimeAssetName(), repo: TEST_REPO, alreadyInstalled: false });
     const exe = runtimeExecutable(installed);
-    expect(fs.readFileSync(exe, 'utf8')).toBe(fakeRuntimeSource());
-    expect(fs.statSync(exe).mode & 0o777).toBe(0o755);
+    expect(fs.readFileSync(exe).equals(fakeRuntime())).toBe(true);
+    if (process.platform !== 'win32') expect(fs.statSync(exe).mode & 0o777).toBe(0o755);
     expect(progress[progress.length - 1]).toBe(fs.statSync(exe).size);
     expect(currentRuntime()?.version).toBe('9.9.9');
     expect(installedRuntimes().map((r) => r.version)).toEqual(['9.9.9']);

@@ -14,7 +14,7 @@ import {
 } from '../core/config';
 import { assertProfileUnused } from '../bot/store';
 import { ActionableError } from '../core/errors';
-import { KEYCHAIN_MARK, secretBackend } from '../core/secrets';
+import { markStore, secretBackend, type SecretBackend } from '../core/secrets';
 import type { CredentialSpec, ExchangeModule } from '../core/types';
 
 /**
@@ -50,7 +50,7 @@ export interface ExchangeInfo {
 
 export interface FieldStatus {
   /** Where the effective value comes from; `unset` = nothing stored and no default. */
-  source: 'env' | 'keychain' | 'config' | 'default' | 'unset';
+  source: 'env' | 'keychain' | 'dpapi' | 'config' | 'default' | 'unset';
   /** A setting's stored value, or a key identifier's masked form. Never present for a secret. */
   shown?: string;
 }
@@ -102,7 +102,7 @@ export function isMainField(ex: ExchangeModule, spec: CredentialSpec): boolean {
 }
 
 /** Where secrets end up, for the page's explanation. */
-export function storeInfo(): { backend: 'keychain' | 'file'; path: string } {
+export function storeInfo(): { backend: SecretBackend; path: string } {
   return { backend: secretBackend(), path: getConfigPath() };
 }
 
@@ -193,7 +193,7 @@ export function applySave(ex: ExchangeModule, profile: string, values: unknown, 
     const value = raw.replace(/\r\n?/g, '\n').trim();
     if (value === '') continue; // an empty field means "leave it as it is"
     if (value.length > MAX_VALUE_LENGTH) throw new SetupInputError(`${key}: the value is too long (${value.length} characters)`);
-    if (value === KEYCHAIN_MARK) throw new SetupInputError(`${key}: "${KEYCHAIN_MARK}" cannot be stored as a value`);
+    if (markStore(value)) throw new SetupInputError(`${key}: "${value}" cannot be stored as a value`);
     writes.push({ spec, value });
   }
   const clears = ((clear ?? []) as string[]).map(specOf).filter((spec) => !writes.some((w) => w.spec.key === spec.key));

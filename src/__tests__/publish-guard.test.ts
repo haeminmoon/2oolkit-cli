@@ -121,7 +121,9 @@ describe.skipIf(!fs.existsSync(path.join(ROOT, '.git')))('publish guard: this re
   it('the hooks that run before every commit and push are in place', () => {
     const hook = path.join(ROOT, '.githooks/pre-commit');
     expect(fs.readFileSync(hook, 'utf8')).toContain('publish-guard.mjs" --staged');
-    for (const name of ['pre-commit', 'pre-push']) expect(fs.statSync(path.join(ROOT, '.githooks', name)).mode & 0o111, name).not.toBe(0);
+    // the executable bit as git records it (a Windows checkout has no such bit on disk)
+    const modes = execFileSync('git', ['ls-files', '-s', '.githooks'], { cwd: ROOT, encoding: 'utf8' });
+    for (const name of ['pre-commit', 'pre-push']) expect(modes, name).toMatch(new RegExp(`^100755 .*\\.githooks/${name}$`, 'm'));
   });
 });
 

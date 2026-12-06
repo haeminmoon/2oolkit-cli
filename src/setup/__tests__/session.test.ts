@@ -155,7 +155,7 @@ describe('key registration session', () => {
 
     const creds = okxCreds();
     expect([creds.apiKey, creds.secretKey, creds.passphrase, creds.env, creds.baseUrl]).toEqual([API_KEY, SECRET, PASSPHRASE, 'demo', undefined]);
-    expect(fs.statSync(getConfigPath()).mode & 0o777).toBe(0o600);
+    if (process.platform !== 'win32') expect(fs.statSync(getConfigPath()).mode & 0o777).toBe(0o600);
 
     const everything = [saved.text, (await call(s, 'GET', '/api/state')).text, (await call(s, 'GET', '/api/profile?exchange=okx')).text, (await call(s, 'GET', '/', { token: null })).text].join('\n');
     for (const value of [API_KEY, SECRET, PASSPHRASE]) expect(everything).not.toContain(value);

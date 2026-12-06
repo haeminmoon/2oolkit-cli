@@ -114,7 +114,7 @@ describe('2oolkit mcp with the reference client', () => {
     // Every preview is in the write log (0600), next to the config.
     const log = fs.readFileSync(path.join(home, 'mcp-audit.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     expect(log.map((e) => `${e.step}:${e.command}:${e.ok}`)).toEqual(['preview:order place:true', 'preview:order place:false']);
-    expect(fs.statSync(path.join(home, 'mcp-audit.log')).mode & 0o777).toBe(0o600);
+    if (process.platform !== 'win32') expect(fs.statSync(path.join(home, 'mcp-audit.log')).mode & 0o777).toBe(0o600);
   }, 60_000);
 
   it.skipIf(!process.env.LIVE)('run_read returns live public market data', async () => {

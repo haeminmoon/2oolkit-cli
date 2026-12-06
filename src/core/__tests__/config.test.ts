@@ -38,6 +38,8 @@ afterEach(() => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
+// Windows has no owner/group/other bits: there the user profile's own access rules apply and these checks do not.
+const unix = process.platform !== 'win32';
 const mode = (p: string) => fs.statSync(p).mode & 0o777;
 
 describe('config file', () => {
@@ -58,8 +60,8 @@ describe('config file', () => {
     setConfigValue('ex', 'secretKey', 'def');
     setConfigValue('other', 'apiKey', 'x');
     expect(loadConfigFile()).toEqual({ ex: { apiKey: 'abc', secretKey: 'def' }, other: { apiKey: 'x' } });
-    expect(mode(getConfigPath())).toBe(0o600);
-    expect(mode(getConfigDir())).toBe(0o700);
+    if (unix) expect(mode(getConfigPath())).toBe(0o600);
+    if (unix) expect(mode(getConfigDir())).toBe(0o700);
     unsetConfigValue('ex', 'secretKey');
     expect(loadConfigFile().ex).toEqual({ apiKey: 'abc' });
     unsetConfigValue('ex');
@@ -68,7 +70,7 @@ describe('config file', () => {
     expect(fs.readdirSync(getConfigDir())).toEqual(['config.json']); // no temp files left behind
   });
 
-  it('tightens permissions of an existing world-readable file', () => {
+  it.runIf(unix)('tightens permissions of an existing world-readable file', () => {
     fs.mkdirSync(getConfigDir(), { recursive: true, mode: 0o755 });
     fs.writeFileSync(getConfigPath(), '{}', { mode: 0o644 });
     fs.chmodSync(getConfigPath(), 0o644);
@@ -77,7 +79,7 @@ describe('config file', () => {
     expect(mode(getConfigDir())).toBe(0o700);
   });
 
-  it('a config file other users can read is made owner-only as soon as it is read', () => {
+  it.runIf(unix)('a config file other users can read is made owner-only as soon as it is read', () => {
     fs.mkdirSync(getConfigDir(), { recursive: true });
     fs.writeFileSync(getConfigPath(), '{ "ex": { "apiKey": "a" } }', { mode: 0o644 });
     fs.chmodSync(getConfigPath(), 0o644);

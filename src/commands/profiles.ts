@@ -17,7 +17,7 @@ import {
 } from '../core/config';
 import { ActionableError } from '../core/errors';
 import { assertProfileUnused } from '../bot/store';
-import { KEYCHAIN_MARK, secretBackend } from '../core/secrets';
+import { markStore, secretBackend, secretStoreName } from '../core/secrets';
 import type { CredentialSpec, ExchangeModule } from '../core/types';
 import { EXCHANGES, findExchange } from '../exchanges/registry';
 
@@ -137,10 +137,10 @@ function parseRef(ref: string): { ex: ExchangeModule; profile: string } {
   return { ex, profile: validateProfileName(profile) };
 }
 
-/** Sensitive settings sitting in config.json as plain text (what `profiles secure` moves into the keychain). */
+/** Sensitive settings sitting in config.json as plain text (what `profiles secure` moves into the secret store). */
 function plaintextSensitive(config: ConfigFile, ex: ExchangeModule, profile: string): CredentialSpec[] {
   const stored = config[profileSection(ex.id, profile)] ?? {};
-  return ex.credentials.filter((c) => isSensitiveSpec(c) && stored[c.key] !== undefined && stored[c.key] !== '' && stored[c.key] !== KEYCHAIN_MARK);
+  return ex.credentials.filter((c) => isSensitiveSpec(c) && stored[c.key] !== undefined && stored[c.key] !== '' && !markStore(stored[c.key]));
 }
 
 function missingRequired(ex: ExchangeModule, profile: string): string[] {
@@ -149,14 +149,14 @@ function missingRequired(ex: ExchangeModule, profile: string): string[] {
 
 function profileRows(filter?: string) {
   const config = loadConfigFile();
-  const keychain = secretBackend() === 'keychain';
+  const osStore = secretBackend() !== 'file';
   return listProfiles(config)
     .filter((p) => findExchange(p.exchange) && (!filter || p.exchange === filter))
     .map(({ exchange, profile }) => {
       const ex = findExchange(exchange)!;
       const stored = config[profileSection(exchange, profile)] ?? {};
       const missing = missingRequired(ex, profile);
-      const plain = keychain ? plaintextSensitive(config, ex, profile).map((c) => c.key) : [];
+      const plain = osStore ? plaintextSensitive(config, ex, profile).map((c) => c.key) : [];
       return {
         profile: `${exchange}:${profile}`,
         settings: ex.credentials
@@ -186,7 +186,7 @@ export function registerProfilesCommands(program: Command): void {
     .command('profiles')
     .description('Named credential sets per exchange (okx:default, okx:corp, …), stored on this machine only. Select one with `2oolkit <exchange> --profile <name>` or TOOLKIT_PROFILE');
 
-  readCommand(profiles, 'list [exchange]', 'Every stored profile, where each setting lives (keychain / config / env) and whether it is ready').action(
+  readCommand(profiles, 'list [exchange]', 'Every stored profile, where each setting lives (keychain or dpapi / config / env) and whether it is ready').action(
     action(async (id: string | undefined) => profileRows(id ? parseRef(id).ex.id : undefined)),
   );
 
@@ -221,7 +221,7 @@ export function registerProfilesCommands(program: Command): void {
           return {
             variable: v.name,
             to: targetRef(t),
-            store: t.secret && backend === 'keychain' ? 'keychain' : 'config',
+            store: t.secret && backend !== 'file' ? backend : 'config',
             via: t.via,
             empty: v.value === '',
             replaces: config[profileSection(t.exchange, t.profile)]?.[t.key] !== undefined,
@@ -271,23 +271,24 @@ export function registerProfilesCommands(program: Command): void {
       }),
     );
 
-  writeCommand(profiles, 'secure [exchange[:profile]]', 'Move keys that sit in config.json as plain text into the macOS Keychain (all profiles, or one)').action(
+  writeCommand(profiles, 'secure [exchange[:profile]]', 'Move keys that sit in config.json as plain text into the secret store of this machine: macOS Keychain, Windows data protection (all profiles, or one)').action(
     action(async (ref: string | undefined, opts: { yes?: boolean }) => {
-      if (secretBackend() !== 'keychain') {
-        throw new ActionableError('the secret store on this machine is config.json (0600); there is no keychain to move keys into', 'on macOS, unset TOOLKIT_SECRET_STORE');
+      const backend = secretBackend();
+      if (backend === 'file') {
+        throw new ActionableError('the secret store on this machine is config.json (0600); there is no other store to move keys into', 'on macOS and Windows, unset TOOLKIT_SECRET_STORE');
       }
       const only = ref ? parseRef(ref) : undefined;
       const config = loadConfigFile();
       const moves = listProfiles(config)
         .filter((p) => findExchange(p.exchange) && (!only || (p.exchange === only.ex.id && (!ref!.includes(':') || p.profile === only.profile))))
         .flatMap((p) => plaintextSensitive(config, findExchange(p.exchange)!, p.profile).map((spec) => ({ exchange: p.exchange, profile: p.profile, key: spec.key })));
-      if (!opts.yes) return { dryRun: true, move: moves.map(targetRef), from: 'config.json', to: 'macOS Keychain', hint: moves.length ? 'add --yes to move them' : 'nothing to move' };
+      if (!opts.yes) return { dryRun: true, move: moves.map(targetRef), from: 'config.json', to: secretStoreName(backend), hint: moves.length ? 'add --yes to move them' : 'nothing to move' };
       for (const m of moves) setConfigValue(m.exchange, m.key, config[profileSection(m.exchange, m.profile)][m.key], { profile: m.profile, secret: true });
-      return { moved: moves.map(targetRef), to: 'macOS Keychain' };
+      return { moved: moves.map(targetRef), to: secretStoreName(backend) };
     }),
   );
 
-  writeCommand(profiles, 'rename <exchange:profile> <newName>', 'Rename a named profile (keychain items move with it)').action(
+  writeCommand(profiles, 'rename <exchange:profile> <newName>', 'Rename a named profile (what it holds in the secret store moves with it)').action(
     action(async (ref: string, to: string, opts: { yes?: boolean }) => {
       const { ex, profile } = parseRef(ref);
       assertProfileUnused(ex.id, profile, 'rename');
@@ -297,7 +298,7 @@ export function registerProfilesCommands(program: Command): void {
     }),
   );
 
-  writeCommand(profiles, 'remove <exchange:profile>', 'Delete a profile and its keychain items from this machine').action(
+  writeCommand(profiles, 'remove <exchange:profile>', 'Delete a profile, and what it holds in the secret store, from this machine').action(
     action(async (ref: string, opts: { yes?: boolean }) => {
       const { ex, profile } = parseRef(ref);
       if (!loadConfigFile()[profileSection(ex.id, profile)]) throw new ActionableError(`${ex.id} has no profile "${profile}"`, '2oolkit profiles list');

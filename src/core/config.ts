@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { ActionableError } from './errors';
-import { KEYCHAIN_MARK, keychainAccount, keychainDelete, keychainGet, keychainHas, keychainService, keychainSet, secretBackend } from './secrets';
+import { keychainAccount, markStore, secretBackend, secretDelete, secretGet, secretHas, secretSet, storeMark } from './secrets';
 import type { CredentialSpec } from './types';
 
 /**
@@ -10,7 +10,7 @@ import type { CredentialSpec } from './types';
  *
  * Layout: `{ "<exchange>": {...}, "<exchange>:<profile>": {...} }`. The bare `<exchange>` section is the `default`
  * profile (the pre-profile format, still valid); every other profile is `<exchange>:<name>`. A secret stored in the
- * keychain appears as "@keychain" in the file.
+ * keychain appears as "@keychain" in the file, one under Windows data protection as "@dpapi".
  *
  * Resolution for the default profile: env var (CredentialSpec.env) → stored value → spec default. A named profile
  * never reads the env vars, so a shell that has another account's keys exported cannot leak into it, and a named
@@ -140,45 +140,50 @@ export function saveConfigFile(config: ConfigFile): void {
 
 export interface SetOptions {
   profile?: string;
-  /** Store in the secret backend (keychain on macOS) instead of the file. */
+  /** Store in the secret backend (keychain on macOS, data protection on Windows) instead of the file. */
   secret?: boolean;
 }
 
-/** Store one setting in a profile; secrets go to the keychain when that is the backend. */
+/** Store one setting in a profile; secrets go to the operating system's store when there is one. */
 export function setConfigValue(exchange: string, key: string, value: string, opts: SetOptions = {}): void {
   const profile = validateProfileName(opts.profile ?? DEFAULT_PROFILE);
   if (value === '') throw new ActionableError(`${exchange}.${key}: empty value, nothing saved`);
-  if (value === KEYCHAIN_MARK) throw new ActionableError(`"${KEYCHAIN_MARK}" is reserved and cannot be stored as a value`);
+  if (markStore(value)) throw new ActionableError(`"${value}" is reserved and cannot be stored as a value`);
   const config = loadConfigFile();
   const section = profileSection(exchange, profile);
-  const prev = config[section]?.[key];
-  const service = keychainService(getConfigDir());
+  const prevStore = markStore(config[section]?.[key]);
+  const dir = getConfigDir();
   const account = keychainAccount(exchange, profile, key);
-  if (opts.secret && secretBackend() === 'keychain') {
-    keychainSet(service, account, value);
-    config[section] = { ...config[section], [key]: KEYCHAIN_MARK };
+  const backend = secretBackend();
+  if (opts.secret && backend !== 'file') {
+    secretSet(backend, dir, account, value);
+    config[section] = { ...config[section], [key]: storeMark(backend) };
+    if (prevStore && prevStore !== backend) secretDelete(prevStore, dir, account);
   } else {
     config[section] = { ...config[section], [key]: value };
-    if (prev === KEYCHAIN_MARK) keychainDelete(service, account);
+    if (prevStore) secretDelete(prevStore, dir, account);
   }
   saveConfigFile(config);
 }
 
-/** Remove one setting, or the whole profile (also deleting its keychain items). */
+/** Remove one setting, or the whole profile (also deleting what it holds in the secret store). */
 export function unsetConfigValue(exchange: string, key?: string, profile: string = DEFAULT_PROFILE): void {
   const config = loadConfigFile();
   const section = profileSection(exchange, profile);
   const stored = config[section];
   if (!stored) return;
-  const service = keychainService(getConfigDir());
+  const dir = getConfigDir();
   const keys = key === undefined ? Object.keys(stored) : [key];
-  for (const k of keys) if (stored[k] === KEYCHAIN_MARK) keychainDelete(service, keychainAccount(exchange, profile, k));
+  for (const k of keys) {
+    const store = markStore(stored[k]);
+    if (store) secretDelete(store, dir, keychainAccount(exchange, profile, k));
+  }
   if (key === undefined) delete config[section];
   else delete stored[key];
   saveConfigFile(config);
 }
 
-/** Rename a profile (moves keychain items too). `default` can be neither source nor target. */
+/** Rename a profile (moves its secret-store items too). `default` can be neither source nor target. */
 export function renameProfile(exchange: string, from: string, to: string): void {
   validateProfileName(from);
   validateProfileName(to);
@@ -187,24 +192,29 @@ export function renameProfile(exchange: string, from: string, to: string): void 
   const src = config[profileSection(exchange, from)];
   if (!src) throw new ActionableError(`${exchange} has no profile "${from}"`, `2oolkit profiles list ${exchange}`);
   if (config[profileSection(exchange, to)]) throw new ActionableError(`${exchange} already has a profile "${to}"`);
-  const service = keychainService(getConfigDir());
+  const dir = getConfigDir();
   for (const [k, v] of Object.entries(src)) {
-    if (v !== KEYCHAIN_MARK) continue;
-    const value = keychainGet(service, keychainAccount(exchange, from, k));
-    if (value === undefined) throw new ActionableError(`${exchange}:${from}.${k} is missing from the keychain; nothing renamed`);
-    keychainSet(service, keychainAccount(exchange, to, k), value);
+    const store = markStore(v);
+    if (!store) continue;
+    const value = secretGet(store, dir, keychainAccount(exchange, from, k));
+    if (value === undefined) throw new ActionableError(`${exchange}:${from}.${k} is missing from the ${store === 'keychain' ? 'keychain' : 'secret store'}; nothing renamed`);
+    secretSet(store, dir, keychainAccount(exchange, to, k), value);
   }
   config[profileSection(exchange, to)] = src;
   delete config[profileSection(exchange, from)];
   saveConfigFile(config);
-  for (const [k, v] of Object.entries(src)) if (v === KEYCHAIN_MARK) keychainDelete(service, keychainAccount(exchange, from, k));
+  for (const [k, v] of Object.entries(src)) {
+    const store = markStore(v);
+    if (store) secretDelete(store, dir, keychainAccount(exchange, from, k));
+  }
 }
 
 export type ResolvedCredentials = Record<string, string | undefined>;
 
 function storedValue(exchange: string, profile: string, key: string, raw: string | undefined): string | undefined {
-  if (raw !== KEYCHAIN_MARK) return nonEmpty(raw);
-  return nonEmpty(keychainGet(keychainService(getConfigDir()), keychainAccount(exchange, profile, key)));
+  const store = markStore(raw);
+  if (!store) return nonEmpty(raw);
+  return nonEmpty(secretGet(store, getConfigDir(), keychainAccount(exchange, profile, key)));
 }
 
 function profileSettings(exchange: string, profile: string): Record<string, string> {
@@ -226,7 +236,7 @@ export function resolveCredentials(exchange: string, specs: CredentialSpec[], pr
   for (const spec of specs) {
     const env = profile === DEFAULT_PROFILE ? nonEmpty(process.env[spec.env]) : undefined;
     const raw = stored[spec.key];
-    if (env !== undefined || raw !== KEYCHAIN_MARK) {
+    if (env !== undefined || !markStore(raw)) {
       out[spec.key] = env ?? nonEmpty(raw) ?? spec.default;
       continue;
     }
@@ -263,11 +273,12 @@ export function credentialSource(
   exchange: string,
   spec: CredentialSpec,
   profile: string = activeProfile(exchange),
-): 'env' | 'keychain' | 'config' | 'default' | 'unset' {
+): 'env' | 'keychain' | 'dpapi' | 'config' | 'default' | 'unset' {
   if (profile === DEFAULT_PROFILE && nonEmpty(process.env[spec.env])) return 'env';
   const raw = loadConfigFile()[profileSection(exchange, profile)]?.[spec.key];
   // Existence only: reporting where a value lives must not read the secret itself.
-  if (raw === KEYCHAIN_MARK) return keychainHas(keychainService(getConfigDir()), keychainAccount(exchange, profile, spec.key)) ? 'keychain' : 'unset';
+  const store = markStore(raw);
+  if (store) return secretHas(store, getConfigDir(), keychainAccount(exchange, profile, spec.key)) ? store : 'unset';
   if (nonEmpty(raw)) return 'config';
   if (spec.default !== undefined) return 'default';
   return 'unset';

@@ -2,6 +2,7 @@ import { spawnSync } from 'child_process';
 import { createHash } from 'crypto';
 import * as os from 'os';
 import * as path from 'path';
+import { dpapiDelete, dpapiGet, dpapiHas, dpapiSet } from './dpapi';
 import { ActionableError } from './errors';
 
 /**
@@ -9,25 +10,46 @@ import { ActionableError } from './errors';
  *
  * - `keychain` (macOS default): the login Keychain, via `/usr/bin/security`. The value is handed over on stdin
  *   (`security -i`), so it never appears in a process list or shell history. Every write is read back and compared.
- * - `file`: inside `config.json` (0600), the only option on other platforms for now and always under tests.
+ * - `dpapi` (Windows default): encrypted under the signed-in Windows account, ciphertext in `secrets.dpapi.json`
+ *   next to the config file (`dpapi.ts`).
+ * - `file`: inside `config.json` (0600): the default on Linux, and always under tests.
  *
- * `TOOLKIT_SECRET_STORE=keychain|file` overrides the default. Nothing ever leaves the machine.
+ * `TOOLKIT_SECRET_STORE=keychain|dpapi|file` overrides the default. Nothing ever leaves the machine.
  *
  * What the keychain protects against: plaintext keys on disk (backups, cloud-synced folders, a committed dotfile,
  * `grep`), and reads while the keychain is locked. What it does not: a program already running as this user — items
  * written by `security` can be read back through `security` without a prompt.
  */
-export type SecretBackend = 'keychain' | 'file';
+/** A store of the operating system: the value is kept there and config.json only says so. */
+export type OsStore = 'keychain' | 'dpapi';
+export type SecretBackend = OsStore | 'file';
 
 /** Value stored in config.json in place of a secret that lives in the keychain. */
 export const KEYCHAIN_MARK = '@keychain';
+/** Value stored in config.json in place of a secret kept under Windows data protection. */
+export const DPAPI_MARK = '@dpapi';
+
+const MARKS: Record<OsStore, string> = { keychain: KEYCHAIN_MARK, dpapi: DPAPI_MARK };
+
+/** The mark written to config.json for a value that lives in `store`. */
+export const storeMark = (store: OsStore): string => MARKS[store];
+
+/** Which store a config.json value points at; `undefined` for an ordinary value. The mark, not the platform, decides. */
+export function markStore(value: unknown): OsStore | undefined {
+  return value === KEYCHAIN_MARK ? 'keychain' : value === DPAPI_MARK ? 'dpapi' : undefined;
+}
 
 export function secretBackend(): SecretBackend {
   const forced = process.env.TOOLKIT_SECRET_STORE;
-  if (forced === 'keychain' || forced === 'file') return forced;
-  if (forced) throw new ActionableError(`TOOLKIT_SECRET_STORE must be keychain or file, got "${forced}"`);
-  if (process.env.VITEST) return 'file'; // tests never touch the real keychain
-  return process.platform === 'darwin' ? 'keychain' : 'file';
+  if (forced === 'keychain' || forced === 'dpapi' || forced === 'file') return forced;
+  if (forced) throw new ActionableError(`TOOLKIT_SECRET_STORE must be keychain, dpapi or file, got "${forced}"`);
+  if (process.env.VITEST) return 'file'; // tests never touch the real stores
+  return process.platform === 'darwin' ? 'keychain' : process.platform === 'win32' ? 'dpapi' : 'file';
+}
+
+/** What to call the place a secret is kept, for messages. */
+export function secretStoreName(backend: SecretBackend = secretBackend()): string {
+  return backend === 'keychain' ? 'macOS Keychain' : backend === 'dpapi' ? 'Windows data protection' : 'config.json';
 }
 
 /** One keychain item per (config dir, exchange, profile, key); a custom TOOLKIT_HOME gets its own service name. */
@@ -178,4 +200,27 @@ export function keychainDelete(service: string, account: string): void {
   cache.delete(cacheKey(service, account));
   const r = runner(['delete-generic-password', '-a', account, '-s', service]);
   if (r.status !== 0 && r.status !== NOT_FOUND) throw failure('delete', account, r);
+}
+
+// ─── one interface over both stores ─────────────────────────────────────────────────────────────────────────────────
+
+/** Store one value of `account` (see `keychainAccount`) in `store`, for the config folder `configDir`. */
+export function secretSet(store: OsStore, configDir: string, account: string, value: string): void {
+  if (store === 'dpapi') dpapiSet(configDir, account, value);
+  else keychainSet(keychainService(configDir), account, value);
+}
+
+/** The stored value, `undefined` when there is none. */
+export function secretGet(store: OsStore, configDir: string, account: string): string | undefined {
+  return store === 'dpapi' ? dpapiGet(configDir, account) : keychainGet(keychainService(configDir), account);
+}
+
+/** Whether a value is stored; never reads the value itself. */
+export function secretHas(store: OsStore, configDir: string, account: string): boolean {
+  return store === 'dpapi' ? dpapiHas(configDir, account) : keychainHas(keychainService(configDir), account);
+}
+
+export function secretDelete(store: OsStore, configDir: string, account: string): void {
+  if (store === 'dpapi') dpapiDelete(configDir, account);
+  else keychainDelete(keychainService(configDir), account);
 }

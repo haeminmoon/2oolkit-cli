@@ -96,6 +96,7 @@ button:disabled { opacity:.55; cursor:default; }
     ko: {
       title: '2oolkit 키 등록',
       lead_keychain: '여기에 입력한 키는 이 컴퓨터의 macOS 키체인에만 저장됩니다. Claude와의 대화나 외부 서버로 보내지 않습니다.',
+      lead_dpapi: '여기에 입력한 키는 이 컴퓨터에만, 지금 로그인한 Windows 계정으로 암호화되어 저장됩니다. Claude와의 대화나 외부 서버로 보내지 않습니다.',
       lead_file: '여기에 입력한 키는 이 컴퓨터의 설정 파일({path}, 본인만 읽을 수 있음)에만 저장됩니다. Claude와의 대화나 외부 서버로 보내지 않습니다.',
       exchange: '거래소', account: '계정', default_account: '기본 계정', new_account: '+ 새 계정 추가',
       new_account_name: '새 계정 이름', new_account_hint: '영문 소문자, 숫자, -, _ 만 쓸 수 있습니다. 예: sub1',
@@ -117,6 +118,7 @@ button:disabled { opacity:.55; cursor:default; }
     en: {
       title: '2oolkit key registration',
       lead_keychain: 'Keys entered here are stored only in the macOS Keychain of this computer. They are not sent to your conversation with Claude or to any outside server.',
+      lead_dpapi: 'Keys entered here are stored only on this computer, encrypted for the Windows account that is signed in. They are not sent to your conversation with Claude or to any outside server.',
       lead_file: 'Keys entered here are stored only in the settings file on this computer ({path}, readable by you alone). They are not sent to your conversation with Claude or to any outside server.',
       exchange: 'Exchange', account: 'Account', default_account: 'Default account', new_account: '+ Add another account',
       new_account_name: 'New account name', new_account_hint: 'Lowercase letters, digits, - and _ only. Example: sub1',
@@ -289,7 +291,7 @@ button:disabled { opacity:.55; cursor:default; }
         if (raw[field.key] !== undefined) typed += ' · ' + t('lines', { n: value.split(/\r?\n/).length });
       }
       note.textContent = stateText(field, st, typed);
-      note.classList.toggle('is-set', !typed && !!st && (st.source === 'keychain' || st.source === 'config') );
+      note.classList.toggle('is-set', !typed && !!st && (st.source === 'keychain' || st.source === 'dpapi' || st.source === 'config') );
     }
     input.addEventListener('paste', function (e) {
       var data = e.clipboardData || window.clipboardData;
@@ -325,7 +327,7 @@ button:disabled { opacity:.55; cursor:default; }
       else {
         extra.appendChild(node);
         extras += 1;
-        if (st && (st.source === 'config' || st.source === 'keychain')) opened = true;
+        if (st && (st.source === 'config' || st.source === 'keychain' || st.source === 'dpapi')) opened = true;
       }
     });
     $('advanced').classList.toggle('hidden', extras === 0);
@@ -445,7 +447,7 @@ button:disabled { opacity:.55; cursor:default; }
 
   api('/api/state').then(function (data) {
     state = data;
-    $('lead').textContent = t(data.store.backend === 'keychain' ? 'lead_keychain' : 'lead_file', { path: data.store.path });
+    $('lead').textContent = t(data.store.backend === 'keychain' ? 'lead_keychain' : data.store.backend === 'dpapi' ? 'lead_dpapi' : 'lead_file', { path: data.store.path });
     $('l-exchange').textContent = t('exchange');
     $('l-profile').textContent = t('account');
     $('l-new-profile').textContent = t('new_account_name');

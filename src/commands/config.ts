@@ -12,7 +12,7 @@ import {
   unsetConfigValue,
   validateProfileName,
 } from '../core/config';
-import { secretBackend } from '../core/secrets';
+import { secretBackend, secretStoreName } from '../core/secrets';
 import { ActionableError } from '../core/errors';
 import { assertProfileUnused } from '../bot/store';
 import type { ExchangeModule } from '../core/types';
@@ -70,7 +70,7 @@ async function promptValue(label: string, hidden: boolean): Promise<string> {
 }
 
 export function registerConfigCommands(program: Command): void {
-  const config = program.command('config').description('Manage exchange credentials on this machine (~/.2oolkit/config.json; secrets in the macOS Keychain; env vars override the default profile)');
+  const config = program.command('config').description('Manage exchange credentials on this machine (~/.2oolkit/config.json; secrets in the macOS Keychain or under Windows data protection; env vars override the default profile)');
 
   config
     .command('path')
@@ -103,7 +103,7 @@ export function registerConfigCommands(program: Command): void {
           console.error(`warning: ${key} was given on the command line, so it is now in your shell history and was visible in the process list. Next time omit the value (hidden prompt) or pipe it in.`);
         }
         setConfigValue(ex.id, key, v, { profile, secret: sensitive });
-        const where = sensitive && secretBackend() === 'keychain' ? 'macOS Keychain' : getConfigPath();
+        const where = sensitive && secretBackend() !== 'file' ? secretStoreName() : getConfigPath();
         // The length (never the value) lets a truncated or doubled paste be noticed.
         return `saved ${ex.id}:${profile}.${key} → ${where}${sensitive ? ` (${v.length} characters)` : ''}`;
       }),
@@ -111,7 +111,7 @@ export function registerConfigCommands(program: Command): void {
 
   config
     .command('unset <exchange> [key]')
-    .description('Remove one setting, or every setting of an exchange profile (keychain items included)')
+    .description('Remove one setting, or every setting of an exchange profile (what the secret store holds for it included)')
     .option('-P, --profile <name>', 'profile (default "default")')
     .action(
       action(async (id: string, key: string | undefined, opts: { profile?: string }) => {
