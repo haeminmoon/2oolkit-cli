@@ -8,27 +8,110 @@ import { markStore, secretBackend, secretStoreName } from '../core/secrets';
 import type { CredentialSpec, ExchangeModule } from '../core/types';
 import { EXCHANGES, findExchange } from '../exchanges/registry';
 
-const ENV_LINE = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/;
-const envLines = (text: string): string[] => text.replace(/^\uFEFF/, '').split(/\r?\n/);
+const ENV_LINE = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/;
+const envLines = (text: string): string[] => text.replace(/^﻿/, '').split(/\r?\n/);
 
-/** `KEY=value` lines of a .env file (`export`, quotes, comments and CRLF handled). Values are returned, never printed. */
-export function parseDotEnv(text: string): Array<{ name: string; value: string }> {
-  const out: Array<{ name: string; value: string }> = [];
-  for (const raw of envLines(text)) {
-    const m = ENV_LINE.exec(raw);
-    if (!m) continue;
-    let value = m[2];
-    const q = value[0];
-    if ((q === '"' || q === "'") && value.endsWith(q) && value.length >= 2) value = value.slice(1, -1);
-    else value = value.replace(/\s+#.*$/, '');
-    out.push({ name: m[1], value });
-  }
-  return out;
+export interface DotEnvRead {
+  /** The assignments, in file order. Values are returned, never printed. */
+  vars: Array<{ name: string; value: string; line: number }>;
+  /** 1-based numbers of the lines that are neither blank, a comment, an assignment, nor part of a value. */
+  skipped: number[];
 }
 
-/** 1-based numbers of the lines that are neither blank, a comment, nor `KEY=value` (so a key typed as `NAME: value` is noticed, not silently skipped). */
+/** Index of the quote that closes a value opened with `quote`; in double quotes a backslash escapes the next character. */
+function closingQuote(text: string, quote: string): number {
+  for (let i = 0; i < text.length; i += 1) {
+    if (quote === '"' && text[i] === '\\') i += 1;
+    else if (text[i] === quote) return i;
+  }
+  return -1;
+}
+
+/**
+ * A .env file, read the way dotenv reads it: `NAME=value`, an optional `export`, `#` comments, values in single
+ * quotes, double quotes (`\n` and `\r` expanded) or backticks — which may run over several lines — and CRLF.
+ *
+ * Every line belongs to exactly one thing. That matters for keys: a private key in PEM form is several lines of
+ * base64, and a line of it that happens to end in `=` must be read as part of the key, never as a variable of its own
+ * whose "name" (key material) would then be listed among the names that were not recognised. So a quoted value is
+ * followed to its closing quote, and a PEM block pasted without quotes is followed to its END line.
+ */
+export function readDotEnv(text: string): DotEnvRead {
+  const lines = envLines(text);
+  const vars: DotEnvRead['vars'] = [];
+  const skipped: number[] = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const raw = lines[i];
+    const trimmed = raw.trim();
+    if (trimmed === '' || trimmed.startsWith('#')) continue;
+    const m = ENV_LINE.exec(raw);
+    if (!m) {
+      skipped.push(i + 1);
+      continue;
+    }
+    const name = m[1];
+    const rest = m[2];
+    const quote = rest[0];
+    if (quote === '"' || quote === "'" || quote === '`') {
+      let body = rest.slice(1);
+      let collected = '';
+      let j = i;
+      let value: string | undefined;
+      for (;;) {
+        const end = closingQuote(body, quote);
+        if (end >= 0) {
+          const after = body.slice(end + 1).trim();
+          if (after === '' || after.startsWith('#')) value = collected + body.slice(0, end);
+          break;
+        }
+        collected += `${body}\n`;
+        j += 1;
+        if (j >= lines.length) break;
+        body = lines[j];
+      }
+      if (value === undefined) {
+        // no closing quote, or text after it: the line is reported, and nothing after it is taken for part of a value
+        skipped.push(i + 1);
+        continue;
+      }
+      vars.push({ name, value: quote === '"' ? value.replace(/\\n/g, '\n').replace(/\\r/g, '\r') : value, line: i + 1 });
+      i = j;
+      continue;
+    }
+    if (/^-----BEGIN [A-Z0-9 ]+-----\s*$/.test(rest.trim())) {
+      // a PEM block pasted as it is: its lines are this value, up to the END line
+      let j = i + 1;
+      while (j < lines.length && !/^-----END [A-Z0-9 ]+-----$/.test(lines[j].trim())) j += 1;
+      if (j < lines.length) {
+        vars.push({ name, value: [rest.trim(), ...lines.slice(i + 1, j + 1).map((l) => l.trim())].join('\n'), line: i + 1 });
+        i = j;
+        continue;
+      }
+      // no END line: the BEGIN line alone is no key. The lines after it are read on their own (and reported).
+      skipped.push(i + 1);
+      continue;
+    }
+    vars.push({ name, value: rest.replace(/\s+#.*$/, '').trim(), line: i + 1 });
+  }
+  return { vars, skipped };
+}
+
+/** `KEY=value` assignments of a .env file. Values are returned, never printed. */
+export function parseDotEnv(text: string): Array<{ name: string; value: string }> {
+  return readDotEnv(text).vars.map(({ name, value }) => ({ name, value }));
+}
+
+/** 1-based numbers of the lines that are neither blank, a comment, an assignment nor part of a value (so a key typed as `NAME: value` is noticed, not silently skipped). */
 export function unparsedLines(text: string): number[] {
-  return envLines(text).flatMap((raw, i) => (raw.trim() === '' || raw.trim().startsWith('#') || ENV_LINE.test(raw) ? [] : [i + 1]));
+  return readDotEnv(text).skipped;
+}
+
+/**
+ * Whether a name read from a file is shown when it was not recognised. A setting name looks like `OKX_API_KEY` or
+ * `okx_api_key`; anything else that ended up left of an `=` — a line of base64, a token — is counted, not printed.
+ */
+export function looksLikeSettingName(name: string): boolean {
+  return name.length <= 64 && (/^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$/.test(name) || /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/.test(name));
 }
 
 export interface ImportTarget {
@@ -224,6 +307,10 @@ export function registerProfilesCommands(program: Command): void {
         }
         const warnings = sourceFileWarnings(file);
         if (skippedLines.length) warnings.push(`line ${skippedLines.join(', ')} of ${file} is not NAME=value and was skipped`);
+        // Names that were not recognised are listed so the user can map them — but only names that look like one.
+        const shownUnmapped = unmapped.filter(looksLikeSettingName);
+        const odd = unmapped.length - shownUnmapped.length;
+        if (odd > 0) warnings.push(`${odd} more assignment(s) in ${file} have a left side that does not look like a setting name; they are not listed here (a line of a key, pasted outside quotes?) and were not imported`);
         if (!opts.yes) {
           const incomplete = [...groups.entries()]
             .map(([ref, g]) => ({
@@ -231,7 +318,7 @@ export function registerProfilesCommands(program: Command): void {
               missing: g.ex.credentials.filter((c) => c.required && !g.keys.has(c.key) && config[profileSection(g.ex.id, g.profile)]?.[c.key] === undefined).map((c) => c.key),
             }))
             .filter((x) => x.missing.length > 0);
-          return { dryRun: true, file, store: backend, imports: rows, incompleteProfiles: incomplete, unmappedVariables: unmapped, warnings, hint: 'add --yes to store; --map NAME=exchange.key[:profile] for unmapped names' };
+          return { dryRun: true, file, store: backend, imports: rows, incompleteProfiles: incomplete, unmappedVariables: shownUnmapped, warnings, hint: 'add --yes to store; --map NAME=exchange.key[:profile] for unmapped names' };
         }
         let stored = 0;
         for (const v of usable) {
@@ -253,7 +340,7 @@ export function registerProfilesCommands(program: Command): void {
             const missing = missingRequired(g.ex, g.profile);
             return { profile: `${g.ex.id}:${g.profile}`, ready: missing.length === 0 ? 'ok' : `missing ${missing.join(',')}` };
           }),
-          unmappedVariables: unmapped,
+          unmappedVariables: shownUnmapped,
           warnings,
           next: [`2oolkit profiles list`, `delete ${file} — it still holds every key in plain text`],
         };

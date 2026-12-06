@@ -7,6 +7,7 @@ import { TossApiError, toTossError } from './errors';
 import { retryDelay } from './rate-limit';
 import type { TossOAuth2TokenResponse } from './types';
 import { hideFromInspection } from '../../core/inspect';
+import { writePrivateFile } from '../../core/files';
 
 /**
  * OAuth2 client-credentials tokens for the Toss Open API.
@@ -90,10 +91,7 @@ export class FileTokenStore implements TossTokenStore {
   }
 
   private writeAll(all: Record<string, TossToken>): void {
-    fs.mkdirSync(path.dirname(this.filePath), { recursive: true, mode: 0o700 });
-    const tmp = `${this.filePath}.${process.pid}.${Date.now()}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(all, null, 2) + '\n', { mode: 0o600 });
-    fs.renameSync(tmp, this.filePath);
+    writePrivateFile(this.filePath, JSON.stringify(all, null, 2) + '\n');
     try {
       fs.chmodSync(this.filePath, 0o600);
     } catch {

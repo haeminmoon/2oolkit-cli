@@ -7,7 +7,7 @@ import { KEYCHAIN_MARK, keychainService, setSecurityRunner } from '../../core/se
 import { fakeKeychain } from '../../core/__tests__/fake-keychain';
 import { EXCHANGES } from '../../exchanges/registry';
 import { buildProgram } from '../../index';
-import { findImportConflicts, parseDotEnv, planEnvImport, unparsedLines } from '../profiles';
+import { findImportConflicts, looksLikeSettingName, parseDotEnv, planEnvImport, readDotEnv, unparsedLines } from '../profiles';
 
 let tmp: string;
 let out: string[];
@@ -87,6 +87,76 @@ describe('.env parsing and mapping', () => {
     ]);
     // Lines that are not NAME=value are reported by number (never by content), so a mistyped key line is noticed.
     expect(unparsedLines('# comment\nA=1\n\nGRVT_API_KEY: abc\n  \nB=2\njust text')).toEqual([4, 7]);
+  });
+
+  it('a quoted value is read to its closing quote: a comment after it, several lines, escapes', () => {
+    // made-up values
+    expect(parseDotEnv('A="quoted value" # a comment after the closing quote\nB=\'single\'   # another\nC=`back ticks`\n')).toEqual([
+      { name: 'A', value: 'quoted value' },
+      { name: 'B', value: 'single' },
+      { name: 'C', value: 'back ticks' },
+    ]);
+    // a hash inside quotes is part of the value; outside quotes it starts a comment
+    expect(parseDotEnv('P="pass #1"\nQ=pass #1\n')).toEqual([
+      { name: 'P', value: 'pass #1' },
+      { name: 'Q', value: 'pass' },
+    ]);
+    // double quotes: \n and \r written out are line breaks (a key stored on one line); an escaped quote does not close the value
+    expect(parseDotEnv('K="-----BEGIN X-----\\nabc\\n-----END X-----"\nL="say \\"hi\\" twice"\nM=\'no \\n here\'\n')).toEqual([
+      { name: 'K', value: '-----BEGIN X-----\nabc\n-----END X-----' },
+      { name: 'L', value: 'say \\"hi\\" twice' },
+      { name: 'M', value: 'no \\n here' },
+    ]);
+    // text after the closing quote, or no closing quote at all: the line is reported, nothing is guessed
+    expect(readDotEnv('A="x" y\nB=2\n')).toEqual({ vars: [{ name: 'B', value: '2', line: 2 }], skipped: [1] });
+    expect(readDotEnv('A="never closed\nB=2\n').skipped).toEqual([1]);
+  });
+
+  it('a private key over several lines is one value — no line of it is taken for a variable', () => {
+    // A made-up PEM body: not a key, only its shape. Two of its lines end in "=" like base64 padding does, and
+    // consist of letters and digits only, which is what used to make them look like `NAME=`.
+    const body = ['MADEUPmadeupMADEUPmadeup0123', 'madeupMADEUPmadeupMADEUP4567', 'MADEUPtail0123456789abcdEF=', 'Zm9v='];
+    const pem = ['-----BEGIN PRIVATE KEY-----', ...body, '-----END PRIVATE KEY-----'].join('\n');
+
+    // 1. in double quotes, over several lines
+    const quoted = readDotEnv(`BINANCE_API_KEY=made-up-key-id\nBINANCE_PRIVATE_KEY="${pem}"\nBINANCE_ENV=testnet\n`);
+    expect(quoted.vars.map((v) => v.name)).toEqual(['BINANCE_API_KEY', 'BINANCE_PRIVATE_KEY', 'BINANCE_ENV']);
+    expect(quoted.vars[1].value).toBe(pem);
+    expect(quoted.skipped).toEqual([]);
+
+    // 2. pasted as it is, without quotes
+    const bare = readDotEnv(`BINANCE_PRIVATE_KEY=${pem}\nBINANCE_ENV=testnet\n`);
+    expect(bare.vars.map((v) => v.name)).toEqual(['BINANCE_PRIVATE_KEY', 'BINANCE_ENV']);
+    expect(bare.vars[0].value).toBe(pem);
+    expect(bare.skipped).toEqual([]);
+
+    // 3. cut off (no END line): no key is made of it — and what the left-over lines look like is never printed
+    const cut = readDotEnv(`BINANCE_PRIVATE_KEY=-----BEGIN PRIVATE KEY-----\n${body.join('\n')}\nBINANCE_ENV=testnet\n`);
+    expect(cut.vars.some((v) => v.name === 'BINANCE_PRIVATE_KEY')).toBe(false);
+    const leftovers = cut.vars.map((v) => v.name).filter((name) => name !== 'BINANCE_ENV');
+    expect(leftovers).toEqual(['MADEUPtail0123456789abcdEF', 'Zm9v']); // read as assignments, as any dotenv reader would…
+    expect(leftovers.filter(looksLikeSettingName)).toEqual([]); // …and not shown as names
+    expect([looksLikeSettingName('OKX_API_KEY'), looksLikeSettingName('okx_api_key'), looksLikeSettingName('TOKEN2'), looksLikeSettingName('MIIEvQIBADANBgkqhkiG9w0BAQEFAASC'), looksLikeSettingName('a'.repeat(65))]).toEqual([true, true, true, false, false]);
+  });
+
+  it('import: a key over several lines is stored whole, and no part of it is printed', async () => {
+    const body = ['MADEUPmadeupMADEUPmadeup0123', 'madeupMADEUPmadeupMADEUP4567', 'MADEUPtail0123456789abcdEF=', 'Zm9v='];
+    const pem = ['-----BEGIN PRIVATE KEY-----', ...body, '-----END PRIVATE KEY-----'].join('\n');
+    const file = path.join(tmp, 'keys.env');
+    fs.writeFileSync(file, `BINANCE_API_KEY=made-up-binance-key-id-0001\nBINANCE_PRIVATE_KEY="${pem}"\n`, { mode: 0o600 });
+    const preview = await json('profiles', 'import', file);
+    expect(preview.imports.map((r: { variable: string }) => r.variable)).toEqual(['BINANCE_API_KEY', 'BINANCE_PRIVATE_KEY']);
+    expect(preview.unmappedVariables).toEqual([]);
+    const printed = out.join('\n') + err.join('\n');
+    for (const line of body) expect(printed).not.toContain(line.replace(/=+$/, ''));
+
+    // the same file cut off before its END line: nothing of the key is listed
+    fs.writeFileSync(file, `BINANCE_API_KEY=made-up-binance-key-id-0001\nBINANCE_PRIVATE_KEY=-----BEGIN PRIVATE KEY-----\n${body.join('\n')}\n`, { mode: 0o600 });
+    const cut = await json('profiles', 'import', file);
+    expect(cut.unmappedVariables).toEqual([]);
+    expect(cut.warnings.join(' ')).toMatch(/2 more assignment\(s\).*do not look like a setting name|2 more assignment\(s\).*does not look like a setting name/);
+    const printedCut = out.join('\n') + err.join('\n');
+    for (const line of body) expect(printedCut).not.toContain(line.replace(/=+$/, ''));
   });
 
   it('maps env names, aliases and numeric/named suffixes to exchange:profile.key', () => {

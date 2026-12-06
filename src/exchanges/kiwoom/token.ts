@@ -2,6 +2,7 @@ import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import type { KiwoomEnv } from './types';
+import { writePrivateFile } from '../../core/files';
 
 /** A cached access token (au10001 response + bookkeeping). */
 export interface KiwoomToken {
@@ -74,10 +75,7 @@ export class FileTokenStore implements KiwoomTokenStore {
   }
 
   private writeAll(all: Record<string, KiwoomToken>): void {
-    fs.mkdirSync(path.dirname(this.filePath), { recursive: true, mode: 0o700 });
-    const tmp = `${this.filePath}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(all, null, 2) + '\n', { mode: 0o600 });
-    fs.renameSync(tmp, this.filePath);
+    writePrivateFile(this.filePath, JSON.stringify(all, null, 2) + '\n');
   }
 }
 

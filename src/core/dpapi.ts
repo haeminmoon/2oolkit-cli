@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { ActionableError } from './errors';
 import { powerShellArgs, systemProgram } from './windows';
+import { writePrivateFile } from './files';
 
 /**
  * Secret store for Windows. A value is encrypted with the Windows Data Protection API under the signed-in Windows
@@ -116,11 +117,7 @@ function load(dir: string): Items {
 }
 
 function save(dir: string, data: Items): void {
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const file = fileOf(dir);
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  writePrivateFile(fileOf(dir), `${JSON.stringify(data, null, 2)}\n`);
 }
 
 /** Store one value. Throws, and keeps nothing, unless the ciphertext decrypts back to exactly the value. */

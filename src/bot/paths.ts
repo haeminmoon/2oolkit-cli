@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { getConfigDir } from '../core/config';
 import { ActionableError } from '../core/errors';
+import { privateDir, writePrivateFile as writeOwnFile } from '../core/files';
 
 /**
  * Everything about bots lives under `<config dir>/bots/`:
@@ -40,16 +41,12 @@ export function botDir(name: string): string {
 
 /** Owner-only directory (the folders hold settings, logs and what the runtime writes about an account). */
 export function ensurePrivateDir(dir: string): string {
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  return dir;
+  return privateDir(dir);
 }
 
-/** Write a small file atomically with owner-only permissions. */
+/** Write a small file atomically with owner-only permissions (never through a file or link that is already there). */
 export function writePrivateFile(file: string, content: string): void {
-  ensurePrivateDir(path.dirname(file));
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, content, { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  writeOwnFile(file, content);
 }
 
 export function readJsonFile<T>(file: string): T | undefined {

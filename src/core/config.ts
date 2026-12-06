@@ -5,6 +5,7 @@ import { ActionableError } from './errors';
 import { rememberSecret } from './redaction';
 import { keychainAccount, markStore, secretBackend, secretDelete, secretGet, secretHas, secretSet, storeMark } from './secrets';
 import type { CredentialSpec } from './types';
+import { writePrivateFile } from './files';
 
 /**
  * Credentials live on this machine only: ~/.2oolkit/config.json (0600) plus, on macOS, the login Keychain for secrets.
@@ -128,18 +129,8 @@ function tightenPermissions(file: string): void {
 
 /** Write atomically (temp file + rename) with owner-only permissions, also tightening an existing file/dir. */
 export function saveConfigFile(config: ConfigFile): void {
-  const dir = getConfigDir();
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  try {
-    fs.chmodSync(dir, 0o700);
-  } catch {
-    // not ours to change (e.g. a shared TOOLKIT_HOME); the file itself is still 0600
-  }
-  const file = getConfigPath();
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(config, null, 2) + '\n', { mode: 0o600 });
-  fs.chmodSync(tmp, 0o600);
-  fs.renameSync(tmp, file);
+  // the folder is checked (ours, closed to others) and the file is written as a new one that replaces the old: files.ts
+  writePrivateFile(getConfigPath(), JSON.stringify(config, null, 2) + '\n');
 }
 
 export interface SetOptions {
@@ -168,6 +159,30 @@ export function setConfigValue(exchange: string, key: string, value: string, opt
     if (prevStore) secretDelete(prevStore, dir, account);
   }
   saveConfigFile(config);
+  if (opts.secret) clearExchangeCache(exchange); // a token obtained with the earlier key is not kept
+}
+
+/**
+ * Forget what was cached for an exchange between runs: login tokens and sessions obtained with its keys
+ * (`<config dir>/cache/<exchange>-…`). Called whenever a key of the exchange is replaced or removed, so that
+ * removing a key also removes what was derived from it. Other accounts of the exchange simply log in again.
+ */
+export function clearExchangeCache(exchange: string): void {
+  const dir = path.join(getConfigDir(), 'cache');
+  let entries: string[];
+  try {
+    entries = fs.readdirSync(dir);
+  } catch {
+    return; // nothing cached
+  }
+  for (const entry of entries) {
+    if (!entry.startsWith(`${exchange}-`)) continue;
+    try {
+      fs.rmSync(path.join(dir, entry), { force: true });
+    } catch {
+      // in use, or not ours: the token in it expires on its own
+    }
+  }
 }
 
 /** Remove one setting, or the whole profile (also deleting what it holds in the secret store). */
@@ -185,6 +200,7 @@ export function unsetConfigValue(exchange: string, key?: string, profile: string
   if (key === undefined) delete config[section];
   else delete stored[key];
   saveConfigFile(config);
+  clearExchangeCache(exchange);
 }
 
 /** Rename a profile (moves its secret-store items too). `default` can be neither source nor target. */

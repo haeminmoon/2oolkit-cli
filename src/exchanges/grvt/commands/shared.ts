@@ -11,6 +11,7 @@ import { DEFAULT_ORDER_TTL_MS } from '../constants';
 import { GRVT_CREDENTIALS } from '../credentials';
 import type { GrvtSession, GrvtSessionStore } from '../session';
 import type { GrvtOrder, GrvtOrderInput, GrvtPage } from '../types';
+import { writePrivateFile } from '../../../core/files';
 
 export const ID = 'grvt';
 
@@ -31,8 +32,7 @@ export class FileSessionStore implements GrvtSessionStore {
   }
 
   save(key: string, session: GrvtSession): void {
-    fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 });
-    fs.writeFileSync(this.file(key), JSON.stringify(session), { mode: 0o600 });
+    writePrivateFile(this.file(key), JSON.stringify(session));
   }
 
   clear(key: string): void {
