@@ -218,9 +218,21 @@ describe('bot runtime: download progress', () => {
   it('reports a download whose process is gone as failed, not as still running', () => {
     const base = { version: '9.9.9', asset: 'x', receivedBytes: 10, totalBytes: 100, updatedAt: '2026-01-01T00:00:00.000Z' };
     expect(readDownloadState()).toBeUndefined();
+    const at = Date.parse(base.updatedAt);
     writeDownloadState({ ...base, state: 'downloading', pid: process.pid });
-    expect(readDownloadState()).toMatchObject({ state: 'downloading', receivedBytes: 10 });
+    expect(readDownloadState(() => at + 5_000)).toMatchObject({ state: 'downloading', receivedBytes: 10 });
     writeDownloadState({ ...base, state: 'downloading', pid: 2 ** 22 + 12345 }); // no such process
-    expect(readDownloadState()).toMatchObject({ state: 'failed', error: 'the download was interrupted' });
+    expect(readDownloadState(() => at + 5_000)).toMatchObject({ state: 'failed', error: 'the download was interrupted' });
+  });
+
+  it('a download that has reported nothing for a while is not shown as still running, whatever its process id says', () => {
+    // the process id is alive (this test's own) — as it would be when something else has taken the id, or when the
+    // process that was to download ended without downloading and nothing collected it
+    const at = Date.parse('2026-01-01T00:00:00.000Z');
+    writeDownloadState({ state: 'downloading', version: '9.9.9', asset: 'x', receivedBytes: 0, totalBytes: 100, pid: process.pid, updatedAt: '2026-01-01T00:00:00.000Z' });
+    expect(readDownloadState(() => at + 89_000)).toMatchObject({ state: 'downloading' });
+    expect(readDownloadState(() => at + 91_000)).toMatchObject({ state: 'failed', error: 'the download stopped reporting progress 91 seconds ago; start it again' });
+    writeDownloadState({ state: 'done', version: '9.9.9', asset: 'x', receivedBytes: 100, totalBytes: 100, pid: process.pid, updatedAt: '2026-01-01T00:00:00.000Z' });
+    expect(readDownloadState(() => at + 10 * 60_000)).toMatchObject({ state: 'done' }); // a finished one stays finished
   });
 });

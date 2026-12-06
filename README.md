@@ -162,8 +162,34 @@ environment, the exact payload) in a dialog — the model cannot answer it. Clau
 tool that does not, changes are refused unless you connect with `--allow-write --trust-client-approval`, which relies on
 that tool's own "allow this tool call?" prompt instead — keep that prompt on.
 
-Any other MCP client: run `2oolkit mcp` as a stdio server. The accounts of a server, over SSH and with no open port:
-`claude mcp add 2oolkit-server -- ssh user@host 2oolkit mcp`.
+Any other MCP client: run `2oolkit mcp` as a stdio server.
+
+### 2oolkit and the bots on a server, the AI tool on your own computer
+
+Install 2oolkit on the server (the install line, in an SSH session), register the keys there, and point the AI tool on
+your computer at it through SSH. Nothing but SSH is opened: the AI tool starts `2oolkit mcp` on the server through
+your SSH login and talks to it over that connection.
+
+```bash
+# on your computer — the full path, because a command run through ssh does not read the server's shell profile
+claude mcp add 2oolkit-server -- ssh user@server '~/.2oolkit/bin/2oolkit mcp'                 # read-only
+claude mcp add 2oolkit-server -- ssh user@server '~/.2oolkit/bin/2oolkit mcp --allow-write'   # + orders, positions, bots
+```
+
+- **Login**: an SSH key (or agent) that needs no typing — the AI tool cannot answer a password prompt.
+- **Keys** stay on the server and never pass through the connection or the chat. Register them in an SSH session
+  (`2oolkit config set <exchange> <key>`, value typed hidden or piped; `2oolkit profiles import <setting.env>`), or
+  on the page through a tunnel: `2oolkit setup --no-open --port 8765` on the server and
+  `ssh -L 8765:127.0.0.1:8765 user@server` on your computer. `open_key_setup` cannot open a browser on a server.
+  On Linux the keys are kept in `~/.2oolkit/config.json`, readable by that user only — there is no keychain there, so
+  whoever can read the server's disk (its administrator, a backup, a snapshot) can read them. Use keys without
+  withdrawal permission and with the server's address in the exchange's IP allowlist.
+- **Approval**: the dialog for an order or a bot appears on your computer, in the AI tool, as with a local install.
+- **Bots** run on the server and keep running when your computer disconnects or is switched off.
+- **The server's firewall matters**: the bot program opens a port of its own that has no login (see Bots). On a
+  server with a public address, allow incoming SSH only.
+- A small server image may lack a system library the downloaded Node.js needs; the installer names the package to
+  install (`libatomic1` on Debian/Ubuntu).
 
 | tool | what it does |
 |---|---|

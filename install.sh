@@ -125,7 +125,14 @@ main() {
       rm -f "$app/node"
       mv -f "$tmp/${file%.tar.gz}/bin/node" "$app/node"
       chmod 755 "$app/node"
-      node_is_new_enough "$app/node" || fail "the downloaded Node.js does not run on this machine"
+      if ! node_is_new_enough "$app/node"; then
+        # Say why: on a small server image it is usually one system library the official Node.js needs.
+        why="$("$app/node" --version 2>&1 | head -n 1)"
+        case "$why" in
+          *libatomic*) fail "the downloaded Node.js needs the system library libatomic, which this machine does not have. Install it — Debian/Ubuntu: sudo apt-get install -y libatomic1 · Fedora/RHEL/Amazon Linux: sudo dnf install -y libatomic — and run this again" ;;
+          *) fail "the downloaded Node.js does not run on this machine: $why" ;;
+        esac
+      fi
       say "Node.js: $latest installed in $app"
     fi
     node="$app/node"
@@ -200,6 +207,8 @@ main() {
       say "Not connected to an AI tool yet:"
       sed 's/^/  /' "$tmp/connect.err"
       say "  After installing Claude Code or Codex, run: 2oolkit connect --yes"
+      say "  Is this a server, with the AI tool on your own computer? Then connect from there, over SSH:"
+      say "    claude mcp add 2oolkit-server -- ssh <user>@<this server> $bin/2oolkit mcp"
     fi
   fi
 

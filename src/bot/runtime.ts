@@ -213,11 +213,21 @@ function alive(pid: number): boolean {
   }
 }
 
-/** A download whose process is gone without finishing is reported as failed, not as still running. */
-export function readDownloadState(): DownloadState | undefined {
+/** How long a download may go without reporting progress before it counts as stopped (it reports twice a second). */
+export const DOWNLOAD_SILENCE_MS = 90_000;
+
+/**
+ * A download that did not finish and is no longer going on is reported as failed, not as still running: its process
+ * is gone — or it has reported nothing for a while, which also covers a process id that something else has since
+ * taken, and a process that ended without ever starting the download.
+ */
+export function readDownloadState(now: () => number = Date.now): DownloadState | undefined {
   const s = readJsonFile<DownloadState>(downloadStateFile());
   if (!s || typeof s.pid !== 'number') return undefined;
-  if (s.state === 'downloading' && !alive(s.pid)) return { ...s, state: 'failed', error: 'the download was interrupted' };
+  if (s.state !== 'downloading') return s;
+  if (!alive(s.pid)) return { ...s, state: 'failed', error: 'the download was interrupted' };
+  const silent = now() - Date.parse(s.updatedAt);
+  if (!(silent < DOWNLOAD_SILENCE_MS)) return { ...s, state: 'failed', error: `the download stopped reporting progress ${Math.round(silent / 1000)} seconds ago; start it again` };
   return s;
 }
 

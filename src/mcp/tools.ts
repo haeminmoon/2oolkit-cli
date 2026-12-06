@@ -402,7 +402,8 @@ export function createTools(opts: ToolsOptions): ToolDef[] {
           opened = await keySetup(target);
         } catch (err) {
           return fail(`could not open a browser on the computer this server runs on: ${err instanceof Error ? err.message : String(err)}`, {
-            hint: 'Keys can be registered in a terminal on that computer instead: `2oolkit setup` (browser page) or `2oolkit config set <exchange> <key>` (typed hidden).',
+            // (no address is spelled out here: a tool result never contains anything that looks like a session address)
+            hint: 'Keys can be registered in a terminal on that computer instead: `2oolkit config set <exchange> <key>` (typed hidden, or piped in) or `2oolkit profiles import <setting.env>`. On a server without a screen the page can be reached through an SSH tunnel: run `2oolkit setup --no-open --port <n>` there and forward that port from the computer that has the browser.',
           });
         }
         return text({

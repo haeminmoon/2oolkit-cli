@@ -3,8 +3,8 @@
  * settings don't collide. Runs offline and fast.
  */
 import { Command } from 'commander';
-import { describe, expect, it } from 'vitest';
-import { buildProgram } from '../index';
+import { describe, expect, it, vi } from 'vitest';
+import { buildProgram, main } from '../index';
 import { EXCHANGES } from '../exchanges/registry';
 import { CREDENTIAL_ENV } from './setup-env';
 
@@ -103,6 +103,55 @@ describe('CLI structure', () => {
         expect(seen.get(spec.env), `${spec.env} used by two exchanges`).toBeUndefined();
         seen.set(spec.env, ex.id);
       }
+    }
+  });
+});
+
+/**
+ * An option of a command must reach that command. Commander looks for a parent's options also after the subcommand,
+ * so a subcommand that reuses a parent's flag never sees it: `bot install --version 1.0.70` once printed this
+ * program's version and installed nothing.
+ */
+describe('CLI structure: an option reaches the command it belongs to', () => {
+  it('no command reuses a flag of one of the commands above it', () => {
+    const clashes: string[] = [];
+    const walk = (cmd: Command, pathSoFar: string[], inherited: Map<string, string>) => {
+      for (const o of cmd.options) {
+        for (const flag of [o.long, o.short].filter((f): f is string => !!f)) {
+          const owner = inherited.get(flag);
+          if (owner !== undefined) clashes.push(`${pathSoFar.join(' ')} ${flag} (also an option of "${owner}")`);
+        }
+      }
+      const next = new Map(inherited);
+      for (const o of cmd.options) for (const flag of [o.long, o.short].filter((f): f is string => !!f)) next.set(flag, pathSoFar.join(' ') || '2oolkit');
+      for (const sub of cmd.commands) walk(sub, [...pathSoFar, sub.name()], next);
+    };
+    const program = buildProgram();
+    walk(program, [], new Map());
+    expect(clashes).toEqual([]);
+    // and the program itself claims no --version: that is answered before any command is looked at
+    expect(program.options.map((o) => o.long)).not.toContain('--version');
+  });
+
+  it('`bot install --version <x>` names a runtime version, in one argument or two; `--version` alone is this program’s', async () => {
+    const seen: Array<Record<string, unknown>> = [];
+    const capture = (argv: string[]) => {
+      const program = buildProgram().exitOverride();
+      const install = program.commands.find((c) => c.name() === 'bot')!.commands.find((c) => c.name() === 'install')!;
+      install.action((opts: Record<string, unknown>) => void seen.push(opts)); // in place of the real action: nothing is downloaded
+      return program.parseAsync(argv, { from: 'user' });
+    };
+    await capture(['bot', 'install', '--version', '9.9.9', '--yes']);
+    await capture(['bot', 'install', '--version=9.9.8', '--json']);
+    expect(seen.map((o) => o.version)).toEqual(['9.9.9', '9.9.8']);
+
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      await main(['--version']);
+      await main(['-V']);
+      expect(log.mock.calls.map((c) => c[0])).toEqual([expect.stringMatching(/^\d+\.\d+\.\d+$/), expect.stringMatching(/^\d+\.\d+\.\d+$/)]);
+    } finally {
+      log.mockRestore();
     }
   });
 });

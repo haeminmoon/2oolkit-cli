@@ -14,9 +14,11 @@ import { installPipeGuard, installTerminalGuard } from './core/output';
 const { version } = require('../package.json') as { version: string };
 
 export function buildProgram(): Command {
+  // No `.version()` here: commander would take `--version` for the program's own flag wherever it appears, also in
+  // `2oolkit bot install --version 1.0.70`, where it names a runtime version. `2oolkit --version` is answered by `main`.
   const program = new Command('2oolkit')
     .description('One CLI for every exchange — market data, accounts, orders, positions and transfers.\nWrite commands are dry runs unless --yes is given.')
-    .version(version)
+    .addHelpText('after', '\n2oolkit --version prints the version of this program.')
     .showHelpAfterError('(add --help for usage)');
 
   registerExchangesCommand(program);
@@ -35,13 +37,20 @@ export function buildProgram(): Command {
   return program;
 }
 
+/** Run the CLI with the arguments after the program name. `--version` (or `-V`) alone prints the version. */
+export async function main(args: string[]): Promise<void> {
+  if (args.length === 1 && (args[0] === '--version' || args[0] === '-V')) {
+    console.log(version);
+    return;
+  }
+  await buildProgram().parseAsync(args, { from: 'user' });
+}
+
 if (require.main === module) {
   installPipeGuard();
   installTerminalGuard();
-  buildProgram()
-    .parseAsync(process.argv)
-    .catch((err) => {
-      console.error(err instanceof Error ? err.message : err);
-      process.exitCode = 1;
-    });
+  main(process.argv.slice(2)).catch((err) => {
+    console.error(err instanceof Error ? err.message : err);
+    process.exitCode = 1;
+  });
 }

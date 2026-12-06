@@ -267,6 +267,11 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   `SHA256SUMS`), writes the `2oolkit` command into `~/.2oolkit/bin`, puts it on the PATH and runs `2oolkit connect`.
   No administrator rights; nothing is installed system-wide. Keep both scripts doing the same steps in the same order,
   each short enough to read before running, and wrapped in one function called on the last line.
+- The program has no `--version` option of its own in the command tree (`main` in `index.ts` answers `2oolkit
+  --version`): commander takes a parent's option also after a subcommand, so a subcommand that reuses a parent's flag
+  never sees it (`bot install --version <x>` once printed the CLI's version). `cli-structure.test.ts` fails when any
+  command reuses a flag of a command above it. A command that starts this CLI again passes each option and its value
+  as one argument (`--name=value`).
 - A release is made by pushing a version tag: the workflow builds on GitHub and publishes `2oolkit.cjs` (the whole CLI
   in one file, licenses of what is compiled in at its end), `2oolkit-cli.tgz` (the npm package) and `SHA256SUMS`. The
   tag must equal the version in `package.json`. Nobody uploads a release file by hand.
@@ -335,7 +340,8 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
 - Keys stay on the user's machine: the operating system's secret store where there is one (macOS Keychain, Windows
   data protection), otherwise the 0600 config file. No
   hosted service ever holds a user's keys, and nothing in the CLI prints a stored secret.
-- AI access is local stdio MCP only (`2oolkit mcp`, or `ssh host 2oolkit mcp` for a server): read-only by default,
+- AI access is local stdio MCP only (`2oolkit mcp`, or `ssh host '~/.2oolkit/bin/2oolkit mcp'` for a server — by
+  full path: a command run through ssh does not read the shell profile that puts `2oolkit` on the PATH): read-only by default,
   orders/positions behind preview + token + the person's own approval in a dialog the model cannot answer, no funds
   operations, no key value in or out of a tool, no file of the machine read on the model's request, no HTTP endpoint
   for the model. The only HTTP listener in the product is the key registration page (127.0.0.1, token, minutes).

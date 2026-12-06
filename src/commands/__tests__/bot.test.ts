@@ -123,7 +123,10 @@ describe('2oolkit bot: runtime', () => {
 
   it('--background hands the download to a detached run of this CLI and reports progress meanwhile', async () => {
     expect((await bot('install', '--yes', '--background', '--json')).json()).toMatchObject({ started: true, version: '9.9.9' });
-    expect(spawned).toEqual([{ args: ['bot', 'install', '--yes', '--version', '9.9.9'], logFile: path.join(home, 'bots', 'runtime', 'install.log') }]);
+    // every option of the second run carries its value in the same argument: `--version 9.9.9` in two arguments is
+    // what the whole program once took for its own `--version` flag — it printed the CLI's version and installed nothing
+    expect(spawned).toEqual([{ args: ['bot', 'install', '--yes', '--version=9.9.9'], logFile: path.join(home, 'bots', 'runtime', 'install.log') }]);
+    for (const arg of spawned[0].args.filter((a) => a.startsWith('--'))) expect(arg === '--yes' || arg.includes('=')).toBe(true);
     expect(server.downloads()).toBe(0);
     expect((await bot('runtime', '--json')).json()).toMatchObject({ download: { state: 'downloading', version: '9.9.9', percent: 0 } });
     expect((await install()).err).toMatch(/already being downloaded \(0%\)/);

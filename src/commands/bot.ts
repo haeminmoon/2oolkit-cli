@@ -239,7 +239,8 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
         ensurePrivateDir(runtimeRoot());
 
         if (opts.background && !plan.alreadyInstalled) {
-          const args = ['bot', 'install', '--yes', '--version', plan.version, ...(catalogFile ? ['--catalog', catalogFile] : [])];
+          // each option and its value as one argument: nothing after the option name can be taken for something else
+          const args = ['bot', 'install', '--yes', `--version=${plan.version}`, ...(catalogFile ? [`--catalog=${catalogFile}`] : [])];
           const pid = (deps.spawnSelf ?? spawnSelfDetached)(args, path.join(runtimeRoot(), 'install.log'));
           writeDownloadState(state({ pid }));
           return { started: true, version: plan.version, sizeMB: request.sizeMB, note: 'downloading in the background; check progress with `2oolkit bot runtime`' };

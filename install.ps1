@@ -83,7 +83,11 @@ function Install-2oolkit {
         Fetch "https://nodejs.org/dist/$nodeLine/win-$arch/node.exe" $download
         if ((Sha256 $download) -ne $want) { Fail 'the Node.js download does not match the checksum nodejs.org publishes' }
         Move-Item -Force -LiteralPath $download -Destination $ownNode
-        if (-not (NewEnough $ownNode)) { Fail 'the downloaded Node.js does not run on this machine' }
+        if (-not (NewEnough $ownNode)) {
+          # Say why, with what the program itself reports.
+          $why = try { (& $ownNode --version 2>&1 | Select-Object -First 1) } catch { $_.Exception.Message }
+          Fail "the downloaded Node.js does not run on this machine: $why"
+        }
         Say "Node.js: $latest installed in $app"
       }
       $node = $ownNode
@@ -147,6 +151,8 @@ function Install-2oolkit {
         Say 'Not connected to an AI tool yet:'
         $connect | ForEach-Object { Say "  $_" }
         Say '  After installing Claude Code or Codex, run: 2oolkit connect --yes'
+        Say '  Is this a server, with the AI tool on your own computer? Then connect from there, over SSH:'
+        Say "    claude mcp add 2oolkit-server -- ssh <user>@<this server> `"$command`" mcp"
       }
     }
 
