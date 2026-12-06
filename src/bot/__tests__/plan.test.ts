@@ -25,7 +25,7 @@ beforeEach(() => {
   home = tempHome('bot-plan-');
 });
 afterEach(() => {
-  fs.rmSync(home, { recursive: true, force: true });
+  fs.rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); // a process that was just stopped may hold its folder a moment longer (Windows)
 });
 
 describe('bot plan: which account', () => {

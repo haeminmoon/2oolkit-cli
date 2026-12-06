@@ -197,6 +197,10 @@ that only query (`bridge/withdrawal-quote`, `referral/daily_data`) are reads; ev
 
 ## Exchange-specific semantics
 
+- **Bridge withdrawal: what the signed transfer pays and to whom comes from the exchange's answers** (the quote's
+  `pay_amount`, withdrawal-info's `funding_address`). The CLI refuses a quote that asks for more than the requested
+  amount plus its fee, or whose fee exceeds the amount; `--max-fee` bounds the fee, `--funding-address` pins the
+  bridge partner account, and the dry run shows the transfer that would be signed.
 - **Accounts.** Main (funding) account = `0x` address (`main_account_id`, login `funding_account_address`); trading
   accounts are numeric sub accounts (`sub_account_id`, uint64 as a string). Sub `"0"` in transfers = the funding account.
   `X-Grvt-Account-Id` is the main account's off-chain id (without `ACC:`).

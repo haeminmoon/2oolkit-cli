@@ -44,7 +44,7 @@ describe.skipIf(!enabled)('key registration session on the real macOS keychain (
     session?.close();
     for (let i = 0; i < 20 && leftovers() === 0; i++) spawnSync('/usr/bin/security', ['delete-generic-password', '-s', service]);
     process.env = { ...saved };
-    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); // a process that was just stopped may hold its folder a moment longer (Windows)
   });
 
   it('stores what the page sends in the keychain, reports presence only, and deletes it all again', async () => {

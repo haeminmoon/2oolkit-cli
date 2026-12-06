@@ -43,8 +43,19 @@ export function secretBackend(): SecretBackend {
   const forced = process.env.TOOLKIT_SECRET_STORE;
   if (forced === 'keychain' || forced === 'dpapi' || forced === 'file') return forced;
   if (forced) throw new ActionableError(`TOOLKIT_SECRET_STORE must be keychain, dpapi or file, got "${forced}"`);
-  if (process.env.VITEST) return 'file'; // tests never touch the real stores
+  if (defaultForTests) return defaultForTests;
   return process.platform === 'darwin' ? 'keychain' : process.platform === 'win32' ? 'dpapi' : 'file';
+}
+
+let defaultForTests: SecretBackend | undefined;
+
+/**
+ * Test hook: the store used when TOOLKIT_SECRET_STORE is not set, so that tests never touch the real stores. It is a
+ * function call, not a variable of the environment: nothing a user has exported for another reason (a test runner's
+ * own marker, say) moves the keys of the shipped program out of the operating system's store.
+ */
+export function setDefaultBackendForTests(backend: SecretBackend | undefined): void {
+  defaultForTests = backend;
 }
 
 /** What to call the place a secret is kept, for messages. */

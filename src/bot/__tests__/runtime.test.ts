@@ -25,7 +25,7 @@ beforeEach(() => {
   home = tempHome('bot-runtime-');
 });
 afterEach(() => {
-  fs.rmSync(home, { recursive: true, force: true });
+  fs.rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); // a process that was just stopped may hold its folder a moment longer (Windows)
 });
 
 const release = (server: ReturnType<typeof fakeReleaseServer>, version?: string) => fetchRelease({ repo: TEST_REPO, version, fetchImpl: server.fetchImpl });

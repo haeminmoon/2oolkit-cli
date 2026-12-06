@@ -30,7 +30,7 @@ import { resolveGrvtEnv } from '../constants';
 import { builderPermissions } from '../commands/account';
 import { chaseOrderFromFlags } from '../commands/order';
 import { orderInputFromFlags } from '../commands/shared';
-import { bridgeQuoteFromFlags, transferInputFromFlags } from '../commands/wallet';
+import { assertBridgeQuoteWithinRequest, bridgeQuoteFromFlags, transferInputFromFlags } from '../commands/wallet';
 import { subscribeParams } from '../ws';
 
 const SUB = '8289849667772468';
@@ -253,6 +253,21 @@ describe('grvt CLI flag mapping', () => {
     });
     expect(bridgeQuoteFromFlags({ to: 'x', chain: 'BASE', amount: '5', tokenIn: 'usdt', tokenOut: 'usdc' })).toMatchObject({ token_in: 'USDT', token_out: 'USDC' });
     expect(() => bridgeQuoteFromFlags({ to: 'x', chain: 'BASE', amount: '0' })).toThrow(/positive/);
+  });
+
+  it('a bridge quote may not ask for more than was asked of it: the signed transfer pays what the quote says', () => {
+    const asked = { amount: '100', token_in: 'USDT' };
+    // pays the amount (fee taken from it), or the amount plus the fee: both are within the request
+    expect(() => assertBridgeQuoteWithinRequest({ pay_amount: '100', fee: '1.5' }, asked)).not.toThrow();
+    expect(() => assertBridgeQuoteWithinRequest({ pay_amount: '101.5', fee: '1.5' }, asked)).not.toThrow();
+    expect(() => assertBridgeQuoteWithinRequest({ pay_amount: '99.9', fee: '0' }, asked)).not.toThrow();
+    // more than amount + fee, a fee above the amount, or numbers that are none
+    expect(() => assertBridgeQuoteWithinRequest({ pay_amount: '1000000', fee: '1.5' }, asked)).toThrow(/asks to pay 1000000 USDT, more than the 100 asked for plus its fee 1\.5; nothing was signed/);
+    expect(() => assertBridgeQuoteWithinRequest({ pay_amount: '101.51', fee: '1.5' }, asked)).toThrow(/more than the 100 asked for/);
+    expect(() => assertBridgeQuoteWithinRequest({ pay_amount: '250', fee: '150' }, asked)).toThrow(/fee 150 USDT is more than the amount 100 itself/);
+    for (const bad of [{ pay_amount: 'NaN', fee: '1' }, { pay_amount: '', fee: '1' }, { pay_amount: '100', fee: '-1' }, { pay_amount: '0', fee: '0' }, { pay_amount: 'Infinity', fee: '0' }]) {
+      expect(() => assertBridgeQuoteWithinRequest(bad, asked), JSON.stringify(bad)).toThrow(/nothing was signed/);
+    }
   });
 
   it('subscribe params carry use_global_sequence_number (docs recommendation) unless disabled', () => {

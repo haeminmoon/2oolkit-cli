@@ -1785,11 +1785,19 @@ export class LighterClient {
    * Fast withdrawal (USDC on Lighter, USDG on RH): an L1-signed transfer to the fast-withdraw pool with
    * the destination in the memo, submitted through POST /api/v1/fastwithdraw.
    */
-  async fastWithdraw(p: { toAddress: string; amount: LighterInt }, opts: LighterTxOptions = {}) {
+  async fastWithdraw(p: { toAddress: string; amount: LighterInt; expectedPool?: number | string; maxFeeUsdc?: LighterInt }, opts: LighterTxOptions = {}) {
     const signer = this.requireSigner();
     if (!this.hasEthKey()) throw new Error('Lighter fast withdrawal needs the L1 wallet signature: configure ethPrivateKey');
     const info = await this.getFastWithdrawInfo();
+    // The pool account the transfer is signed to, and its fee, come from the exchange at this moment. A caller that
+    // knows the pool (`getFastWithdrawInfo`) can pin it, and can bound the fee.
+    if (p.expectedPool !== undefined && String(info.to_account_index) !== String(p.expectedPool)) {
+      throw new Error(`Lighter fast-withdraw pool account is ${String(info.to_account_index)}, not the expected ${String(p.expectedPool)}; nothing was signed`);
+    }
     const fee = (await this.getTransferFeeInfo({ toAccountIndex: info.to_account_index })).transfer_fee_usdc;
+    if (p.maxFeeUsdc !== undefined && BigInt(fee) > BigInt(p.maxFeeUsdc)) {
+      throw new Error(`Lighter fast-withdraw transfer fee is ${String(fee)} USDC units, above the accepted ${String(p.maxFeeUsdc)}; nothing was signed`);
+    }
     const params = {
       toAccountIndex: info.to_account_index,
       assetIndex: LIGHTER_ASSET_ID.USDC,

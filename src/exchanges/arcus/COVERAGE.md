@@ -189,6 +189,11 @@ Behaviour kept although the docs do not state it (source → why kept):
 
 ## Exchange-specific semantics
 
+- **A signed request names no environment.** Neither the signed strings nor the key derivation carry "testnet" or
+  "mainnet" (the signing scheme is the exchange's; the wallet-derived key is HMAC of the wallet key and the label,
+  the same on both). A request signed for testnet is therefore valid on mainnet when the same key is registered on
+  both. Register different keys: give testnet its own label (`keyLabel`, e.g. `arcus-api-key-testnet`) or a
+  generated key.
 - **Symbols**: market display names (`BTC-USD`, case-insensitive) or numeric `marketId`; the signed payload needs the
   id, tickSize and stepSize, so the client resolves markets from a 10-minute `GET /v1/markets` cache (`primeMarkets` to
   seed it from a `markets` frame). Spot collateral assets (`SPY-USD-SPOT`, `spotAssetId`) are a separate id namespace.

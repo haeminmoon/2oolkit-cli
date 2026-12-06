@@ -1,7 +1,7 @@
 import type { Command } from 'commander';
 import { action, oneOf, parseInteger, parseList, readCommand, writeCommand } from '../../../core/cli';
 import { ActionableError } from '../../../core/errors';
-import { LIGHTER_ACCOUNT_TRADING_MODE, LIGHTER_ASSET_MARGIN_MODE } from '../types';
+import { LIGHTER_ACCOUNT_TRADING_MODE, LIGHTER_ASSET_MARGIN_MODE, LIGHTER_VOLUME_QUOTA_ACCOUNT } from '../types';
 import { candleWindow } from './market';
 import { clean, confirm, parseIndex, publicClient, readClient, sendAndWait, signerClient, timeOpt, txOptions, withTxOptions } from './shared';
 
@@ -200,7 +200,9 @@ export function registerAccount(cmd: Command): void {
       const q = parseInteger(quota, 'quota');
       if (q <= 0 || q > 15_000_000) throw new ActionableError('quota must be 1-15,000,000 per request');
       const usdc = (BigInt(q) * 500n).toString();
-      if (!confirm(opts, 'account.buy-quota', clean({ quota: q, paymentUsdcUnits: usdc, destination_l1_address: opts.destination, l1Sign: opts.l1Sign }), `costs ${Number(usdc) / 1e6} USDC + transfer fee`)) return;
+      // the payment is a transfer to Lighter's quota account of this environment (a constant of this program): shown, not implied
+      const paidTo = LIGHTER_VOLUME_QUOTA_ACCOUNT[publicClient().env];
+      if (!confirm(opts, 'account.buy-quota', clean({ quota: q, paymentUsdcUnits: usdc, paysAccount: paidTo, destination_l1_address: opts.destination, l1Sign: opts.l1Sign }), `costs ${Number(usdc) / 1e6} USDC + transfer fee, paid to account ${paidTo ?? '(none on this environment)'}`)) return;
       return sendAndWait(opts, (c) => c.buyVolumeQuota({ quota: q, destinationL1Address: opts.destination, l1Sign: opts.l1Sign === 'auto' ? 'auto' : opts.l1Sign === 'yes' }, txOptions(opts)));
     }),
   );

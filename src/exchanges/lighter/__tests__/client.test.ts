@@ -303,6 +303,33 @@ describe('L1-signed flows', () => {
     expect(String(info.L1Sig)).toMatch(/^0x[0-9a-f]{130}$/);
   });
 
+  it('fast withdrawal: the pool account can be pinned and the fee bounded — anything else signs and sends nothing', async () => {
+    let posts = 0;
+    let fee = 0;
+    handler = (c) => {
+      const p = c.url.pathname;
+      if (p === '/api/v1/fastwithdraw/info') return json({ code: 200, to_account_index: 4242, withdraw_limit: '100000' });
+      if (p === '/api/v1/transferFeeInfo') return json({ code: 200, transfer_fee_usdc: fee });
+      if (p === '/api/v1/nextNonce') return json({ code: 200, nonce: 3 });
+      if (p === '/api/v1/fastwithdraw') {
+        posts += 1;
+        return json({ code: 200, tx_hash: 'fw' });
+      }
+      return undefined;
+    };
+    const addr = '0x00000000000000000000000000000000000000Ab';
+    const c = client({ ethPrivateKey: ETH_KEY });
+    // the exchange names another pool than the caller expects
+    await expect(c.fastWithdraw({ toAddress: addr, amount: 5_000_000n, expectedPool: 999 })).rejects.toThrow(/pool account is 4242, not the expected 999; nothing was signed/);
+    // the fee is above what the caller accepts
+    fee = 2_000_000;
+    await expect(c.fastWithdraw({ toAddress: addr, amount: 5_000_000n, expectedPool: 4242, maxFeeUsdc: 1_000_000n })).rejects.toThrow(/transfer fee is 2000000 USDC units, above the accepted 1000000/);
+    expect(posts).toBe(0);
+    // both as expected
+    await c.fastWithdraw({ toAddress: addr, amount: 5_000_000n, expectedPool: '4242', maxFeeUsdc: 2_000_000n });
+    expect(posts).toBe(1);
+  });
+
   it('registerApiKey signs ChangePubKey with the new key and the L1 wallet', async () => {
     let sent: URLSearchParams | undefined;
     handler = (c) => {

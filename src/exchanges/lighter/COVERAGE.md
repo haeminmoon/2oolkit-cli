@@ -136,6 +136,11 @@ snapshot arrives, then closes it (no duplicates); partial `market_ids` unsubscri
 
 ## Exchange-specific semantics
 
+- **Fast withdrawal** is a transfer signed to Lighter's pool account, which pays the address out. The pool account
+  and the transfer fee are read from the exchange when it is sent: `--pool <index>` aborts unless the pool is the
+  expected one (`wallet fast-withdraw-info`), `--max-fee` bounds the fee (`expectedPool` / `maxFeeUsdc` in the
+  client). `account buy-quota` pays a fixed account per environment (`LIGHTER_VOLUME_QUOTA_ACCOUNT`), named in its
+  preview.
 - **Markets** are addressed by `market_id` (perps `ETH`, spot `ETH/USDC`, binary options `BTC-UPDOWN-15M-<ts>`; symbols are not
   unique — only active matches resolve, otherwise pass the id). Market ids no longer imply the market type.
 - **Signed integers**: size = base × 10^size_decimals, price = price × 10^price_decimals (uint32), USDC = ×10^6, fees in

@@ -35,7 +35,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   for (const name of started) await stopBot(name, { graceMs: 200 });
-  fs.rmSync(home, { recursive: true, force: true });
+  fs.rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); // a process that was just stopped may hold its folder a moment longer (Windows)
 });
 
 describe('bot launch: what the process is given', () => {

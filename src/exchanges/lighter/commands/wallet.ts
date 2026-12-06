@@ -74,14 +74,26 @@ export function registerWallet(cmd: Command): void {
   withTxOptions(
     writeCommand(wallet, 'fast-withdraw', 'Fast withdrawal of USDC to any Ethereum address (API key + L1 wallet; min 4 USDC)')
       .requiredOption('--to-address <address>', 'destination Ethereum address')
-      .requiredOption('--amount <usdc>', 'USDC amount', (v) => parseDecimal(v, 'amount')),
+      .requiredOption('--amount <usdc>', 'USDC amount', (v) => parseDecimal(v, 'amount'))
+      .option('--pool <index>', 'abort unless the pool account the transfer is signed to is this one (`wallet fast-withdraw-info` shows it)', (v) => parseIndex(v, 'pool'))
+      .option('--max-fee <usdc>', 'abort when the transfer fee is above this', (v) => parseDecimal(v, 'max-fee')),
   ).action(
     action(async (opts) => {
       const memo = fastWithdrawMemo(opts.toAddress);
       const amount = toScaledInt(opts.amount, 6, 'strict', 'amount');
-      const req = { to_address: opts.toAddress, assetIndex: LIGHTER_ASSET_ID.USDC, amount: String(amount), amountHuman: opts.amount, memo, pool: 'fastwithdraw/info at send time' };
+      const maxFee = opts.maxFee === undefined ? undefined : toScaledInt(opts.maxFee, 6, 'strict', 'max-fee');
+      const req = {
+        to_address: opts.toAddress,
+        assetIndex: LIGHTER_ASSET_ID.USDC,
+        amount: String(amount),
+        amountHuman: opts.amount,
+        memo,
+        // the transfer is signed to Lighter's pool account, which pays the address out; both are read when it is sent
+        pool: opts.pool !== undefined ? `account ${String(opts.pool)} (pinned: anything else aborts)` : 'the account `wallet fast-withdraw-info` names at send time — pin it with --pool',
+        fee: maxFee !== undefined ? `at most ${opts.maxFee} USDC (anything above aborts)` : 'the transfer fee Lighter names at send time — bound it with --max-fee',
+      };
       if (!confirm(opts, 'wallet.fast-withdraw', { ...req, options: clean(txOptions(opts)) })) return;
-      return sendAndWait(opts, (c) => c.fastWithdraw({ toAddress: opts.toAddress, amount }, txOptions(opts)));
+      return sendAndWait(opts, (c) => c.fastWithdraw({ toAddress: opts.toAddress, amount, expectedPool: opts.pool, maxFeeUsdc: maxFee }, txOptions(opts)));
     }),
   );
 

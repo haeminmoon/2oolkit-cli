@@ -76,7 +76,7 @@ describe('key registration session', () => {
   });
   afterEach(() => {
     for (const s of open.splice(0)) s.close();
-    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); // a process that was just stopped may hold its folder a moment longer (Windows)
   });
 
   it('serves the page without the token, under a policy that runs only its own script', async () => {

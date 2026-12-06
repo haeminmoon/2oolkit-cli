@@ -68,7 +68,7 @@ describe('2oolkit mcp with the reference client', () => {
   }, 60_000);
   afterAll(async () => {
     await Promise.allSettled([readOnly?.close(), writable?.close(), declining?.close(), dialogless?.close()]);
-    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); // a process that was just stopped may hold its folder a moment longer (Windows)
   });
 
   it('handshake: server info, tools capability, instructions', () => {
@@ -269,7 +269,7 @@ describe('2oolkit mcp bots with the reference client', () => {
       for (const def of listBots()) await stopBot(def.name, { graceMs: 200 });
     });
     await client?.close();
-    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); // a process that was just stopped may hold its folder a moment longer (Windows)
   });
 
   it('from "run the grid" to a running bot and back: asked for the account, previewed, confirmed, watched, stopped', async () => {

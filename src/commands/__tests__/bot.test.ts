@@ -40,7 +40,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   delete process.env.TOOLKIT_BOT_REPO;
   process.exitCode = 0;
-  fs.rmSync(home, { recursive: true, force: true });
+  fs.rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); // a process that was just stopped may hold its folder a moment longer (Windows)
 });
 
 async function run(program: Command, argv: string[]) {

@@ -39,7 +39,7 @@ afterEach(() => {
     else process.env[k] = saved[k];
   }
   process.exitCode = undefined;
-  fs.rmSync(home, { recursive: true, force: true });
+  fs.rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); // a process that was just stopped may hold its folder a moment longer (Windows)
 });
 
 async function cli(...args: string[]): Promise<number> {

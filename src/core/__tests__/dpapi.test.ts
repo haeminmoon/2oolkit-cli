@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { credentialSource, loadConfigFile, renameProfile, resolveCredentials, setActiveProfile, setConfigValue, unsetConfigValue } from '../config';
 import { dpapiDelete, dpapiGet, dpapiHas, dpapiSet, setProtector, type Protector } from '../dpapi';
 import { ActionableError } from '../errors';
-import { DPAPI_MARK, KEYCHAIN_MARK, markStore, secretBackend, secretStoreName, setSecurityRunner } from '../secrets';
+import { DPAPI_MARK, KEYCHAIN_MARK, markStore, secretBackend, secretStoreName, setDefaultBackendForTests, setSecurityRunner } from '../secrets';
 import type { CredentialSpec } from '../types';
 import { fakeKeychain } from './fake-keychain';
 
@@ -71,6 +71,22 @@ describe('Windows secret store: which store is used', () => {
     expect(secretStoreName()).toBe('Windows data protection');
     process.env.TOOLKIT_SECRET_STORE = 'registry';
     expect(() => secretBackend()).toThrow(/keychain, dpapi or file/);
+  });
+
+  it('the shipped program takes no hint from a test runner’s marker: only TOOLKIT_SECRET_STORE moves keys out of the system’s store', () => {
+    const marker = process.env.VITEST;
+    delete process.env.TOOLKIT_SECRET_STORE;
+    setDefaultBackendForTests(undefined); // as the program runs for a user
+    try {
+      process.env.VITEST = 'true';
+      // only asked which store it would be: nothing is read from or written to it
+      expect(secretBackend()).toBe(process.platform === 'darwin' ? 'keychain' : process.platform === 'win32' ? 'dpapi' : 'file');
+    } finally {
+      setDefaultBackendForTests('file');
+      if (marker === undefined) delete process.env.VITEST;
+      else process.env.VITEST = marker;
+    }
+    expect(secretBackend()).toBe('file');
   });
 
   it('a mark in the config file names its store', () => {

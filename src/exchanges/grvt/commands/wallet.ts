@@ -66,6 +66,26 @@ export function bridgeQuoteFromFlags(opts: Record<string, string | undefined>): 
   };
 }
 
+/**
+ * A quote may not ask for more than was asked of it: the transfer signed to the bridge partner pays `pay_amount`,
+ * a number from the exchange's answer. It has to be the requested amount, give or take the quoted fee, and the fee
+ * may not exceed the amount itself (state what you accept with --max-fee).
+ */
+export function assertBridgeQuoteWithinRequest(quote: { pay_amount: string; fee: string }, request: { amount: string; token_in: string }): void {
+  const asked = new Decimal(request.amount);
+  let pay: Decimal;
+  let fee: Decimal;
+  try {
+    pay = new Decimal(quote.pay_amount);
+    fee = new Decimal(quote.fee);
+  } catch {
+    throw new ActionableError('the bridge quote has no readable pay amount or fee; nothing was signed');
+  }
+  if (!pay.isFinite() || !fee.isFinite() || pay.lte(0) || fee.lt(0)) throw new ActionableError('the bridge quote has no usable pay amount or fee; nothing was signed');
+  if (fee.gt(asked)) throw new ActionableError(`the quoted fee ${quote.fee} ${request.token_in} is more than the amount ${request.amount} itself; nothing was signed`, 'a smaller route or another chain may cost less: 2oolkit grvt wallet bridge-quote …');
+  if (pay.gt(asked.plus(fee))) throw new ActionableError(`the quote asks to pay ${quote.pay_amount} ${request.token_in}, more than the ${request.amount} asked for plus its fee ${quote.fee}; nothing was signed`);
+}
+
 function withBridgeFlags(cmd: Command): Command {
   return cmd
     .requiredOption('--to <address>', 'destination address (must be in the withdrawal address book for this chain type)')
@@ -168,6 +188,7 @@ export function registerWallet(cmd: Command): void {
     writeCommand(wallet, 'bridge-withdraw', 'Withdraw USDT to another chain: quote, sign a Transfer to the bridge partner, send (edge)'),
   )
     .option('--max-fee <amount>', 'abort when the quoted fee (in token-in) is above this')
+    .option('--funding-address <account>', 'abort unless the bridge partner account the transfer is signed to is this one (shown by the dry run and by `wallet bridge-info`)')
     .action(
       action(async (opts) => {
         const quoteReq = bridgeQuoteFromFlags(opts);
@@ -178,6 +199,12 @@ export function registerWallet(cmd: Command): void {
         const quote = await client.getBridgeWithdrawalQuote(quoteReq);
         if (opts.maxFee !== undefined && new Decimal(quote.fee).gt(parseDecimal(opts.maxFee, 'max-fee'))) {
           throw new ActionableError(`quoted fee ${quote.fee} ${quoteReq.token_in} is above --max-fee ${opts.maxFee}`);
+        }
+        // The amount and the destination of the transfer that is signed come from two answers of the exchange. What
+        // was asked for bounds the first; the second can be pinned.
+        assertBridgeQuoteWithinRequest(quote, quoteReq);
+        if (opts.fundingAddress !== undefined && String(opts.fundingAddress).toLowerCase() !== String(info.funding_address).toLowerCase()) {
+          throw new ActionableError(`the bridge partner account is ${info.funding_address}, not the --funding-address given; nothing was signed`, 'compare with `2oolkit grvt wallet bridge-info`');
         }
         const transfer = await client.prepareBridgeTransfer(quote, info.funding_address, quoteReq.token_in);
         const note = `pays ${quote.pay_amount} ${quoteReq.token_in} (fee ${quote.fee}), receives ${quote.receive_amount} ${quoteReq.token_out} on ${quoteReq.chain}; quote expires ${quote.expires_at ?? '?'}`;
