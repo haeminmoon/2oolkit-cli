@@ -393,9 +393,12 @@ describe('2oolkit bot: several bots side by side', () => {
     expect(await logOf('btc')).not.toContain('COIN=ETH');
     expect(await logOf('eth')).not.toContain('COIN=BTC');
     // stopping one leaves the other running; removing it removes only its folder
-    expect((await bot('stop', 'btc', '--yes', '--json')).json()).toMatchObject({ stopped: true });
+    const stopped = await bot('stop', 'btc', '--yes', '--json');
+    process.stderr.write(`DIAG stop btc: code=${stopped.code} out=${stopped.text.slice(0, 200)} err=${stopped.err.slice(0, 200)}\n`);
+    expect(stopped.json()).toMatchObject({ stopped: true });
     expect([(await row('btc')).state, (await row('eth')).state]).toEqual(['stopped', 'running']);
-    await bot('remove', 'btc', '--yes', '--json');
+    const removed = await bot('remove', 'btc', '--yes', '--json');
+    process.stderr.write(`DIAG remove btc: code=${removed.code} out=${removed.text.slice(0, 200)} err=${removed.err.slice(0, 300)}\n`);
     expect([fs.existsSync(botDir('btc')), fs.existsSync(botDir('eth'))]).toEqual([false, true]);
     expect((await row('eth')).state).toBe('running');
   });
