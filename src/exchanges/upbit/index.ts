@@ -30,6 +30,7 @@ export type {
   UpbitClosedLendingsParams,
   UpbitLendingTransactionsParams,
 } from './types';
+import { KEY_HELP } from './key-help';
 export { UPBIT_REST_HOSTS, UPBIT_WS_HOSTS, UPBIT_WS_PATHS } from './constants';
 export type { UpbitRegion, UpbitWsEndpoint } from './constants';
 export { createUpbitToken, upbitHashSource, upbitBodyHashSource, encodeUpbitQuery } from './signing';
@@ -45,5 +46,6 @@ export const exchange: ExchangeModule = {
   kinds: ['spot'],
   docs: ['https://docs.upbit.com/kr/reference', 'https://global-docs.upbit.com/reference'],
   credentials: UPBIT_CREDENTIALS,
+  keyHelp: KEY_HELP,
   register: registerUpbitCommands,
 };

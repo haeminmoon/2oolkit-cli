@@ -14,6 +14,7 @@ export {
   publicKeyFromSecret,
   signMessage,
 } from './signing';
+import { KEY_HELP } from './key-help';
 export { BACKPACK_BASE_URL, BACKPACK_WS_URL, INSTRUCTIONS as BACKPACK_INSTRUCTIONS } from './constants';
 export type * from './types';
 
@@ -24,5 +25,6 @@ export const exchange: ExchangeModule = {
   kinds: ['spot', 'perp', 'stock'],
   docs: ['https://docs.backpack.exchange'],
   credentials: BACKPACK_CREDENTIALS,
+  keyHelp: KEY_HELP,
   register: registerBackpackCommands,
 };

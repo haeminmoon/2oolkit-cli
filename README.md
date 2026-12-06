@@ -68,6 +68,24 @@ advanced settings) and the library clients: `HyperliquidClient` options `builder
 attaches a code only when you pass `builderCode`. The dry-run preview of a Hyperliquid order names the builder, the fee
 and the one-time setup before anything is sent.
 
+### Sign-up links
+
+For a person who has no account at an exchange yet, the key registration page shows a link to sign up. For the
+exchanges below that link is 2oolkit's **partner (referral) link**: the page says so next to it, and the exchange pays
+2oolkit a referral reward when an account is opened through it. It is a link and nothing more — nothing is attached to
+an account you already have or to your orders, and you can open the exchange's site yourself instead.
+
+| exchange | sign-up link shown on the page |
+|---|---|
+| OKX | <https://okx.com/join/TOOLKIT> |
+| GRVT | <https://grvt.io/exchange/sign-up?ref=2OOLKIT> |
+| Backpack | <https://backpack.exchange/signup?referral=2oolkit> |
+| Flipster | <https://flipster.io/signin?referral_code=2OOLKIT> |
+| Hyperliquid | <https://app.hyperliquid.xyz/join/2OOLKIT> |
+| Pacifica | <https://app.pacifica.fi?referral=2oolkit> |
+| Lighter | <https://app.lighter.xyz/trade/ETH?referral=KA57Q5EFMCXM> |
+| Variational | <https://omni.variational.io/?ref=2OOLKIT> |
+
 ## Credentials & profiles
 
 Keys never leave this machine. Secrets and API-key ids go to the secret store of the operating system, and
@@ -125,6 +143,12 @@ exchange and account, paste the keys, press Save. The page is served by the CLI 
 one-time token, closes on Done, after 10 idle minutes, or after 30 minutes at most) and loads nothing from the
 network; what you type goes straight to the secret store. On Linux it answers only to programs of your own user. It can add, replace and delete keys but never shows a stored one. On a machine without
 a browser use `config set`, or `2oolkit setup --no-open --port 8765` through an SSH tunnel (`ssh -L 8765:127.0.0.1:8765`).
+
+You do not have to run it first. When a command needs keys that are not registered yet, 2oolkit asks whether to open
+the page — in a terminal (`No keys are registered for okx yet. Open the key registration page …? [Y/n]`), and the
+command you typed goes on once you press Done; through an AI tool, the AI offers to open it. For the exchange you
+pick, the page says how to get the key: a button to the exchange's own key page, its own guide, the steps there, and
+where to sign up if you have no account (see [Sign-up links](#sign-up-links)).
 
 What the secret store buys: no plaintext keys on disk (backups, synced folders, an accidentally committed file, a
 copied profile folder), and on macOS no access while the keychain is locked. What it does not: a program already

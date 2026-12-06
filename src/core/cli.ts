@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import { Command, InvalidArgumentError } from 'commander';
 import { DEFAULT_PROFILE, activeProfile, isSensitiveSpec, listProfiles, resolveCredentials, setActiveProfile } from './config';
-import { ActionableError, handleError } from './errors';
+import { ActionableError, handleError, MissingCredentialsError } from './errors';
 import { isJson, output, toJson, type OutputOptions } from './output';
 import type { ExchangeModule } from './types';
 
@@ -122,14 +122,47 @@ export function withWrite(cmd: Command): Command {
 type Handler = (...args: any[]) => Promise<unknown> | unknown;
 
 /** Wrap a commander action: print the returned value, report errors, never throw. */
+/** Asked when a command stops because keys are missing. Resolves to true when the person registered them meanwhile. */
+export type MissingKeysHandler = (missing: MissingCredentialsError) => Promise<boolean>;
+let missingKeysHandler: MissingKeysHandler | undefined;
+
+/**
+ * What to do when a command needs keys that are not registered. The CLI entry sets it (offer the key registration
+ * page to a person at the terminal); a library user or a test has none, and the error is reported as it is.
+ */
+export function setMissingKeysHandler(handler: MissingKeysHandler | undefined): void {
+  missingKeysHandler = handler;
+}
+
 export function action(fn: Handler): (...args: any[]) => Promise<void> {
   return async (...args: any[]) => {
     // commander passes (...positional, options, command)
     const opts = (args.length >= 2 ? args[args.length - 2] : {}) as OutputOptions;
-    try {
+    const run = async () => {
       const result = await fn(...args);
       if (result !== undefined) output(result, opts);
+    };
+    try {
+      await run();
     } catch (err) {
+      // Keys are missing: once, a person may register them on the spot, and the command they typed then goes on.
+      // Never for machine-readable output — whoever reads that cannot answer a question.
+      if (err instanceof MissingCredentialsError && missingKeysHandler && !isJson(opts)) {
+        let registered = false;
+        try {
+          registered = await missingKeysHandler(err);
+        } catch {
+          registered = false;
+        }
+        if (registered) {
+          try {
+            await run();
+          } catch (again) {
+            handleError(again, { json: isJson(opts) });
+          }
+          return;
+        }
+      }
       handleError(err, { json: isJson(opts) });
     }
   };

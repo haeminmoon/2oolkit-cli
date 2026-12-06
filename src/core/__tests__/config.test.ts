@@ -17,7 +17,7 @@ import {
   setConfigValue,
   unsetConfigValue,
 } from '../config';
-import { ActionableError } from '../errors';
+import { ActionableError, MissingCredentialsError, serializeError } from '../errors';
 import type { CredentialSpec } from '../types';
 
 const SPECS: CredentialSpec[] = [
@@ -127,7 +127,11 @@ describe('credential resolution', () => {
       expect(err).toBeInstanceOf(ActionableError);
       expect((err as Error).message).toBe('ex: missing credentials: apiKey (env TEST_EX_API_KEY), secretKey (env TEST_EX_SECRET_KEY)');
       // No value placeholder: the value is typed at a hidden prompt, not on the command line.
-      expect((err as ActionableError).hint).toBe('2oolkit config set ex apiKey  /  2oolkit config set ex secretKey');
+      expect((err as ActionableError).hint).toBe('2oolkit setup ex (a page in your browser)  /  2oolkit config set ex apiKey  /  2oolkit config set ex secretKey');
+      // typed, so that whoever runs the command can offer the registration page for exactly this exchange and account
+      expect(err).toBeInstanceOf(MissingCredentialsError);
+      expect(err).toMatchObject({ exchange: 'ex', profile: 'default', missing: ['apiKey', 'secretKey'] });
+      expect(serializeError(err)).toMatchObject({ error: 'ActionableError', code: 'missing_credentials', exchange: 'ex', profile: 'default', missing: ['apiKey', 'secretKey'] });
     }
     process.env.TEST_EX_API_KEY = 'k';
     process.env.TEST_EX_SECRET_KEY = 's';

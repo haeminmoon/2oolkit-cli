@@ -30,6 +30,7 @@ export type {
   BithumbTwapListParams,
   BithumbTransferListParams,
 } from './types';
+import { KEY_HELP } from './key-help';
 export { BITHUMB_BASE_URL, BITHUMB_WS_BASE_URL, BITHUMB_WS_PATHS } from './constants';
 export type { BithumbWsEndpoint } from './constants';
 export { createBithumbToken, bithumbHashSource, encodeBithumbQuery, bithumbLegacySign } from './signing';
@@ -44,5 +45,6 @@ export const exchange: ExchangeModule = {
   kinds: ['spot'],
   docs: ['https://apidocs.bithumb.com', 'https://apidocs.bithumb.com/v1.2.0'],
   credentials: BITHUMB_CREDENTIALS,
+  keyHelp: KEY_HELP,
   register: registerBithumbCommands,
 };

@@ -24,6 +24,24 @@ export interface CredentialSpec {
   endpoint?: { hosts: string[] | 'any' };
 }
 
+/**
+ * Help for a person who has no key yet, shown on the key registration page. Every address is `https`, belongs to the
+ * exchange and opens in a new tab; the steps are what a person does on the exchange's site, in order, ending with the
+ * values the required settings ask for.
+ */
+export interface KeyHelp {
+  /**
+   * Where an account is opened. `partner: true` marks 2oolkit's referral link: the page says so next to it, and the
+   * README lists it (`fee-disclosure.test.ts`).
+   */
+  signup?: { url: string; partner?: boolean };
+  /** The page of the exchange where a signed-in person creates the key. */
+  manage?: string;
+  /** The exchange's own article on creating the key, in the languages it exists in. */
+  guide?: { ko?: string; en?: string };
+  steps?: { ko: string[]; en: string[] };
+}
+
 /** What every exchange folder exports as `exchange` from its index.ts. */
 export interface ExchangeModule {
   /** CLI command name and config section, lowercase, e.g. `upbit`. */
@@ -35,6 +53,8 @@ export interface ExchangeModule {
   /** Official API documentation URLs the implementation follows. */
   docs: string[];
   credentials: CredentialSpec[];
+  /** How a person gets the key: shown on the key registration page. */
+  keyHelp?: KeyHelp;
   /**
    * The environment the requests of an account go to ("mainnet", "testnet", "demo", …), from its settings and the
    * options given on `2oolkit <id>`. It is shown in every write preview, so that an order meant for a test

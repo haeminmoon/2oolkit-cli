@@ -13,8 +13,9 @@ import {
   readCommand,
   secretOption,
   writeCommand,
+  setMissingKeysHandler,
 } from '../cli';
-import { ActionableError, ExchangeError, handleError, serializeError } from '../errors';
+import { ActionableError, ExchangeError, handleError, MissingCredentialsError, serializeError } from '../errors';
 import { HttpError } from '../http';
 import { isJson, output, toJson } from '../output';
 
@@ -168,6 +169,72 @@ describe('action()', () => {
     })({}, {});
     expect(process.exitCode).toBe(1);
     expect(errs).toEqual(['Error: missing key', 'Try: 2oolkit config set ex apiKey']);
+  });
+
+  describe('keys that are missing when a command needs them', () => {
+    const missing = () => new MissingCredentialsError('ex: missing credentials: apiKey', '2oolkit setup ex', 'ex', 'default', ['apiKey']);
+    afterEach(() => setMissingKeysHandler(undefined));
+
+    it('the person is asked once; when they registered the keys, the command they typed goes on', async () => {
+      const asked: MissingCredentialsError[] = [];
+      setMissingKeysHandler(async (e) => (asked.push(e), true));
+      let runs = 0;
+      await action(async () => {
+        if (++runs === 1) throw missing();
+        return { balance: '1' };
+      })({}, {});
+      expect(asked).toHaveLength(1);
+      expect(asked[0]).toMatchObject({ exchange: 'ex', profile: 'default', missing: ['apiKey'] });
+      expect(runs).toBe(2);
+      expect(process.exitCode ?? 0).toBe(0);
+      expect(errs).toEqual([]);
+    });
+
+    it('declined, or still missing afterwards: the error as it always was — and it is asked once, not in a loop', async () => {
+      let asked = 0;
+      setMissingKeysHandler(async () => (asked++, false));
+      await action(async () => {
+        throw missing();
+      })({}, {});
+      expect(errs).toEqual(['Error: ex: missing credentials: apiKey', 'Try: 2oolkit setup ex']);
+      expect(process.exitCode).toBe(1);
+
+      errs.length = 0;
+      setMissingKeysHandler(async () => (asked++, true));
+      let runs = 0;
+      await action(async () => {
+        runs++;
+        throw missing();
+      })({}, {});
+      expect(runs).toBe(2);
+      expect(asked).toBe(2);
+      expect(errs).toEqual(['Error: ex: missing credentials: apiKey', 'Try: 2oolkit setup ex']);
+    });
+
+    it('nobody is asked for machine-readable output, without a handler (a library user), or for another error', async () => {
+      let asked = 0;
+      setMissingKeysHandler(async () => (asked++, true));
+      await action(async () => {
+        throw missing();
+      })({ json: true }, {});
+      await action(async () => {
+        throw new ActionableError('something else');
+      })({}, {});
+      expect(asked).toBe(0);
+      setMissingKeysHandler(undefined);
+      await action(async () => {
+        throw missing();
+      })({}, {});
+      expect(process.exitCode).toBe(1);
+    });
+
+    it('a handler that fails does not hide the error', async () => {
+      setMissingKeysHandler(async () => Promise.reject(new Error('no browser')));
+      await action(async () => {
+        throw missing();
+      })({}, {});
+      expect(errs).toEqual(['Error: ex: missing credentials: apiKey', 'Try: 2oolkit setup ex']);
+    });
   });
 });
 

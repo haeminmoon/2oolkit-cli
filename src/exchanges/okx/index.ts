@@ -2,6 +2,7 @@ import type { ExchangeModule } from '../../core/types';
 import { registerOkxCommands } from './commands';
 import { OKX_CREDENTIALS } from './credentials';
 import { okxEnv } from './commands/shared';
+import { KEY_HELP } from './key-help';
 
 export { OkxClient, okxBodyString, okxQueryString } from './client';
 export type { OkxClientOptions, OkxCredentials, OkxRequestOptions, OkxBuiltRequest, OkxExpTimeOption, RubikCcyParams, RubikInstParams } from './client';
@@ -21,6 +22,7 @@ export const exchange: ExchangeModule = {
   kinds: ['spot', 'perp', 'futures', 'options'],
   docs: ['https://www.okx.com/docs-v5/en/'],
   credentials: OKX_CREDENTIALS,
+  keyHelp: KEY_HELP,
   environment: (settings) => okxEnv(settings),
   register: registerOkxCommands,
 };

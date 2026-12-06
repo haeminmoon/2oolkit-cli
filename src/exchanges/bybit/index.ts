@@ -38,6 +38,7 @@ export {
   insuranceTopic,
   privateTopic,
 } from './helpers';
+import { KEY_HELP } from './key-help';
 export { BYBIT_ERROR, BYBIT_REST_URL, BYBIT_WS_HOST, BYBIT_REGIONAL_REST_URLS, BYBIT_CATEGORIES, BATCH_LIMIT, WS_BATCH_LIMIT } from './constants';
 export type { BybitEnv } from './constants';
 export type * from './types';
@@ -49,6 +50,7 @@ export const exchange: ExchangeModule = {
   kinds: ['spot', 'perp', 'futures', 'options'],
   docs: ['https://bybit-exchange.github.io/docs/v5/intro'],
   credentials: BYBIT_CREDENTIALS,
+  keyHelp: KEY_HELP,
   environment: (settings) => resolveEnv(settings),
   register: registerBybitCommands,
 };

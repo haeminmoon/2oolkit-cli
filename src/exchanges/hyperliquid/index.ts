@@ -37,6 +37,7 @@ export type {
   OutcomeOperation as HyperliquidOutcomeOperation,
   CandleInterval as HyperliquidCandleInterval,
 } from './types';
+import { KEY_HELP } from './key-help';
 
 export const exchange: ExchangeModule = {
   id: 'hyperliquid',
@@ -51,6 +52,7 @@ export const exchange: ExchangeModule = {
     'https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/signing',
   ],
   credentials: HYPERLIQUID_CREDENTIALS,
+  keyHelp: KEY_HELP,
   environment: (settings) => {
     const env = HYPERLIQUID_ENV_ALIASES[(settings.env ?? 'mainnet').toLowerCase()];
     if (!env) throw new ActionableError(`invalid hyperliquid env "${settings.env}"`, '2oolkit config set hyperliquid env mainnet|testnet');

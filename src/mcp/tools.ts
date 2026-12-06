@@ -122,7 +122,21 @@ export function describeForPerson(question: string, preview: Record<string, unkn
 }
 
 /** What a failed CLI run printed, as data: the JSON error of `--json` mode when there is one, else the text. */
-function errorOf(r: RunResult, timeoutMs: number): ToolResult {
+/**
+ * Keys are missing and this server can show the key registration page: say that, instead of the terminal commands the
+ * CLI suggests. The page itself tells the person where the key is made (and where to sign up).
+ */
+function withKeySetup(parsed: Record<string, unknown>): Record<string, unknown> {
+  if (parsed.code !== 'missing_credentials' || typeof parsed.exchange !== 'string' || !/^[a-z0-9-]{1,32}$/.test(parsed.exchange)) return parsed;
+  const profile = typeof parsed.profile === 'string' && /^[A-Za-z0-9_-]{1,32}$/.test(parsed.profile) && parsed.profile !== 'default' ? parsed.profile : undefined;
+  const { hint: _terminalHint, ...rest } = parsed;
+  return {
+    ...rest,
+    next: `No keys are registered for ${parsed.exchange}${profile ? ` account "${profile}"` : ''}. Tell the user and ask whether to open the key registration page; when they agree, call open_key_setup with exchange "${parsed.exchange}"${profile ? ` and profile "${profile}"` : ''}. The page shows them how to get the key at the exchange and where to sign up. When they say they are done, run this request again.`,
+  };
+}
+
+function errorOf(r: RunResult, timeoutMs: number, canOpenKeySetup = false): ToolResult {
   if (r.aborted) return fail('cancelled');
   if (r.timedOut) return fail(`timed out after ${Math.round(timeoutMs / 1000)}s`);
   if (r.overflow) return fail('the command printed more than this server accepts; narrow it with its filter, limit or pagination options');
@@ -130,7 +144,8 @@ function errorOf(r: RunResult, timeoutMs: number): ToolResult {
   const start = stderr.indexOf('{');
   if (start >= 0) {
     try {
-      const parsed = JSON.parse(stderr.slice(start)) as Record<string, unknown>;
+      const printed = JSON.parse(stderr.slice(start)) as Record<string, unknown>;
+      const parsed = canOpenKeySetup ? withKeySetup(printed) : printed;
       // An error is cut like any other result: an exchange decides how long its error body is.
       const whole = { ...parsed, error: parsed.error ?? true, exitCode: r.code };
       if (JSON.stringify(whole).length <= MAX_RESULT_CHARS) return text(whole, true);
@@ -287,7 +302,7 @@ export function createTools(opts: ToolsOptions): ToolDef[] {
           throw err;
         }
         const r = await run(argv, { timeoutMs, signal: ctx.signal });
-        return r.code === 0 && !r.overflow ? text(shapeOutput(r.stdout)) : errorOf(r, timeoutMs);
+        return r.code === 0 && !r.overflow ? text(shapeOutput(r.stdout)) : errorOf(r, timeoutMs, !!opts.keySetup);
       },
     },
   ];
@@ -327,7 +342,7 @@ export function createTools(opts: ToolsOptions): ToolDef[] {
         if (token === undefined || token === null || token === '') {
           const r = await run(preview, { timeoutMs, signal: ctx.signal });
           audit({ time: stamp(), step: 'preview', ...entry, ok: r.code === 0, exitCode: r.code });
-          if (r.code !== 0) return errorOf(r, timeoutMs);
+          if (r.code !== 0) return errorOf(r, timeoutMs, !!opts.keySetup);
           const shaped = shapeOutput(r.stdout);
           if (!shaped || typeof shaped !== 'object' || (shaped as { dryRun?: unknown }).dryRun !== true) {
             return fail('the command did not produce a dry-run preview; nothing was sent and it cannot be confirmed through MCP', { output: shaped });
@@ -363,7 +378,7 @@ export function createTools(opts: ToolsOptions): ToolDef[] {
           // the request has already been sent; the `execute` line above is the record
         }
         if (r.code !== 0) {
-          const e = errorOf(r, timeoutMs);
+          const e = errorOf(r, timeoutMs, !!opts.keySetup);
           if (r.timedOut || r.aborted || r.overflow) {
             e.content.push({ type: 'text', text: 'The request may already have reached the exchange. Check open orders / positions with run_read before trying again.' });
           }
@@ -380,7 +395,7 @@ export function createTools(opts: ToolsOptions): ToolDef[] {
       name: 'open_key_setup',
       title: 'Open the key registration page',
       description:
-        'Open the key registration page in the browser of the computer this server runs on, so the user can add, replace or delete API keys there themselves. This tool takes no key and returns none: keys never pass through the conversation. Use it when credentials are missing or the user wants to register an account; when they say they are done, check with list_exchanges.',
+        'Open the key registration page in the browser of the computer this server runs on, so the user can add, replace or delete API keys there themselves. For the exchange shown first the page says how to get the key: the exchange’s own key page and guide, the steps, and where to sign up. This tool takes no key and returns none: keys never pass through the conversation. Use it when credentials are missing (offer it, then open it when the user agrees) or the user wants to register an account; when they say they are done, check with list_exchanges.',
       inputSchema: {
         type: 'object',
         properties: {

@@ -1,13 +1,71 @@
+import * as readline from 'readline';
 import { Command } from 'commander';
 import { secretStoreName } from '../core/secrets';
-import { action, parseInteger } from '../core/cli';
-import { validateProfileName } from '../core/config';
+import { action, parseInteger, type MissingKeysHandler } from '../core/cli';
+import { DEFAULT_PROFILE, validateProfileName } from '../core/config';
 import { ActionableError } from '../core/errors';
 import { EXCHANGES, findExchange } from '../exchanges/registry';
 import { openInBrowser, type BrowserOpener } from '../setup/browser';
 import { storeInfo } from '../setup/forms';
 import { describeChanges } from '../setup/launcher';
-import { startSetupSession } from '../setup/session';
+import { DEFAULT_IDLE_MS, startSetupSession } from '../setup/session';
+
+/**
+ * Whether a person is at this terminal. A question is never put to a script, a pipe, an AI tool's child process
+ * (`TOOLKIT_NO_FILE_INPUT`), a CI job or a test.
+ */
+export function atTerminal(env: NodeJS.ProcessEnv = process.env, stdin: { isTTY?: boolean } = process.stdin, stderr: { isTTY?: boolean } = process.stderr): boolean {
+  return !!stdin.isTTY && !!stderr.isTTY && !env.CI && !env.VITEST && env.TOOLKIT_NO_BROWSER !== '1' && !env.TOOLKIT_NO_FILE_INPUT;
+}
+
+function askAtTerminal(question: string): Promise<string> {
+  const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
+  return new Promise((resolve) =>
+    rl.question(question, (answer) => {
+      rl.close();
+      resolve(answer);
+    }),
+  );
+}
+
+export interface KeySetupOfferDeps {
+  interactive?: () => boolean;
+  ask?: (question: string) => Promise<string>;
+  openBrowser?: BrowserOpener;
+  start?: typeof startSetupSession;
+  say?: (line: string) => void;
+}
+
+/**
+ * When a command stops because keys are missing and a person is at the terminal: ask, show the key registration page
+ * with that exchange and account selected, and wait until they are done — the command they typed then goes on.
+ */
+export function keySetupOffer(version: string, deps: KeySetupOfferDeps = {}): MissingKeysHandler {
+  return async (missing) => {
+    if (!(deps.interactive ?? atTerminal)()) return false;
+    const say = deps.say ?? ((line: string) => console.error(line));
+    const who = missing.profile === DEFAULT_PROFILE ? missing.exchange : `${missing.exchange} (account ${missing.profile})`;
+    const answer = (await (deps.ask ?? askAtTerminal)(`No keys are registered for ${who} yet. Open the key registration page in your browser now? (키 등록 페이지를 열까요?) [Y/n] `)).trim().toLowerCase();
+    if (answer !== '' && answer !== 'y' && answer !== 'yes') return false;
+    const session = await (deps.start ?? startSetupSession)({ modules: EXCHANGES, version, exchange: missing.exchange, profile: missing.profile, idleMs: DEFAULT_IDLE_MS });
+    try {
+      await (deps.openBrowser ?? openInBrowser)(session.url);
+    } catch (err) {
+      session.close();
+      say(`Could not open a browser (${err instanceof Error ? err.message : String(err)}).`);
+      return false;
+    }
+    say('The key registration page is open in your browser: it shows how to get the key. Press Done there when the keys are in — this command then goes on.');
+    const onSignal = () => session.close();
+    process.once('SIGINT', onSignal);
+    try {
+      await session.done;
+    } finally {
+      process.off('SIGINT', onSignal);
+    }
+    return true;
+  };
+}
 
 interface SetupOptions {
   profile?: string;

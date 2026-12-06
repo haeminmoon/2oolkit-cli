@@ -40,6 +40,19 @@ describe('builder codes and fees are disclosed', () => {
     expect(section).toMatch(/approveBuilderFee[^|]*setReferrer/); // the two actions signed for the user are spelled out
   });
 
+  it('a sign-up link that is 2oolkit’s partner link is listed there, and the registration page says what it is', () => {
+    const partner = EXCHANGES.filter((ex) => ex.keyHelp?.signup?.partner).map((ex) => ({ exchange: ex.id, url: ex.keyHelp!.signup!.url }));
+    // A new partner link belongs in the README table first, then in this list.
+    expect(partner.map((p) => p.exchange).sort()).toEqual(['backpack', 'flipster', 'grvt', 'hyperliquid', 'lighter', 'okx', 'pacifica', 'variational']);
+    for (const p of partner) expect(section, p.exchange).toContain(`<${p.url}>`);
+    expect(section).toMatch(/partner \(referral\) link.*referral reward/s);
+    // next to the link, in both languages
+    const page = fs.readFileSync(path.join(ROOT, 'src/setup/page.ts'), 'utf8');
+    expect(page).toContain('help_partner: \'2oolkit 파트너 링크입니다. 이 링크로 가입하면 2oolkit이 추천 보상을 받습니다.\'');
+    expect(page).toContain('help_partner: \'This is a 2oolkit partner link: 2oolkit earns a referral reward when you sign up through it.\'');
+    expect(page).toMatch(/partner\.classList\.toggle\('hidden', !\(help\.signup && help\.signup\.partner\)\)/);
+  });
+
   it('both install scripts say it too, with where to read the rest', () => {
     for (const script of ['install.sh', 'install.ps1']) {
       const text = fs.readFileSync(path.join(ROOT, script), 'utf8');

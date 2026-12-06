@@ -31,6 +31,7 @@ export type {
   PacificaStrategyParams,
   PacificaTwapOrderParams,
 } from './requests';
+import { KEY_HELP } from './key-help';
 export type * from './types';
 export { PACIFICA_REST_URLS, PACIFICA_WS_URLS } from './constants';
 export type { PacificaCandleInterval, PacificaEnv, PacificaTif, PacificaTriggerPriceType } from './constants';
@@ -48,6 +49,7 @@ export const exchange: ExchangeModule = {
     'https://github.com/pacifica-fi/python-sdk',
   ],
   credentials: PACIFICA_CREDENTIALS,
+  keyHelp: KEY_HELP,
   environment: (settings) => resolvePacificaEnv(settings.env),
   register: registerPacificaCommands,
 };

@@ -13,6 +13,23 @@ export class ActionableError extends Error {
 }
 
 /**
+ * Required settings of an account have no value. The one error that is fixed on the spot: a person at a terminal is
+ * offered the key registration page (`setMissingKeysHandler` in `cli.ts`), an AI tool is told to offer it.
+ */
+export class MissingCredentialsError extends ActionableError {
+  constructor(
+    message: string,
+    hint: string,
+    public readonly exchange: string,
+    public readonly profile: string,
+    /** Names of the settings that have no value. */
+    public readonly missing: string[],
+  ) {
+    super(message, hint);
+  }
+}
+
+/**
  * Error returned by an exchange inside a 2xx envelope (e.g. `{ code: 51008, msg: ... }`).
  * Clients throw this so callers see one error shape regardless of exchange.
  */
@@ -94,6 +111,7 @@ function describeError(err: unknown): Record<string, unknown> {
   if (err instanceof ExchangeError) {
     return { error: err.name, exchange: err.exchange, code: err.code, status: err.status, message: err.message, data: err.data };
   }
+  if (err instanceof MissingCredentialsError) return { error: err.name, code: 'missing_credentials', exchange: err.exchange, profile: err.profile, missing: err.missing, message: err.message, hint: err.hint };
   if (err instanceof ActionableError) return { error: err.name, message: err.message, hint: err.hint };
   if (err instanceof Error) return { error: err.name, message: err.message };
   return { error: 'Unknown', message: String(err) };

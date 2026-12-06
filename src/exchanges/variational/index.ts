@@ -13,6 +13,7 @@ export type {
   ListPageParams as VariationalListPageParams,
   SignedRequestOptions as VariationalRequestOptions,
 } from './client';
+import { KEY_HELP } from './key-help';
 export { VARIATIONAL_API_URLS, VARIATIONAL_STATS_URL, type VariationalEnv } from './constants';
 export { canonicalString as variationalCanonicalString, derivePublicKey as variationalPublicKey } from './signing';
 export type * as VariationalTypes from './types';
@@ -32,6 +33,7 @@ export const exchange: ExchangeModule = {
     'https://docs.variational.io/technical-documentation/api',
   ],
   credentials: VARIATIONAL_CREDENTIALS,
+  keyHelp: KEY_HELP,
   // `--env` on the command line wins over the stored setting, as it does for the request itself
   environment: (settings, options) => {
     const env = (options.env as string | undefined) ?? settings.env ?? 'mainnet';

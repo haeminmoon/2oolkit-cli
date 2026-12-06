@@ -43,6 +43,7 @@ export {
   LIGHTER_WS_MAX_SUBSCRIPTIONS,
   LIGHTER_WS_MAX_MARKET_IDS,
 } from './ws';
+import { KEY_HELP } from './key-help';
 export type { LighterWsOptions, LighterWsSubscription } from './ws';
 export * from './types';
 
@@ -61,6 +62,7 @@ export const exchange: ExchangeModule = {
     'https://docs.lighter.xyz/developers/reference/data-structures-constants-and-errors',
   ],
   credentials: LIGHTER_CREDENTIALS,
+  keyHelp: KEY_HELP,
   environment: (settings) => {
     const env = (settings.env ?? 'mainnet') as LighterEnv;
     if (!LIGHTER_ENVS.includes(env)) throw new ActionableError(`lighter env must be one of ${LIGHTER_ENVS.join(', ')}`, '2oolkit config set lighter env mainnet');

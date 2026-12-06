@@ -42,6 +42,13 @@ select:focus, input:focus, button:focus-visible, summary:focus-visible { outline
 .tip { border-left:3px solid var(--warn); padding:2px 0 2px 12px; margin:18px 0 0; font-size:14px; }
 .tip strong { display:block; }
 .tip a { color:var(--accent); }
+.help { border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin:14px 0 6px; background:var(--field); font-size:14px; }
+.help summary { cursor:pointer; font-weight:600; }
+.help ol { margin:10px 0 12px; padding-left:22px; }
+.help li { margin:3px 0; }
+.help a { color:var(--accent); }
+.help a.go { display:inline-block; padding:7px 12px; border:1px solid var(--accent); border-radius:8px; text-decoration:none; font-weight:600; margin:0 12px 6px 0; }
+.help-signup { margin-top:8px; padding-top:10px; border-top:1px solid var(--line); }
 details { margin-top:18px; }
 summary { cursor:pointer; color:var(--muted); }
 .actions { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:20px; }
@@ -74,6 +81,12 @@ button:disabled { opacity:.55; cursor:default; }
         <input type="text" id="new-profile" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32">
         <div class="state" id="new-profile-hint"></div>
       </div>
+      <details class="help hidden" id="help">
+        <summary id="help-summary"></summary>
+        <ol id="help-steps"></ol>
+        <div class="help-links"><a class="go hidden" id="help-manage" target="_blank" rel="noopener noreferrer"></a><a class="hidden" id="help-guide" target="_blank" rel="noopener noreferrer"></a></div>
+        <div class="help-signup hidden" id="help-signup-row"><span id="help-signup-q"></span> <a id="help-signup" target="_blank" rel="noopener noreferrer"></a><div class="state hidden" id="help-partner"></div></div>
+      </details>
       <div id="fields"></div>
       <details id="advanced" class="hidden"><summary id="advanced-summary"></summary><div id="advanced-fields"></div></details>
       <div class="tip"><strong id="tip-title"></strong><span id="tip-body"></span> <a id="docs" target="_blank" rel="noopener noreferrer"></a></div>
@@ -105,7 +118,10 @@ button:disabled { opacity:.55; cursor:default; }
       from_env: '환경변수 값이 우선 적용되고 있습니다', default_value: '기본값: {v}', current_id: '현재 저장된 키: {v}',
       chars: '{n}자', lines: '여러 줄 키 {n}줄',
       advanced: '고급 설정 (대부분 비워둬도 됩니다)',
-      tip_title: 'API 키를 만들 때', tip_body: '조회와 주문 권한만 켜고 출금 권한은 끄세요. 가능하면 IP 제한도 거세요.', docs: 'API 문서 열기',
+      tip_title: 'API 키를 만들 때', tip_body: '조회와 주문 권한만 켜고 출금 권한은 끄세요. 가능하면 IP 제한도 거세요.', docs: '개발자용 API 문서',
+      help_summary: '{name} 키가 아직 없나요? 만드는 방법', help_manage: '{name}에서 키 만들기', help_guide: '{name} 공식 안내 보기',
+      help_signup_q: '{name} 계정이 없다면', help_signup: '{name} 가입하기',
+      help_partner: '2oolkit 파트너 링크입니다. 이 링크로 가입하면 2oolkit이 추천 보상을 받습니다.',
       save: '저장', saving: '저장 중…', saved_ok: '저장했습니다: {keys}', cleared_ok: '지웠습니다: {keys}', nothing: '입력한 값이 없습니다.',
       ready: '필수 항목이 모두 등록됐습니다. Claude로 돌아가 계속하세요.', missing: '아직 없는 필수 항목: {keys}',
       failed: '저장하지 못했습니다 — {key}: {message}',
@@ -127,7 +143,10 @@ button:disabled { opacity:.55; cursor:default; }
       from_env: 'An environment variable currently overrides this', default_value: 'Default: {v}', current_id: 'Currently stored key: {v}',
       chars: '{n} characters', lines: 'multi-line key, {n} lines',
       advanced: 'Advanced settings (usually left empty)',
-      tip_title: 'When you create the API key', tip_body: 'Enable reading and trading only, and leave withdrawals off. Add an IP restriction if you can.', docs: 'Open the API documentation',
+      tip_title: 'When you create the API key', tip_body: 'Enable reading and trading only, and leave withdrawals off. Add an IP restriction if you can.', docs: 'API documentation (for developers)',
+      help_summary: 'No {name} key yet? How to get one', help_manage: 'Create the key at {name}', help_guide: 'Read the guide by {name}',
+      help_signup_q: 'No {name} account?', help_signup: 'Sign up at {name}',
+      help_partner: 'This is a 2oolkit partner link: 2oolkit earns a referral reward when you sign up through it.',
       save: 'Save', saving: 'Saving…', saved_ok: 'Saved: {keys}', cleared_ok: 'Cleared: {keys}', nothing: 'Nothing was entered.',
       ready: 'Every required item is registered. Go back to Claude to continue.', missing: 'Required items still missing: {keys}',
       failed: 'Could not save — {key}: {message}',
@@ -310,6 +329,41 @@ button:disabled { opacity:.55; cursor:default; }
     return wrap;
   }
 
+  function setLink(a, address, text) {
+    if (address && /^https:\/\//.test(address)) {
+      a.href = address;
+      a.textContent = text;
+      a.classList.remove('hidden');
+    } else {
+      a.removeAttribute('href');
+      a.classList.add('hidden');
+    }
+  }
+
+  // How to get the key of this exchange: its own pages and the steps there. Open while a required item is missing.
+  function renderHelp(x) {
+    var help = x.help || {};
+    var steps = (help.steps && (help.steps[lang] || help.steps.en)) || [];
+    var guide = help.guide && (help.guide[lang] || help.guide.en || help.guide.ko);
+    var signup = help.signup && help.signup.url;
+    var box = $('help');
+    box.classList.toggle('hidden', !(signup || help.manage || guide || steps.length));
+    box.open = !(status && status.ready);
+    $('help-summary').textContent = t('help_summary', { name: x.name });
+    var list = $('help-steps');
+    list.textContent = '';
+    steps.forEach(function (step) { list.appendChild(el('li', '', step)); });
+    list.classList.toggle('hidden', steps.length === 0);
+    setLink($('help-manage'), help.manage, t('help_manage', { name: x.name }));
+    setLink($('help-guide'), guide, t('help_guide', { name: x.name }));
+    $('help-signup-row').classList.toggle('hidden', !signup);
+    $('help-signup-q').textContent = t('help_signup_q', { name: x.name });
+    setLink($('help-signup'), signup, t('help_signup', { name: x.name }));
+    var partner = $('help-partner');
+    partner.textContent = t('help_partner');
+    partner.classList.toggle('hidden', !(help.signup && help.signup.partner));
+  }
+
   function renderFields() {
     var x = currentExchange();
     inputs = {};
@@ -332,6 +386,7 @@ button:disabled { opacity:.55; cursor:default; }
     });
     $('advanced').classList.toggle('hidden', extras === 0);
     $('advanced').open = opened;
+    renderHelp(x);
     var link = $('docs');
     if (x.docs && x.docs[0] && /^https:\/\//.test(x.docs[0])) {
       link.href = x.docs[0];

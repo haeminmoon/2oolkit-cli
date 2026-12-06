@@ -70,6 +70,7 @@ export type {
   QfexBankAccountType,
   QfexHolidayMarket,
 } from './constants';
+import { KEY_HELP } from './key-help';
 export type * from './types';
 
 export const exchange: ExchangeModule = {
@@ -79,6 +80,7 @@ export const exchange: ExchangeModule = {
   kinds: ['perp'],
   docs: QFEX_DOCS,
   credentials: QFEX_CREDENTIALS,
+  keyHelp: KEY_HELP,
   environment: (settings) => {
     const env = (settings.env || 'prod').toLowerCase();
     if (!(env in QFEX_ENDPOINTS)) throw new ActionableError(`qfex: unknown env "${settings.env}"`, '2oolkit config set qfex env prod   (or uat)');

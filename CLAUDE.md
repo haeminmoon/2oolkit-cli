@@ -69,6 +69,7 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
 | `index.ts` | exports `exchange: ExchangeModule` plus the client class(es) and public types |
 | `client.ts` | API client. **No commander, no console, no process.env** — bots import it as a library |
 | `credentials.ts` | `CredentialSpec[]` (env vars named `<EXCHANGE>_<KEY>`) |
+| `key-help.ts` | `KEY_HELP: KeyHelp` — where a person signs up, where the key is made, the exchange's own guide, and the steps there (Korean and English) |
 | `commands.ts` | CLI groups built with `readCommand` / `writeCommand` / `action` |
 | `signing.ts`, `types.ts`, `constants.ts` | as needed |
 | `__tests__/*.test.ts` | offline unit tests + `describe.skipIf(!process.env.LIVE)` live public tests |
@@ -159,6 +160,16 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   `innerHTML`), every text in Korean and English (`page.test.ts`). After changing the page run
   `LIVE_BROWSER=1 npx vitest run src/setup/__tests__/browser-live.test.ts` — headless Chrome driven over the DevTools
   protocol with `ws`, no browser-automation dependency.
+- For the exchange that is selected the page says how to get the key (`KeyHelp` of the module, `renderHelp` in
+  `page.ts`): the exchange's own key page and guide, the steps, and where to sign up — open while a required item is
+  missing. Addresses reach the page only as plain `https` (`pageHelp`), must be on the exchange's own hosts
+  (`key-help.test.ts`) and were read on the exchange's site, not written from memory; a step that could not be
+  confirmed there stays general. A sign-up link that is 2oolkit's partner link carries `partner: true`: the page says
+  so next to it and the README lists it (`fee-disclosure.test.ts`).
+- Keys that are missing when a command needs them (`MissingCredentialsError`): a person at a terminal is asked and
+  shown this page on that exchange and account, and the command they typed then goes on (`keySetupOffer`, set by the
+  CLI entry only; never for `--json`, a pipe, an AI tool's child process, CI or a test); an AI tool is told to offer
+  `open_key_setup` (`withKeySetup` in `mcp/tools.ts`).
 - Which fields are shown up front is `isMainField` in `forms.ts`: required ones, plus `MAIN_OPTIONAL` for exchanges
   where "one of two keys" is needed. A new exchange with such a choice gets an entry there.
 

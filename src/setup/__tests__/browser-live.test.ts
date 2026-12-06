@@ -132,6 +132,41 @@ describe.skipIf(!enabled)('key registration page in headless Chrome', () => {
     expect(await evaluate(`document.getElementById('advanced-fields').contains(document.getElementById('f-baseUrl')) && !document.getElementById('advanced').open`)).toBe(true);
   });
 
+  it('says how to get the key of the exchange that is shown: steps, the exchange’s own pages, and the partner link named as one', async () => {
+    const help = () =>
+      evaluate(`(function () {
+        var a = function (id) { var e = document.getElementById(id); return e.classList.contains('hidden') ? null : { text: e.textContent, href: e.href, target: e.target, rel: e.rel }; };
+        return {
+          shown: !document.getElementById('help').classList.contains('hidden'),
+          open: document.getElementById('help').open,
+          summary: document.getElementById('help-summary').textContent,
+          steps: Array.prototype.map.call(document.querySelectorAll('#help-steps li'), function (li) { return li.textContent; }),
+          manage: a('help-manage'), guide: a('help-guide'), signup: a('help-signup'),
+          partner: document.getElementById('help-partner').classList.contains('hidden') ? null : document.getElementById('help-partner').textContent,
+        };
+      })()`);
+    const pick = async (exchange: string) => {
+      await evaluate(`(function () { var s = document.getElementById('exchange'); s.value = ${JSON.stringify(exchange)}; s.dispatchEvent(new Event('change')); })()`);
+      await waitFor(`document.getElementById('help-summary').textContent.indexOf(${JSON.stringify(EXCHANGES.find((ex) => ex.id === exchange)!.name)}) >= 0`, `the help of ${exchange}`);
+      return help();
+    };
+    const okx = EXCHANGES.find((ex) => ex.id === 'okx')!.keyHelp!;
+    const shown = await pick('okx');
+    expect(shown).toMatchObject({
+      shown: true,
+      open: true, // nothing is registered yet
+      steps: okx.steps!.en,
+      manage: { href: okx.manage, target: '_blank', rel: 'noopener noreferrer' },
+      guide: { href: okx.guide!.en },
+      signup: { href: okx.signup!.url, text: 'Sign up at OKX' },
+      partner: 'This is a 2oolkit partner link: 2oolkit earns a referral reward when you sign up through it.',
+    });
+    // an exchange whose sign-up link is its own: no partner note
+    const upbit = EXCHANGES.find((ex) => ex.id === 'upbit')!.keyHelp!;
+    expect(await pick('upbit')).toMatchObject({ steps: upbit.steps!.en, guide: { href: upbit.guide!.ko }, signup: { href: new URL(upbit.signup!.url).href }, partner: null });
+    await pick('okx');
+  });
+
   it('saves typed keys to the store and keeps none of them on the page', async () => {
     await evaluate(`(function () { ${SET} set('f-apiKey', ${JSON.stringify(API_KEY)}); set('f-secretKey', ${JSON.stringify(SECRET)}); set('f-passphrase', ${JSON.stringify(PASSPHRASE)});
       var note = document.querySelector('#f-secretKey + .state').textContent; document.getElementById('save').click(); return note; })()`).then((note) => expect(note).toBe(`${SECRET.length} characters`));

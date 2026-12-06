@@ -64,6 +64,7 @@ export {
   US_ORDER_TYPES as KIWOOM_US_ORDER_TYPES,
   parseKiwoomEnv,
 } from './constants';
+import { KEY_HELP } from './key-help';
 export type { KiwoomEnv, KiwoomPayload, KiwoomCallOptions, KiwoomPage, KiwoomPagedResult } from './types';
 
 export const exchange: ExchangeModule = {
@@ -73,6 +74,7 @@ export const exchange: ExchangeModule = {
   kinds: ['stock'],
   docs: ['https://openapi.kiwoom.com', 'https://github.com/Kiwoom-Securities/Kiwoom-REST-API'],
   credentials: KIWOOM_CREDENTIALS,
+  keyHelp: KEY_HELP,
   environment: (settings) => (parseKiwoomEnv(settings.env) === 'real' ? 'real — REAL MONEY' : 'mock (모의투자)'),
   register: registerKiwoomCommands,
 };

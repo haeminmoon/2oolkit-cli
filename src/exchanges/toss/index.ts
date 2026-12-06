@@ -1,6 +1,7 @@
 import type { ExchangeModule } from '../../core/types';
 import { registerTossCommands } from './commands';
 import { TOSS_CREDENTIALS } from './credentials';
+import { KEY_HELP } from './key-help';
 
 export { TossClient, rateLimitGroupFor as tossRateLimitGroupFor, pathNeedsAccount as tossPathNeedsAccount } from './client';
 export type { TossCredentials, TossClientOptions, TossRequestOptions, TossRateLimitInfo, TossTokenSource } from './client';
@@ -29,5 +30,6 @@ export const exchange: ExchangeModule = {
     'https://openapi.tossinvest.com/openapi-docs/latest/asyncapi.json',
   ],
   credentials: TOSS_CREDENTIALS,
+  keyHelp: KEY_HELP,
   register: registerTossCommands,
 };

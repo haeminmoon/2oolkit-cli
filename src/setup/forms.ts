@@ -2,12 +2,30 @@ import { DEFAULT_PROFILE, credentialSource, getConfigPath, isSensitiveSpec, isVa
 import { assertProfileUnused } from '../bot/store';
 import { ActionableError } from '../core/errors';
 import { markStore, secretBackend, type SecretBackend } from '../core/secrets';
-import type { CredentialSpec, ExchangeModule } from '../core/types';
+import type { CredentialSpec, ExchangeModule, KeyHelp } from '../core/types';
 
 /**
  * What the key registration page shows and stores, as plain data. Nothing here returns a stored secret: a secret is
  * reported as present or absent, a key identifier by its ends (`maskId`), and only non-sensitive settings in full.
  */
+
+const httpsOnly = (address: unknown): string | undefined => (typeof address === 'string' && /^https:\/\/[^\s"'<>]+$/.test(address) ? address : undefined);
+
+/** The help of an exchange as the page gets it: an address that is not plain `https` is left out, never passed on. */
+export function pageHelp(help: KeyHelp | undefined): KeyHelp | undefined {
+  if (!help) return undefined;
+  const signup = httpsOnly(help.signup?.url);
+  const manage = httpsOnly(help.manage);
+  const ko = httpsOnly(help.guide?.ko);
+  const en = httpsOnly(help.guide?.en);
+  const out: KeyHelp = {
+    ...(signup ? { signup: { url: signup, ...(help.signup?.partner ? { partner: true } : {}) } } : {}),
+    ...(manage ? { manage } : {}),
+    ...(ko || en ? { guide: { ...(ko ? { ko } : {}), ...(en ? { en } : {}) } } : {}),
+    ...(help.steps?.ko.length && help.steps.en.length ? { steps: { ko: [...help.steps.ko], en: [...help.steps.en] } } : {}),
+  };
+  return Object.keys(out).length ? out : undefined;
+}
 
 /** A problem with what the page sent; answered with 400 and the message. */
 export class SetupInputError extends Error {}
@@ -30,6 +48,8 @@ export interface ExchangeInfo {
   name: string;
   description: string;
   docs: string[];
+  /** How to get the key: links to the exchange and steps. Only `https` addresses reach the page. */
+  help?: KeyHelp;
   /** `default` first, then the stored named profiles. */
   profiles: Array<{ name: string; stored: boolean }>;
   fields: FieldInfo[];
@@ -104,6 +124,7 @@ export function describeExchanges(modules: ExchangeModule[]): ExchangeInfo[] {
       name: ex.name,
       description: ex.description,
       docs: ex.docs,
+      ...(pageHelp(ex.keyHelp) ? { help: pageHelp(ex.keyHelp) } : {}),
       profiles: [DEFAULT_PROFILE, ...named].map((name) => ({ name, stored: hasAny(name) })),
       fields: ex.credentials.map((spec) => ({
         key: spec.key,

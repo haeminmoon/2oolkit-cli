@@ -5,8 +5,8 @@ import { registerConnectCommand } from './commands/connect';
 import { registerConfigCommands, registerExchangesCommand } from './commands/config';
 import { registerMcpCommand } from './commands/mcp';
 import { registerProfilesCommands } from './commands/profiles';
-import { registerSetupCommand } from './commands/setup';
-import { attachProfileOption } from './core/cli';
+import { keySetupOffer, registerSetupCommand } from './commands/setup';
+import { attachProfileOption, setMissingKeysHandler } from './core/cli';
 import { EXCHANGES } from './exchanges/registry';
 import { installPipeGuard, installTerminalGuard } from './core/output';
 
@@ -43,6 +43,8 @@ export async function main(args: string[]): Promise<void> {
     console.log(version);
     return;
   }
+  // keys that are missing when a command needs them: a person at the terminal is offered the registration page
+  setMissingKeysHandler(keySetupOffer(version));
   await buildProgram().parseAsync(args, { from: 'user' });
 }
 

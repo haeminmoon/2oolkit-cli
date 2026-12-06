@@ -35,6 +35,7 @@ export {
   DEFAULT_KEY_LABEL,
   CANDLE_TIMEFRAMES,
 } from './constants';
+import { KEY_HELP } from './key-help';
 export type { ArcusEnv, OrderSide, OrderType, TimeInForce, TpslType, BatchGrouping, CandleTimeframe, WsChannel } from './constants';
 export type * from './types';
 
@@ -51,6 +52,7 @@ export const exchange: ExchangeModule = {
     'https://docs.arcus.xyz/api-reference/rate-limits',
   ],
   credentials: ARCUS_CREDENTIALS,
+  keyHelp: KEY_HELP,
   environment: (settings) => envFromSettings(settings),
   register: registerArcusCommands,
 };

@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { ActionableError } from './errors';
+import { ActionableError, MissingCredentialsError } from './errors';
 import { rememberSecret } from './redaction';
 import { keychainAccount, markStore, secretBackend, secretDelete, secretGet, secretHas, secretSet, storeMark } from './secrets';
 import type { CredentialSpec } from './types';
@@ -326,9 +326,12 @@ export function requireCredentials(exchange: string, specs: CredentialSpec[], pr
   if (missing.length > 0) {
     const named = profile !== DEFAULT_PROFILE;
     const names = missing.map((s) => (named ? s.key : `${s.key} (env ${s.env})`)).join(', ');
-    throw new ActionableError(
+    throw new MissingCredentialsError(
       `${exchange}${named ? ` (profile ${profile})` : ''}: missing credentials: ${names}`,
-      missing.map((s) => `2oolkit config set ${exchange} ${s.key}${named ? ` --profile ${profile}` : ''}`).join('  /  '),
+      `2oolkit setup ${exchange}${named ? ` --profile ${profile}` : ''} (a page in your browser)  /  ` + missing.map((s) => `2oolkit config set ${exchange} ${s.key}${named ? ` --profile ${profile}` : ''}`).join('  /  '),
+      exchange,
+      profile,
+      missing.map((s) => s.key),
     );
   }
   return creds as Record<string, string>;

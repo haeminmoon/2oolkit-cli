@@ -3,11 +3,13 @@ import * as os from 'os';
 import * as path from 'path';
 import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { resolveCredentials } from '../../core/config';
+import { action, setMissingKeysHandler } from '../../core/cli';
+import { requireCredentials, resolveCredentials } from '../../core/config';
+import { MissingCredentialsError } from '../../core/errors';
 import { findExchange } from '../../exchanges/registry';
 import { buildProgram } from '../../index';
 import { writeEnabledByEnv } from '../mcp';
-import { registerSetupCommand } from '../setup';
+import { atTerminal, keySetupOffer, registerSetupCommand } from '../setup';
 
 /** `2oolkit setup` end to end over HTTP, with the browser replaced by a function. Keys are made up. */
 const API_KEY = 'made-up-api-key-0123456789';
@@ -85,6 +87,62 @@ describe('2oolkit setup', () => {
       expect(process.exitCode).not.toBe(0);
       process.exitCode = 0;
     }
+  });
+});
+
+describe('a command needs keys that are not registered', () => {
+  const missing = new MissingCredentialsError('okx (profile corp): missing credentials: apiKey', '2oolkit setup okx --profile corp', 'okx', 'corp', ['apiKey', 'secretKey']);
+  afterEach(() => setMissingKeysHandler(undefined));
+
+  it('a person at the terminal is asked; the page opens on that exchange and account, and the command goes on when they are done', async () => {
+    const questions: string[] = [];
+    let page: { preselect?: unknown } = {};
+    setMissingKeysHandler(
+      keySetupOffer('1.0.0', {
+        interactive: () => true,
+        ask: async (q) => (questions.push(q), ''), // Enter
+        openBrowser: async (address) => {
+          const url = new URL(address);
+          page = (await (await fetch(new URL('/api/state', url), { headers: { Authorization: `Bearer ${url.hash.slice(1)}` } })).json()) as { preselect?: unknown };
+          await post(url, '/api/save', { exchange: 'okx', profile: 'default', values: { apiKey: API_KEY, secretKey: SECRET, passphrase: 'made-up-passphrase-01' } });
+          await post(url, '/api/finish', {});
+        },
+      }),
+    );
+    let runs = 0;
+    await action(async () => {
+      runs++;
+      requireCredentials('okx', findExchange('okx')!.credentials); // the default account: nothing is registered for it yet
+      return 'balance shown';
+    })({}, {});
+    expect(runs).toBe(2);
+    expect(out).toEqual(['balance shown']);
+    expect(questions).toEqual([expect.stringMatching(/No keys are registered for okx yet\. Open the key registration page in your browser now\?/)]);
+    expect(page.preselect).toEqual({ exchange: 'okx', profile: 'default' });
+    expect(process.exitCode ?? 0).toBe(0);
+    // neither a key nor the page's address is printed
+    for (const hidden of [API_KEY, SECRET, '127.0.0.1']) expect([...out, ...err].join('\n')).not.toContain(hidden);
+  });
+
+  it('nobody is asked when no person is there; "n" opens nothing; a browser that does not open closes the page again', async () => {
+    let started = 0;
+    const start = (async () => (started++, Promise.reject(new Error('must not be started')))) as never;
+    expect(await keySetupOffer('1.0.0', { interactive: () => false, ask: async () => Promise.reject(new Error('must not be asked')), start })(missing)).toBe(false);
+    expect(await keySetupOffer('1.0.0', { interactive: () => true, ask: async () => 'n', start })(missing)).toBe(false);
+    expect(started).toBe(0);
+
+    const said: string[] = [];
+    expect(await keySetupOffer('1.0.0', { interactive: () => true, ask: async () => 'y', say: (l) => void said.push(l), openBrowser: async () => Promise.reject(new Error('spawn xdg-open ENOENT')) })(missing)).toBe(false);
+    expect(said.join(' ')).toMatch(/Could not open a browser \(spawn xdg-open ENOENT\)/);
+  });
+
+  it('a person is at the terminal only with a real terminal on both ends, and never in a script, an AI tool’s child process, CI or a test', () => {
+    const tty = { isTTY: true };
+    expect(atTerminal({}, tty, tty)).toBe(true);
+    expect(atTerminal({}, {}, tty)).toBe(false); // input is a pipe
+    expect(atTerminal({}, tty, {})).toBe(false);
+    for (const name of ['CI', 'VITEST', 'TOOLKIT_NO_FILE_INPUT']) expect(atTerminal({ [name]: '1' }, tty, tty), name).toBe(false);
+    expect(atTerminal({ TOOLKIT_NO_BROWSER: '1' }, tty, tty)).toBe(false);
   });
 });
 

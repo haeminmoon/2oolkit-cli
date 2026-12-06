@@ -20,6 +20,7 @@ export {
   msToNs,
   nsToMs,
 } from './utils';
+import { KEY_HELP } from './key-help';
 export type { AccountEquity } from './utils';
 export { FLIPSTER_BASE_URL, FLIPSTER_WS_URL } from './constants';
 export { FLIPSTER_CREDENTIALS } from './credentials';
@@ -37,5 +38,6 @@ export const exchange: ExchangeModule = {
     'https://api-docs.flipster.io/web-socket',
   ],
   credentials: FLIPSTER_CREDENTIALS,
+  keyHelp: KEY_HELP,
   register: registerFlipsterCommands,
 };

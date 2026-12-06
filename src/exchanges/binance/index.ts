@@ -34,6 +34,7 @@ export type {
   SpotNewOrderParams, SpotCancelReplaceParams, SpotSorOrderParams, SpotOrderListParams, SpotOcoListParams, SpotOtoListParams, SpotOtocoListParams,
   SpotOpoListParams, SpotOpocoListParams, SpotLegacyOcoParams,
 } from './spot';
+import { KEY_HELP } from './key-help';
 export type { UmNewOrderParams, UmTestOrderParams, UmAlgoOrderParams, UmModifyOrderParams, PositionSide } from './futures';
 export type { CmNewOrderParams, CmAlgoOrderParams, CmModifyOrderParams } from './coinm';
 export type { WithdrawParams } from './wallet';
@@ -66,6 +67,7 @@ export const exchange: ExchangeModule = {
     'https://developers.binance.com/docs/sub_account',
   ],
   credentials: BINANCE_CREDENTIALS,
+  keyHelp: KEY_HELP,
   environment: (settings) => loadSettings(settings).env,
   register: registerBinanceCommands,
 };
