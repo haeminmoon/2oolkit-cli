@@ -1,6 +1,6 @@
 {
   "name": "@2oolkit/cli",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Trading toolkit: a CLI, a library and an MCP server for exchange and brokerage accounts — market data, orders, positions and trading bots",
   "license": "MIT",
   "type": "commonjs",
