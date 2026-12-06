@@ -4,7 +4,7 @@ import * as path from 'path';
 import { Readable, Transform } from 'stream';
 import { pipeline } from 'stream/promises';
 import { ActionableError } from '../core/errors';
-import { parseCatalog, RUNTIME_VERSION, type BotCatalog } from './catalog';
+import { absentCatalog, type BotCatalog, parseCatalog, RUNTIME_VERSION } from './catalog';
 import { ensurePrivateDir, readJsonFile, runtimeRoot, writePrivateFile } from './paths';
 
 /**
@@ -179,7 +179,8 @@ export function requireRuntime(): InstalledRuntime {
 export function loadCatalog(runtime: InstalledRuntime): BotCatalog {
   const file = path.join(runtimeDir(runtime.version), 'catalog.json');
   const data = readJsonFile<unknown>(file);
-  if (data === undefined) throw new ActionableError(`runtime ${runtime.version} has no strategy catalog`, '2oolkit bot install --catalog <file>');
+  // A runtime may be installed as the program alone: its strategies are then named by whoever runs a bot.
+  if (data === undefined) return absentCatalog(runtime.version);
   return parseCatalog(data, file);
 }
 
@@ -309,7 +310,8 @@ export interface InstallOptions {
 export interface InstallPlan {
   version: string;
   asset: ReleaseAsset;
-  catalog: 'release' | 'file';
+  /** Where the list of strategies comes from; `none`: the program is installed alone. */
+  catalog: 'release' | 'file' | 'none';
   alreadyInstalled: boolean;
 }
 
@@ -322,11 +324,8 @@ export function planInstall(opts: Pick<InstallOptions, 'release' | 'catalogFile'
   if (!asset) throw new ActionableError(`release ${release.version} has no file for this platform (${name})`);
   if (!asset.sha256) throw new ActionableError(`release ${release.version} lists no checksum for ${name}; it will not be installed unverified`);
   const fromRelease = release.assets.some((a) => a.name === CATALOG_ASSET);
-  if (!opts.catalogFile && !fromRelease) {
-    throw new ActionableError(`release ${release.version} does not include a strategy catalog (${CATALOG_ASSET})`, 'pass one with --catalog <file>');
-  }
   const installed = readRuntime(release.version);
-  return { version: release.version, asset, catalog: opts.catalogFile ? 'file' : 'release', alreadyInstalled: !!installed && installed.sha256 === asset.sha256 };
+  return { version: release.version, asset, catalog: opts.catalogFile ? 'file' : fromRelease ? 'release' : 'none', alreadyInstalled: !!installed && installed.sha256 === asset.sha256 };
 }
 
 /** Download, verify and install one release, and make it the version new starts use. */
@@ -349,36 +348,41 @@ export async function installRuntime(opts: InstallOptions): Promise<InstalledRun
   const staging = path.join(root, `${release.version}.partial-${process.pid}-${randomBytes(4).toString('hex')}`);
   ensurePrivateDir(staging);
   try {
-    // The catalog first: it is small, and a release whose catalog is unusable is not worth the large download.
-    let catalogText: string;
-    if (opts.catalogFile) {
-      try {
-        catalogText = fs.readFileSync(opts.catalogFile, 'utf8');
-      } catch (err) {
-        throw new ActionableError(`cannot read the catalog file ${opts.catalogFile}: ${(err as Error).message}`);
+    // The catalog first, when there is one: it is small, and a release whose catalog is unusable is not worth the
+    // large download. Without one the program is installed alone.
+    let catalog: BotCatalog | undefined;
+    if (plan.catalog !== 'none') {
+      let catalogText: string;
+      if (opts.catalogFile) {
+        try {
+          catalogText = fs.readFileSync(opts.catalogFile, 'utf8');
+        } catch (err) {
+          throw new ActionableError(`cannot read the catalog file ${opts.catalogFile}: ${(err as Error).message}`);
+        }
+      } else {
+        const catalogAsset = release.assets.find((a) => a.name === CATALOG_ASSET)!;
+        if (catalogAsset.size > MAX_CATALOG_BYTES) throw new ActionableError(`the strategy catalog of release ${release.version} is implausibly large`);
+        const file = path.join(staging, 'catalog.download');
+        await downloadVerified(catalogAsset, file, fetchImpl);
+        catalogText = fs.readFileSync(file, 'utf8');
+        fs.rmSync(file);
       }
-    } else {
-      const catalogAsset = release.assets.find((a) => a.name === CATALOG_ASSET)!;
-      if (catalogAsset.size > MAX_CATALOG_BYTES) throw new ActionableError(`the strategy catalog of release ${release.version} is implausibly large`);
-      const file = path.join(staging, 'catalog.download');
-      await downloadVerified(catalogAsset, file, fetchImpl);
-      catalogText = fs.readFileSync(file, 'utf8');
-      fs.rmSync(file);
-    }
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(catalogText);
-    } catch (err) {
-      throw new ActionableError(`the strategy catalog is not valid JSON: ${(err as Error).message}`);
-    }
-    const catalog = parseCatalog(parsed, opts.catalogFile ?? CATALOG_ASSET);
-    if (catalog.version !== release.version) {
-      throw new ActionableError(`the strategy catalog describes runtime ${catalog.version}, not ${release.version}`, 'use the catalog that belongs to this release');
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(catalogText);
+      } catch (err) {
+        throw new ActionableError(`the strategy catalog is not valid JSON: ${(err as Error).message}`);
+      }
+      catalog = parseCatalog(parsed, opts.catalogFile ?? CATALOG_ASSET);
+      if (catalog.version !== release.version) {
+        throw new ActionableError(`the strategy catalog describes runtime ${catalog.version}, not ${release.version}`, 'use the catalog that belongs to this release');
+      }
     }
 
     const target = runtimeDir(release.version);
     if (plan.alreadyInstalled) {
-      writePrivateFile(path.join(target, 'catalog.json'), `${JSON.stringify(catalog)}\n`);
+      // a second install only refreshes the catalog; without one, a catalog that is already there is kept
+      if (catalog) writePrivateFile(path.join(target, 'catalog.json'), `${JSON.stringify(catalog)}\n`);
     } else {
       const file = path.join(staging, plan.asset.name);
       await downloadVerified(plan.asset, file, fetchImpl, (received) => opts.onProgress?.(received, plan.asset.size));
@@ -386,7 +390,7 @@ export async function installRuntime(opts: InstallOptions): Promise<InstalledRun
       const onDisk = await sha256OfFile(file);
       if (onDisk !== plan.asset.sha256) throw new ActionableError(`${plan.asset.name} on disk does not match the release (sha256 ${onDisk.slice(0, 12)}… ≠ ${plan.asset.sha256!.slice(0, 12)}…); nothing was installed`, 'try again');
       fs.chmodSync(file, 0o755);
-      fs.writeFileSync(path.join(staging, 'catalog.json'), `${JSON.stringify(catalog)}\n`, { mode: 0o600 });
+      if (catalog) fs.writeFileSync(path.join(staging, 'catalog.json'), `${JSON.stringify(catalog)}\n`, { mode: 0o600 });
       const info: InstalledRuntime = {
         version: release.version,
         asset: plan.asset.name,

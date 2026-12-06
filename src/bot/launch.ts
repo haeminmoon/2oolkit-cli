@@ -7,7 +7,7 @@ import { isSensitiveSpec, resolveCredentials } from '../core/config';
 import { ActionableError } from '../core/errors';
 import { systemProgram, windowsProcessPath } from '../core/windows';
 import type { ExchangeModule } from '../core/types';
-import { credentialDestinationProblem, isReservedVariable, type StrategyInfo } from './catalog';
+import { credentialDestinationProblem, environmentNotDelivered, isReservedVariable, selectsEnvironment, type StrategyInfo } from './catalog';
 import { botDir, ensurePrivateDir, readJsonFile, writePrivateFile } from './paths';
 import { runtimeExecutable, type InstalledRuntime } from './runtime';
 import type { BotDefinition } from './store';
@@ -109,6 +109,12 @@ export function buildLaunch(def: BotDefinition, strategy: StrategyInfo, modules:
     const creds = resolveCredentials(ex.id, ex.credentials, bound.profile);
     const missing = ex.credentials.filter((c) => c.required && !creds[c.key]).map((c) => c.key);
     if (missing.length) throw new ActionableError(`${ex.id}:${bound.profile} is missing ${missing.join(', ')}`, `register the keys: 2oolkit setup ${ex.id} --profile ${bound.profile}`);
+    // checked when the bot was planned, and again here: the account may have been changed since
+    const envSpecs = ex.credentials.filter((c) => selectsEnvironment(c.key));
+    const lost = environmentNotDelivered(envSpecs, slot, Object.fromEntries(envSpecs.map((c) => [c.key, creds[c.key]])));
+    if (lost) {
+      throw new ActionableError(`${ex.id}:${bound.profile} is set to ${lost}, but the bot program is not told that setting for ${ex.id} accounts: it would use the real environment with this account`, 'use an account for the real environment');
+    }
     for (const [key, variable] of Object.entries(slot.env)) {
       const spec = ex.credentials.find((c) => c.key === key);
       const value = creds[key];

@@ -4,7 +4,7 @@ import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setConfigValue } from '../../core/config';
 import { EXCHANGES } from '../../exchanges/registry';
-import { parseCatalog } from '../catalog';
+import { parseCatalog, strategyWithoutCatalog } from '../catalog';
 import { baseEnvironment, botStatus, buildLaunch, formatSettingsFile, readLog, readRun, redact, settingsFile, showableLog, startBot, stopBot } from '../launch';
 import { botDir } from '../paths';
 import { requireStrategy } from '../plan';
@@ -107,6 +107,37 @@ describe('bot launch: what the process is given', () => {
     const hexKey = `0x${'1a2b3c4d'.repeat(8)}`;
     expect(redact(`key ${hexKey.slice(2)} / ${hexKey}`, [hexKey])).toBe('key [redacted] / [redacted]');
     expect(redact(`key 0x${'5e6f7a8b'.repeat(8)}`, ['5e6f7a8b'.repeat(8)])).toBe('key [redacted]');
+  });
+
+  it('without a catalog: each named account is given under the variables the program reads, two of one exchange as _A and _B', () => {
+    // made-up keys of two made-up GRVT accounts (hex built from repeated bytes) and one Bithumb account
+    for (const [profile, byte] of [['one', '6a'], ['two', '7b']] as const) {
+      setConfigValue('grvt', 'apiKey', `made-up-grvt-key-${profile}-0001`, { profile, secret: true });
+      setConfigValue('grvt', 'apiSecret', `0x${byte.repeat(32)}`, { profile, secret: true });
+      setConfigValue('grvt', 'subAccountId', profile === 'one' ? '1111111111' : '2222222222', { profile });
+    }
+    setConfigValue('bithumb', 'accessKey', 'made-up-bithumb-access-0002', { profile: 'krw', secret: true });
+    setConfigValue('bithumb', 'secretKey', 'made-up-bithumb-secret-0003', { profile: 'krw', secret: true });
+    const def = definition({ strategy: 'DEMO_PAIR', accounts: { 'grvt-a': { exchange: 'grvt', profile: 'one' }, 'grvt-b': { exchange: 'grvt', profile: 'two' }, bithumb: { exchange: 'bithumb', profile: 'krw' } } });
+    const { env, sensitive } = buildLaunch(def, strategyWithoutCatalog('DEMO_PAIR', Object.keys(def.accounts)), EXCHANGES, { port: 5, base: {} });
+    expect(env).toEqual({
+      GRVT_API_KEY_A: 'made-up-grvt-key-one-0001',
+      GRVT_SECRET_KEY_A: `0x${'6a'.repeat(32)}`,
+      GRVT_SUB_ACCOUNT_ID_A: '1111111111',
+      GRVT_API_KEY_B: 'made-up-grvt-key-two-0001',
+      GRVT_SECRET_KEY_B: `0x${'7b'.repeat(32)}`,
+      GRVT_SUB_ACCOUNT_ID_B: '2222222222',
+      GRVT_ENV: 'prod', // one for both accounts
+      BITHUMB_CONNECT_KEY: 'made-up-bithumb-access-0002', // the program's name for the access key
+      BITHUMB_SECRET_KEY: 'made-up-bithumb-secret-0003',
+      TRADING_TYPE: 'DEMO_PAIR',
+      AUTO_UPDATE: 'false',
+      PORT: '5',
+    });
+    expect(sensitive).toHaveLength(6);
+    // an account that has since been set for a test environment the program is not told about is not handed over
+    setConfigValue('grvt', 'env', 'testnet', { profile: 'two' });
+    expect(() => buildLaunch(def, strategyWithoutCatalog('DEMO_PAIR', Object.keys(def.accounts)), EXCHANGES, { port: 5, base: {} })).toThrow(/different values for GRVT_ENV/);
   });
 
   it('a secret is delivered only where the catalog may put it', () => {

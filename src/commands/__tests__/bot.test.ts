@@ -11,7 +11,7 @@ import { listBots } from '../../bot/store';
 import { EXCHANGES } from '../../exchanges/registry';
 import { buildProgram } from '../../index';
 import { SetupInputError, removeProfile } from '../../setup/forms';
-import { registerBotCommands, type BotCommandDeps } from '../bot';
+import { registerBotCommands, settingsFromFile, type BotCommandDeps } from '../bot';
 
 /** `2oolkit bot …` end to end: a stand-in release server and runtime, real processes, made-up keys. */
 const ALL_SECRETS = [...Object.values(KEYS.main), ...Object.values(KEYS.sub1)];
@@ -97,9 +97,14 @@ describe('2oolkit bot: runtime', () => {
     expect((await bot('runtime', '--json')).json()).toMatchObject({ current: '9.10.0' });
   });
 
-  it('a release without a catalog needs one as a file', async () => {
+  it('a release without a catalog installs the program alone; a catalog file can still be given', async () => {
     server = fakeReleaseServer();
-    expect((await install()).err).toMatch(/does not include a strategy catalog[^]*--catalog <file>/);
+    const preview = (await bot('install', '--json')).json();
+    expect(preview.request.catalog).toMatch(/^none: the program is installed alone/);
+    expect((await install()).json()).toMatchObject({ installed: true, version: '9.9.9', strategies: expect.stringMatching(/no list came with this runtime/) });
+    expect((await bot('runtime', '--json')).json()).toMatchObject({ current: '9.9.9', strategies: expect.stringMatching(/no list/) });
+    const listed = (await bot('strategies', 'grid', '--json')).json();
+    expect(listed).toMatchObject({ count: 0, strategies: [], hint: expect.stringMatching(/installed without a list of its strategies, so none can be looked up[^]*come from whoever runs the bot[^]*bithumb/) });
     expect((await bot('install', '--catalog', writeCatalogFile(home), '--yes', '--json')).json()).toMatchObject({ installed: true, strategies: 8 });
   });
 
@@ -276,5 +281,71 @@ describe('2oolkit bot: a bot from definition to removal', () => {
     expect((await full('profiles', 'remove', 'okx:main', '--yes')).code).toBe(0); // not bound: free to go
     await bot('remove', 'grid1', '--yes');
     expect((await full('profiles', 'remove', 'okx:sub1', '--yes')).code).toBe(0);
+  });
+});
+
+/**
+ * The program alone, no list of strategies: what a person who has been running the bot program by hand has is a
+ * `setting.env` — the strategy, its settings and, usually, the keys. The bot is made from that file, without its keys.
+ */
+describe('2oolkit bot: a runtime without a catalog', () => {
+  // made-up values; long and distinct so that a leak into a stored file or into output is found
+  const BYBIT = { apiKey: 'made-up-bybit-key-nocat-01', secretKey: 'made-up-bybit-secret-nocat-02' };
+  const IN_FILE = { apiKey: 'made-up-key-in-setting-file-03', secretKey: 'made-up-secret-in-setting-file-04', notify: 'made-up-notify-token-05' };
+  const settingFile = () => {
+    const file = path.join(home, 'setting.env');
+    fs.writeFileSync(
+      file,
+      ['# as kept next to the bot program', 'TRADING_TYPE=DEMO_GRID', 'COIN=BTC', 'GRID_COUNT="20"', `BYBIT_API_KEY=${IN_FILE.apiKey}`, `BYBIT_SECRET_KEY=${IN_FILE.secretKey}`, `TELEGRAM_TOKEN=${IN_FILE.notify}`, 'PORT=3000', 'AUTO_UPDATE=true', 'EMPTY=', ''].join('\n'),
+      { mode: 0o600 },
+    );
+    return file;
+  };
+  beforeEach(async () => {
+    server = fakeReleaseServer(); // a release with the program only
+    setConfigValue('bybit', 'apiKey', BYBIT.apiKey, { profile: 'main', secret: true });
+    setConfigValue('bybit', 'secretKey', BYBIT.secretKey, { profile: 'main', secret: true });
+    await install();
+  });
+
+  it('a setting file gives the strategy and the settings; its keys are left out and named, never copied', () => {
+    const read = settingsFromFile(fs.readFileSync(settingFile(), 'utf8'));
+    expect(read).toEqual({ strategy: 'DEMO_GRID', settings: { COIN: 'BTC', GRID_COUNT: '20' }, leftOut: ['BYBIT_API_KEY', 'BYBIT_SECRET_KEY', 'TELEGRAM_TOKEN'] });
+    expect(JSON.stringify(read)).not.toMatch(/made-up/);
+  });
+
+  it('creates and starts a bot from the file: keys from the account that was named, in the variables the program reads', async () => {
+    const file = settingFile();
+    const preview = (await bot('create', 'g1', '--settings-file', file, '-a', 'bybit=main', '--start', '--json')).json();
+    expect(preview).toMatchObject({ dryRun: true, action: 'bot.create+start', ready: true, bot: { strategy: 'DEMO_GRID', settings: { COIN: 'BTC', GRID_COUNT: '20' }, accounts: [{ slot: 'bybit', account: 'bybit:main' }] }, note: expect.stringMatching(/real orders/) });
+    expect(preview.warnings.join('\n')).toMatch(/came without a list of its strategies/);
+    expect(preview.warnings.join('\n')).toMatch(/not taken from .*setting\.env: BYBIT_API_KEY, BYBIT_SECRET_KEY, TELEGRAM_TOKEN — keys are never copied/);
+
+    const started = (await bot('create', 'g1', '--settings-file', file, '-a', 'bybit=main', '--set', 'GRID_COUNT=30', '--start', '--yes', '--json')).json();
+    expect(started).toMatchObject({ created: true, started: true, name: 'g1' });
+    const work = (f: string) => path.join(botDir('g1'), 'work', f);
+    await vi.waitFor(() => expect(fs.existsSync(work('seen-env.json'))).toBe(true), { timeout: 5_000 });
+    const env = JSON.parse(fs.readFileSync(work('seen-env.json'), 'utf8')) as Record<string, string>;
+    // the account's keys, under the program's names; the strategy; this launcher's own switches — not the file's
+    expect(env).toMatchObject({ TRADING_TYPE: 'DEMO_GRID', BYBIT_API_KEY: BYBIT.apiKey, BYBIT_SECRET_KEY: BYBIT.secretKey, AUTO_UPDATE: 'false' });
+    expect(env.PORT).not.toBe('3000');
+    expect(env.TELEGRAM_TOKEN).toBeUndefined();
+    // the setting file in the bot's folder: settings only (the one given on the command line wins)
+    expect(fs.readFileSync(work('setting.env'), 'utf8')).toContain('COIN=BTC\nGRID_COUNT=30\n');
+    const stored = ['bot.json', 'run.json', 'work/setting.env'].map((f) => fs.readFileSync(path.join(botDir('g1'), f), 'utf8')).join('\n') + out.join('\n') + err.join('\n');
+    for (const value of [...Object.values(BYBIT), ...Object.values(IN_FILE)]) expect(stored).not.toContain(value);
+    // its log shows what the program printed, with the keys masked
+    await vi.waitFor(async () => expect((await bot('logs', 'g1', '--json')).json().lines.join('\n')).toContain('debug BYBIT_SECRET_KEY=[redacted]'), { timeout: 5_000 });
+    expect((await bot('stop', 'g1', '--yes', '--json')).json()).toMatchObject({ stopped: true });
+  });
+
+  it('asks for what it cannot know: the strategy, and an account that exists', async () => {
+    expect((await bot('create', 'g2', '-a', 'bybit=main', '--json')).err).toMatch(/which strategy\? give --strategy <id>/);
+    expect((await bot('create', 'g2', '-s', 'DEMO_GRID', '-a', 'okx=main', '--json')).err).toMatch(/okx.{1,3} is not an account the bot program reads/); // quotes are escaped in the JSON error
+    expect((await bot('create', 'g2', '-s', 'DEMO_GRID', '-a', 'bybit=nope', '--json')).err).toMatch(/bybit has no account \(profile\) .{1,2}nope/);
+    // no account named: created, but the preview says the bot gets no keys
+    const none = (await bot('create', 'g2', '-s', 'DEMO_WATCH', '--set', 'SYMBOL=BTCUSDT', '--json')).json();
+    expect(none.warnings.join(' ')).toMatch(/no account was named, so the bot gets no keys/);
+    expect(none.bot.accounts).toEqual([]);
   });
 });

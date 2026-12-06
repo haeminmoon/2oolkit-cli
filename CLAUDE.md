@@ -173,12 +173,21 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   lists; no checksum → no install; only download URLs under that repository's own releases are accepted. The digest
   comes from the same place as the file: it proves the download is the published file, not who published it.
 - Catalog (`catalog.ts`): per strategy the account slots (`okx`, `okx-a`/`okx-b`; credential key → runtime variable)
-  and settings (type, default, `required`, `ask`). It is downloaded data: `parseCatalog` rejects anything malformed and
+  and settings (type, default, `required`, `ask`). It is downloaded data: `parseCatalog` rejects anything malformed,
   any variable name that changes how a process starts, where its traffic goes or what its child programs do
   (`isReservedVariable`), any setting whose name says it holds a secret, and text with control characters. It ships as
   the release file `2oolkit-bot-catalog.json`, or is given with `bot install --catalog <file>`. A catalog also cannot
   choose freely where a key lands: `credentialDestinationProblem` (checked at plan and at launch) lets a credential
   go only into a variable named after its own exchange, and a secret only into one whose name says it is one.
+- A catalog is optional (user decision, 2026-12-06: the program is installed alone and the person says which bot to
+  run, as they did with a `setting.env` by hand). Without one (`BotCatalog.absent`) a strategy is its name plus the
+  accounts that were named (`strategyWithoutCatalog`), and its keys go into the variables the runtime reads for that
+  exchange — `RUNTIME_ACCOUNT` in `catalog.ts`, the same for every strategy (`_A` / `_B` for two accounts of one
+  exchange, one environment setting for both). No account is ever filled in, settings are passed on as given under
+  the same refusals (reserved, account variables, secret-looking names), and `bot create --settings-file` takes a
+  `setting.env` without its keys (`settingsFromFile`). A new exchange in the runtime is one entry in that table.
+- An account set for a test environment is handed only to a bot that can be told so (`environmentNotDelivered`, at
+  plan and at launch, with or without a catalog): a wallet key is valid on both networks.
 - Nothing guesses an account (`plan.ts`): a slot is filled automatically only when the exchange has exactly one
   profile with keys; otherwise the plan lists it under `needs` with the choices (profile name + `maskId`), and a
   create/start with open `needs` is refused. A setting must be one the strategy lists (unless the catalog marks the

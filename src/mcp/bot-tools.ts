@@ -146,7 +146,7 @@ export function createBotTools(kit: BotToolsKit): ToolDef[] {
       name: 'find_bots',
       title: 'Find bot strategies',
       description:
-        'Automated trading strategies of the bot runtime installed on the user’s computer. With `query` words (and/or `exchange`) lists matching strategies; when exactly one matches (or `query` is a full strategy id) returns what it needs: its account slots with the accounts (profiles) registered for each, and its settings (type, default, which are required, which have no default). Never returns keys.',
+        'Automated trading strategies of the bot runtime installed on the user’s computer. With `query` words (and/or `exchange`) lists matching strategies; when exactly one matches (or `query` is a full strategy id) returns what it needs: its account slots with the accounts (profiles) registered for each, and its settings (type, default, which are required, which have no default). Never returns keys. A runtime can be installed without a list of its strategies: the result then says so, and the strategy name (its TRADING_TYPE), the exchange accounts and the settings have to come from the user — ask for them (people usually have them as a setting file); never invent a strategy name or a setting.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -219,9 +219,9 @@ export function createBotTools(kit: BotToolsKit): ToolDef[] {
         properties: {
           action: { type: 'string', enum: [...ACTIONS] },
           name: { type: 'string', description: 'Bot name (required for start, stop, set, remove; optional for create — one is suggested).' },
-          strategy: { type: 'string', description: 'create: strategy id from find_bots.' },
-          accounts: { type: 'object', additionalProperties: { type: 'string' }, description: 'create/set: account slot → account (profile) name, e.g. {"okx-a": "main", "okx-b": "sub1"}. Slots and registered accounts come from find_bots.' },
-          settings: { type: 'object', additionalProperties: true, description: 'create/set: setting name → value, e.g. {"COIN": "BTC", "LEVERAGE": 3}.' },
+          strategy: { type: 'string', description: 'create: strategy id from find_bots; when the runtime has no list of strategies, the name the user gives (the TRADING_TYPE of their setting file).' },
+          accounts: { type: 'object', additionalProperties: { type: 'string' }, description: 'create/set: account slot → account (profile) name, e.g. {"okx-a": "main", "okx-b": "sub1"}. Slots and registered accounts come from find_bots; without a list of strategies the slot is the exchange the user names, e.g. {"bithumb": "main"} or {"grvt-a": "main", "grvt-b": "sub"} for two accounts of one exchange.' },
+          settings: { type: 'object', additionalProperties: true, description: 'create/set: setting name → value, e.g. {"COIN": "BTC", "LEVERAGE": 3}. From a setting file the user shows you, pass the settings only: never a key, secret or token line — keys come from the account, and such a line is refused.' },
           unset: { type: 'array', items: { type: 'string' }, description: 'set: setting names to remove.' },
           start: { type: 'boolean', description: 'create: also start the bot.' },
           version: { type: 'string', description: 'install: a specific runtime version (default: latest).' },

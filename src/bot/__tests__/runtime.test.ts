@@ -119,10 +119,12 @@ describe('bot runtime: install', () => {
     expect(noDigest.downloads() + other.downloads()).toBe(0);
   });
 
-  it('needs a catalog: from the release, or from a file — which must describe the same version', async () => {
+  it('a catalog comes from the release or from a file — which must describe the same version', async () => {
     const server = fakeReleaseServer();
     const r = await release(server);
-    expect(() => planInstall({ release: r })).toThrow(/does not include a strategy catalog/);
+    expect(planInstall({ release: r }).catalog).toBe('none'); // the release has none: the program can still be installed alone
+    expect(planInstall({ release: r, catalogFile: writeCatalogFile(home) }).catalog).toBe('file');
+    expect(planInstall({ release: await release(fakeReleaseServer({ withCatalog: true })) }).catalog).toBe('release');
     const wrong = writeCatalogFile(home, '9.9.8');
     await expect(installRuntime({ release: r, catalogFile: wrong, fetchImpl: server.fetchImpl })).rejects.toThrow(/describes runtime 9\.9\.8, not 9\.9\.9/);
     const broken = path.join(home, 'broken.json');
@@ -131,6 +133,24 @@ describe('bot runtime: install', () => {
     expect(server.downloads()).toBe(0); // the catalog is checked before the large download starts
     const installed = await installRuntime({ release: r, catalogFile: writeCatalogFile(home), fetchImpl: server.fetchImpl });
     expect(loadCatalog(installed).version).toBe('9.9.9');
+  });
+
+  it('installs the program alone when no catalog comes with it: verified the same way, with an empty list of strategies', async () => {
+    const server = fakeReleaseServer();
+    const installed = await installRuntime({ release: await release(server), fetchImpl: server.fetchImpl });
+    expect(fs.readFileSync(runtimeExecutable(installed))).toEqual(fakeRuntime());
+    expect(fs.existsSync(path.join(path.dirname(runtimeExecutable(installed)), 'catalog.json'))).toBe(false);
+    expect(loadCatalog(installed)).toEqual({ format: 1, version: '9.9.9', strategies: [], absent: true });
+    expect(currentRuntime()?.version).toBe('9.9.9');
+    // a download that does not match is refused exactly as with a catalog
+    const bad = fakeReleaseServer({ version: '9.10.0', corrupt: 'content' });
+    await expect(installRuntime({ release: await release(bad), fetchImpl: bad.fetchImpl })).rejects.toThrow();
+    expect(installedRuntimes().map((x) => x.version)).toEqual(['9.9.9']);
+    // a catalog given later for the same version is added; installing again without one keeps it
+    const withFile = await installRuntime({ release: await release(server), catalogFile: writeCatalogFile(home), fetchImpl: server.fetchImpl });
+    expect(loadCatalog(withFile).absent).toBeUndefined();
+    const again = await installRuntime({ release: await release(server), fetchImpl: server.fetchImpl });
+    expect(loadCatalog(again).strategies.length).toBeGreaterThan(0);
   });
 
   it('does not download a version again; a second install only refreshes the catalog', async () => {

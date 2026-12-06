@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setConfigValue } from '../../core/config';
 import { EXCHANGES } from '../../exchanges/registry';
-import { parseCatalog } from '../catalog';
+import { absentCatalog, parseCatalog } from '../catalog';
 import { accountChoices, describeStrategy, planBot, requireStrategy, type BotRequest } from '../plan';
 import type { BotDefinition } from '../store';
 import { addOkxProfile, KEYS, tempHome, testCatalog } from './fixture';
@@ -182,5 +182,100 @@ describe('bot plan: what a catalog may not arrange', () => {
     for (const name of ['MY_APIKEY', 'SEED_PHRASE', 'SESSION_COOKIE', 'TELEGRAM_TOKEN', 'WALLET_PK', 'SIGNER_KEY']) expect(() => open({ [name]: 'value-12345678' }), name).toThrow(/is a secret/);
     for (const name of ['HTTPS_PROXY', 'BASH_ENV', 'PYTHONPATH', 'GIT_SSH_COMMAND', 'COMSPEC']) expect(() => open({ [name]: 'value' }), name).toThrow(/set by 2oolkit/);
     expect(open({ EXTRA_OPTION: 'on' }).settings).toMatchObject({ EXTRA_OPTION: 'on' });
+  });
+});
+
+describe('bot plan: a runtime that came without a catalog', () => {
+  const none = absentCatalog('9.9.9');
+  const planNone = (request: BotRequest, current?: BotDefinition) => planBot(request, { catalog: none, modules: EXCHANGES, bots: [], current });
+  // made-up keys of a made-up bybit account
+  const addBybit = (profile: string, extra: Record<string, string> = {}) => {
+    setConfigValue('bybit', 'apiKey', `made-up-bybit-key-${profile}`, { profile, secret: true });
+    setConfigValue('bybit', 'secretKey', `made-up-bybit-secret-${profile}`, { profile, secret: true });
+    for (const [key, value] of Object.entries(extra)) setConfigValue('bybit', key, value, { profile });
+  };
+
+  it('the strategy is taken by name, the accounts are the ones that were named, settings are passed on — and it says so', () => {
+    addBybit('main');
+    const p = planNone({ strategy: 'demo grid', accounts: { bybit: 'main' }, settings: { COIN: 'BTC', GRID_COUNT: '20' } });
+    expect(p.strategy).toMatchObject({ id: 'DEMO_GRID', openSettings: true });
+    expect(p.accounts).toEqual({ bybit: { exchange: 'bybit', profile: 'main' } });
+    expect(p.settings).toEqual({ COIN: 'BTC', GRID_COUNT: '20' });
+    expect(p.needs).toEqual([]);
+    expect(p.chosenAutomatically).toEqual([]); // nothing is ever picked
+    expect(p.warnings).toEqual([expect.stringMatching(/came without a list of its strategies: "DEMO_GRID" and the settings are passed on as given/)]);
+  });
+
+  it('no account is guessed: one that is not named is not used, even when it is the only one', () => {
+    addBybit('default');
+    const p = planNone({ strategy: 'DEMO_WATCH', settings: { SYMBOL: 'BTCUSDT' } });
+    expect(p.accounts).toEqual({});
+    expect(p.warnings.join(' ')).toMatch(/no account was named, so the bot gets no keys/);
+  });
+
+  it('an account has to exist, have its keys, and be of an exchange the runtime reads', () => {
+    addBybit('main');
+    expect(() => planNone({ strategy: 'DEMO_GRID', accounts: { bybit: 'nope' } })).toThrow(/bybit has no account \(profile\) "nope"/);
+    expect(() => planNone({ strategy: 'DEMO_GRID', accounts: { okx: 'main' } })).toThrow(/"okx" is not an account the bot program reads/);
+    expect(() => planNone({ strategy: 'DEMO_GRID', accounts: { 'bybit-c': 'main' } })).toThrow(/is not an account the bot program reads/);
+    setConfigValue('bybit', 'apiKey', 'made-up-bybit-key-half', { profile: 'half', secret: true });
+    expect(planNone({ strategy: 'DEMO_GRID', accounts: { bybit: 'half' } }).needs).toEqual([expect.objectContaining({ what: 'account', name: 'bybit', reason: expect.stringMatching(/missing secretKey/) })]);
+  });
+
+  it('settings: no key, nothing named like a secret, nothing that changes how a program runs', () => {
+    addBybit('main');
+    const withSetting = (settings: Record<string, string>) => planNone({ strategy: 'DEMO_GRID', accounts: { bybit: 'main' }, settings });
+    for (const name of ['BYBIT_API_KEY', 'BYBIT_SECRET_KEY', 'GRVT_API_KEY_A', 'HL_WALLET_PRIVATE_KEY', 'BITHUMB_CONNECT_KEY']) expect(() => withSetting({ [name]: 'made-up-value-0001' }), name).toThrow(/comes from the account \(profile\), not from a setting/);
+    for (const name of ['TELEGRAM_TOKEN', 'MY_APIKEY', 'WALLET_SEED_PHRASE', 'SIGNER_PK']) expect(() => withSetting({ [name]: 'made-up-value-0001' }), name).toThrow(/is a secret/);
+    for (const name of ['TRADING_TYPE', 'PORT', 'AUTO_UPDATE', 'NODE_OPTIONS', 'HTTPS_PROXY', 'PATH']) expect(() => withSetting({ [name]: 'x' }), name).toThrow(/set by 2oolkit/);
+  });
+
+  it('changing such a bot keeps its accounts and its strategy', () => {
+    addBybit('main');
+    addBybit('sub');
+    const current = bot('g1', 'main', { strategy: 'DEMO_GRID', accounts: { bybit: { exchange: 'bybit', profile: 'main' } }, settings: { COIN: 'BTC' } });
+    const p = planNone({ strategy: 'DEMO_GRID', settings: { GRID_COUNT: '5' } }, current);
+    expect(p.accounts).toEqual({ bybit: { exchange: 'bybit', profile: 'main' } });
+    expect(p.settings).toEqual({ COIN: 'BTC', GRID_COUNT: '5' });
+    expect(planNone({ strategy: 'DEMO_GRID', accounts: { bybit: 'sub' } }, current).accounts).toEqual({ bybit: { exchange: 'bybit', profile: 'sub' } });
+  });
+});
+
+describe('bot plan: an account for a test environment goes only to a bot that is told so', () => {
+  const none = absentCatalog('9.9.9');
+  const keys = (exchange: string, profile: string, values: Record<string, string>, plain: Record<string, string> = {}) => {
+    for (const [key, value] of Object.entries(values)) setConfigValue(exchange, key, value, { profile, secret: true });
+    for (const [key, value] of Object.entries(plain)) setConfigValue(exchange, key, value, { profile });
+  };
+  const planFor = (slot: string, profile: string) => planBot({ strategy: 'DEMO_GRID', accounts: { [slot]: profile } }, { catalog: none, modules: EXCHANGES, bots: [] });
+
+  it('a wallet key is valid on test and real networks alike: without a way to say "testnet" the bot would trade for real', () => {
+    // made-up hex, the shape of a key: never an account
+    keys('hyperliquid', 'paper', { privateKey: `0x${'3c'.repeat(32)}` }, { env: 'testnet' });
+    expect(() => planFor('hyperliquid', 'paper')).toThrow(/hyperliquid:paper is set to env=testnet, but the bot program is not told that setting for hyperliquid accounts: it would use the real environment/);
+    keys('hyperliquid', 'real', { privateKey: `0x${'4d'.repeat(32)}` });
+    expect(planFor('hyperliquid', 'real').accounts).toEqual({ hyperliquid: { exchange: 'hyperliquid', profile: 'real' } });
+  });
+
+  it('where the runtime does read the setting, the account is given with it', () => {
+    keys('grvt', 'paper', { apiKey: 'made-up-grvt-key-0001', apiSecret: `0x${'5e'.repeat(32)}` }, { env: 'testnet', subAccountId: '1234567890' });
+    expect(planFor('grvt', 'paper').accounts).toEqual({ grvt: { exchange: 'grvt', profile: 'paper' } });
+    // bybit: the runtime reads `testnet`, not `env`
+    keys('bybit', 'viaenv', { apiKey: 'made-up-bybit-key-0002', secretKey: 'made-up-bybit-secret-0002' }, { env: 'testnet' });
+    expect(() => planFor('bybit', 'viaenv')).toThrow(/bybit:viaenv is set to env=testnet/);
+    try {
+      planFor('bybit', 'viaenv');
+    } catch (err) {
+      expect((err as { hint?: string }).hint).toMatch(/the bot program reads testnet for bybit/);
+    }
+    keys('bybit', 'viaflag', { apiKey: 'made-up-bybit-key-0003', secretKey: 'made-up-bybit-secret-0003' }, { testnet: 'true' });
+    expect(planFor('bybit', 'viaflag').accounts).toEqual({ bybit: { exchange: 'bybit', profile: 'viaflag' } });
+  });
+
+  it('holds with a catalog as well: a slot that carries no environment variable does not take a test account', () => {
+    keys('bybit', 'paper', { apiKey: 'made-up-bybit-key-0004', secretKey: 'made-up-bybit-secret-0004' }, { testnet: 'true' });
+    addOkxProfile('default', KEYS.main);
+    // DEMO_CROSS has a bybit account that is given the two keys only
+    expect(() => plan({ strategy: 'DEMO_CROSS', accounts: { bybit: 'paper' } })).toThrow(/bybit:paper is set to testnet=true/);
   });
 });

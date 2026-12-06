@@ -60,6 +60,16 @@ export interface BotCatalog {
   /** Runtime version the catalog describes. */
   version: string;
   strategies: StrategyInfo[];
+  /**
+   * The runtime was installed without a list of its strategies. A bot is then described by the person who runs it —
+   * the strategy's name, the accounts, the settings (`strategyWithoutCatalog`) — and nothing can be looked up.
+   */
+  absent?: boolean;
+}
+
+/** What `loadCatalog` returns for a runtime that came without a catalog. */
+export function absentCatalog(version: string): BotCatalog {
+  return { format: CATALOG_FORMAT, version, strategies: [], absent: true };
 }
 
 const STRATEGY_ID = /^[A-Z][A-Z0-9_]{1,63}$/;
@@ -119,6 +129,81 @@ export function credentialDestinationProblem(exchange: string, spec: { key: stri
   if (!prefixes.some((p) => variable.toUpperCase().startsWith(p))) return `${exchange}.${spec.key} may only be delivered in a variable named ${prefixes.map((p) => `${p}…`).join(' or ')}, not ${variable}`;
   if (spec.secret && !/(SECRET|PRIVATE|PASSPHRASE|PASSWORD|KEY|TOKEN)/i.test(variable)) return `${exchange}.${spec.key} is a secret and may only be delivered in a variable whose name says so, not ${variable}`;
   return undefined;
+}
+
+/**
+ * The variables the bot runtime reads the account of each exchange from (credential key → variable). They are the
+ * same for every strategy of an exchange, so a bot can be given its keys without a catalog; a catalog, when there is
+ * one, says the same and is what is used. Most names are the CLI's own; the runtime's differ for Bithumb, Hyperliquid
+ * and Kiwoom. An exchange that is not listed here has no strategy in the runtime.
+ */
+const RUNTIME_ACCOUNT: Record<string, Record<string, string>> = {
+  arcus: { apiKey: 'ARCUS_API_KEY', secretKey: 'ARCUS_SECRET_KEY', walletPrivateKey: 'ARCUS_WALLET_PRIVATE_KEY', accountIndex: 'ARCUS_ACCOUNT_INDEX', address: 'ARCUS_ADDRESS', keyLabel: 'ARCUS_KEY_LABEL', testnet: 'ARCUS_TESTNET' },
+  backpack: { apiKey: 'BACKPACK_API_KEY', secretKey: 'BACKPACK_SECRET_KEY' },
+  bithumb: { accessKey: 'BITHUMB_CONNECT_KEY', secretKey: 'BITHUMB_SECRET_KEY' },
+  bybit: { apiKey: 'BYBIT_API_KEY', secretKey: 'BYBIT_SECRET_KEY', testnet: 'BYBIT_TESTNET' },
+  flipster: { apiKey: 'FLIPSTER_API_KEY', secretKey: 'FLIPSTER_SECRET_KEY' },
+  grvt: { apiKey: 'GRVT_API_KEY', apiSecret: 'GRVT_SECRET_KEY', env: 'GRVT_ENV', subAccountId: 'GRVT_SUB_ACCOUNT_ID' },
+  hyperliquid: { privateKey: 'HL_WALLET_PRIVATE_KEY', walletAddress: 'HL_WALLET_ADDRESS' },
+  kiwoom: { appKey: 'KIWOOM_APP_KEY', secretKey: 'KIWOOM_SECRET_KEY' },
+  pacifica: { privateKey: 'PACIFICA_WALLET_PRIVATE_KEY', account: 'PACIFICA_WALLET_ADDRESS' },
+  qfex: { apiKey: 'QFEX_API_KEY', secretKey: 'QFEX_SECRET_KEY', accountId: 'QFEX_ACCOUNT_ID' },
+};
+
+/** Settings of an account that say which environment it is for: shared by two accounts of one exchange, never suffixed. */
+export const selectsEnvironment = (key: string): boolean => /^(env|environment|testnet|demo)$/i.test(key);
+
+/** Exchanges the runtime can be given an account of without a catalog. */
+export const runtimeExchanges = (): string[] => Object.keys(RUNTIME_ACCOUNT).sort();
+
+/** Every variable an account of any exchange can be delivered in (also with `_A` / `_B`): none of them is a setting. */
+export function isAccountVariable(name: string): boolean {
+  const base = name.toUpperCase().replace(/_[AB]$/, '');
+  return Object.values(RUNTIME_ACCOUNT).some((env) => Object.values(env).includes(base) || Object.values(env).includes(name.toUpperCase()));
+}
+
+/**
+ * The account slot of `slot` (`bithumb`, or `grvt-a` / `grvt-b` for two accounts of one exchange) as the runtime
+ * reads it. With two accounts each one's variables end in `_A` / `_B`; the environment setting is one for both.
+ */
+export function runtimeSlot(slot: string): AccountSlot {
+  const m = /^([a-z0-9]{1,32})(?:-([ab]))?$/.exec(slot);
+  const env = m ? RUNTIME_ACCOUNT[m[1]] : undefined;
+  if (!m || !env) {
+    throw new ActionableError(
+      `"${slot}" is not an account the bot program reads`,
+      `name the exchange, e.g. --account bithumb=<profile> (two accounts of one exchange: grvt-a, grvt-b). Exchanges: ${runtimeExchanges().join(', ')}`,
+    );
+  }
+  const suffix = m[2] ? `_${m[2].toUpperCase()}` : '';
+  return { slot, exchange: m[1], env: Object.fromEntries(Object.entries(env).map(([key, variable]) => [key, selectsEnvironment(key) ? variable : `${variable}${suffix}`])) };
+}
+
+/**
+ * An account can be set for a test environment. A runtime that is not told so — the slot carries no variable for that
+ * setting — would use the real one, and where the same key is valid on both (a wallet key) it would trade there.
+ * Returns the setting that would not arrive, as `name=value`.
+ */
+export function environmentNotDelivered(specs: Array<{ key: string; default?: string }>, slot: AccountSlot, values: Record<string, string | undefined>): string | undefined {
+  for (const spec of specs) {
+    if (!selectsEnvironment(spec.key) || slot.env[spec.key] !== undefined) continue;
+    const value = values[spec.key]?.trim();
+    if (!value || value === spec.default || /^(false|0|no|off)$/i.test(value)) continue;
+    return `${spec.key}=${value}`;
+  }
+  return undefined;
+}
+
+/**
+ * A strategy of a runtime that came without a catalog: its name is taken as given and its accounts are the ones the
+ * person named. What it needs is not known here — a misspelt name or a missing setting shows when the bot starts.
+ */
+export function strategyWithoutCatalog(id: string, slots: string[]): StrategyInfo {
+  // taken as written (letters, digits, spaces, "_" and "-"): with no list to compare it with, nothing else is tidied away
+  const name = /^[A-Za-z0-9_ -]{2,64}$/.test(id) ? normalizeStrategyId(id) : '';
+  if (!STRATEGY_ID.test(name)) throw new ActionableError(`"${id}" is not a strategy name`, 'a strategy name is what TRADING_TYPE is set to, e.g. GRID_V2');
+  const accounts = [...new Set(slots)].sort().map(runtimeSlot);
+  return { id: name, kind: 'trading', exchanges: [...new Set(accounts.map((a) => a.exchange))], accounts, settings: [], unmanagedSecrets: [], openSettings: true };
 }
 
 function fail(source: string, where: string, problem: string): never {

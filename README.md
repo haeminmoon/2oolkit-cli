@@ -191,19 +191,27 @@ downloads it, binds a strategy to accounts by profile name, and starts, watches 
 
 ```bash
 2oolkit bot install                                # download the runtime for this platform (dry run; --yes to do it)
-2oolkit bot strategies grid -e okx                 # what is in it; `bot strategies <id>` shows accounts and settings
-2oolkit bot create my-grid -s <strategy> -a okx=main --set COIN=BTC --start    # preview; --yes creates and starts
+2oolkit bot create my-grid -s <strategy> -a bithumb=main --set COIN=BTC --start    # preview; --yes creates and starts
+2oolkit bot create my-grid --settings-file ./setting.env -a bithumb=main --start   # the same from a setting file
+2oolkit bot strategies grid -e okx                 # with a strategy list: what is in it, accounts and settings of one
 2oolkit bot list | status my-grid | logs my-grid   # state, settings, what it printed (keys masked)
 2oolkit bot set my-grid --set LEVERAGE=3           # change settings (a running bot re-reads them at its checkpoints)
 2oolkit bot stop my-grid --yes                     # open orders and positions stay as they are: check them
 ```
 
 - **Download**: the release file for this platform, kept only if its size and SHA-256 are the ones the release
-  lists (`TOOLKIT_BOT_REPO=<owner>/<repo>` selects another release repository). The strategy catalog — which
-  strategies there are and what each needs — comes with the release, or from `--catalog <file>`.
-- **Which account**: a strategy names its account slots (`okx`, or `okx-a` / `okx-b` for two accounts). A slot is
-  filled automatically only when the exchange has exactly one profile with keys; otherwise `--account <slot>=<profile>`
-  is required. A profile that a bot is bound to cannot be deleted or renamed.
+  lists (`TOOLKIT_BOT_REPO=<owner>/<repo>` selects another release repository). The program is all that is needed.
+- **Which bot**: you say it — the strategy name (what `TRADING_TYPE` is set to) and its settings, as options or as the
+  `setting.env` you already use. The settings are written to a `setting.env` in that bot's own folder, where the
+  program reads them. Keys in your file are **not** copied (the preview names what was left out): they come from the
+  account you name, so register them once with `2oolkit profiles import ./setting.env` or `2oolkit setup`.
+  When a strategy list (catalog) comes with the release or is given with `bot install --catalog <file>`, strategies
+  can also be searched, and a bot's accounts and settings are checked against it before it starts.
+- **Which account**: `--account <exchange>=<profile>` (`grvt-a=…` and `grvt-b=…` for two accounts of one exchange).
+  Without a strategy list no account is ever picked for you; with one, a slot is filled automatically only when the
+  exchange has exactly one profile with keys. An account that is set for a test environment is refused when the
+  program cannot be told so — with a wallet key it would otherwise trade for real. A profile that a bot is bound to
+  cannot be deleted or renamed.
 - **Keys**: a bot definition holds profile names only. At each start the keys are read from the profile and passed
   to that one process as environment variables; they are not written to the bot's settings file, definition or logs.
   The process inherits a minimal environment, not the shell's. A key goes only into a variable named after its own

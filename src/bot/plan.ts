@@ -1,7 +1,7 @@
 import { DEFAULT_PROFILE, credentialSource, isValidProfileName, listProfiles, maskId, resolveCredentials } from '../core/config';
 import { ActionableError } from '../core/errors';
 import type { CredentialSpec, ExchangeModule } from '../core/types';
-import { credentialDestinationProblem, findStrategy, isReservedVariable, SECRET_LIKE as SECRET_NAME, searchStrategies, type AccountSlot, type BotCatalog, type SettingInfo, type StrategyInfo } from './catalog';
+import { type AccountSlot, type BotCatalog, credentialDestinationProblem, environmentNotDelivered, findStrategy, isAccountVariable, isReservedVariable, searchStrategies, SECRET_LIKE as SECRET_NAME, selectsEnvironment, type SettingInfo, type StrategyInfo, strategyWithoutCatalog } from './catalog';
 import type { BotDefinition } from './store';
 
 /**
@@ -88,6 +88,14 @@ const VARIABLE = /^[A-Z][A-Z0-9_]{0,63}$/;
 const SECRET_LIKE = { test: (name: string) => SECRET_NAME.test(name) || /(^|_)(KEYS?|TOKENS?|PK|SK)(_|$)/i.test(name) };
 export const MAX_SETTING_LENGTH = 2_000;
 
+/**
+ * The strategy a bot runs: the catalog's entry — or, for a runtime that came without a catalog, the strategy as its
+ * name and the accounts named for it describe it (`slots`: `bithumb`, `grvt-a`, …).
+ */
+export function resolveStrategy(catalog: BotCatalog, id: string, slots: string[] = []): StrategyInfo {
+  return catalog.absent ? strategyWithoutCatalog(id, slots) : requireStrategy(catalog, id);
+}
+
 /** The strategy with this id, or an error that names the closest ones. */
 export function requireStrategy(catalog: BotCatalog, id: string): StrategyInfo {
   const strategy = findStrategy(catalog, id);
@@ -109,6 +117,22 @@ function moduleOf(modules: ExchangeModule[], slot: AccountSlot, strategy: Strate
     if (problem) throw new ActionableError(`the strategy catalog is not usable for ${strategy.id}: ${problem}`, 'install the runtime again with the catalog of its own release (2oolkit bot install)');
   }
   return ex;
+}
+
+/**
+ * An account that is set for a test environment is given only to a bot that will be told so. Otherwise the runtime
+ * would use the real environment — with a wallet key, which is valid on both, it would trade there.
+ */
+function assertEnvironmentReaches(ex: ExchangeModule, slot: AccountSlot, profile: string): void {
+  const specs = ex.credentials.filter((c) => selectsEnvironment(c.key));
+  if (!specs.length) return;
+  const lost = environmentNotDelivered(specs, slot, resolveCredentials(ex.id, specs, profile));
+  if (!lost) return;
+  const told = Object.keys(slot.env).filter(selectsEnvironment);
+  throw new ActionableError(
+    `${ex.id}:${profile} is set to ${lost}, but the bot program is not told that setting for ${ex.id} accounts: it would use the real environment with this account`,
+    told.length ? `the bot program reads ${told.join(', ')} for ${ex.id}; or use an account for the real environment` : 'use an account for the real environment',
+  );
 }
 
 function checkValue(setting: SettingInfo | undefined, name: string, raw: string): string {
@@ -135,11 +159,15 @@ function checkValue(setting: SettingInfo | undefined, name: string, raw: string)
  * accounts and settings are kept unless the request replaces them.
  */
 export function planBot(request: BotRequest, ctx: { catalog: BotCatalog; modules: ExchangeModule[]; bots: BotDefinition[]; current?: BotDefinition }): BotPlan {
-  const strategy = requireStrategy(ctx.catalog, request.strategy);
+  const strategy = resolveStrategy(ctx.catalog, request.strategy, [...Object.keys(ctx.current?.accounts ?? {}), ...Object.keys(request.accounts ?? {})]);
   if (strategy.unsupported) throw new ActionableError(`strategy ${strategy.id} cannot be run through 2oolkit: ${strategy.unsupported}`);
   const others = ctx.bots.filter((b) => b.name !== ctx.current?.name);
   const needs: Need[] = [];
   const warnings: string[] = [];
+  if (ctx.catalog.absent) {
+    warnings.push(`runtime ${ctx.catalog.version} came without a list of its strategies: "${strategy.id}" and the settings are passed on as given — a misspelt name or a missing setting shows only when the bot starts`);
+    if (!strategy.accounts.length) warnings.push('no account was named, so the bot gets no keys. If this strategy trades, name its account: --account <exchange>=<profile>');
+  }
 
   // accounts
   const slotNames = strategy.accounts.map((a) => a.slot);
@@ -164,12 +192,14 @@ export function planBot(request: BotRequest, ctx: { catalog: BotCatalog; modules
         needs.push({ what: 'account', name: slot.slot, exchange: ex.id, reason: `${ex.id}:${given} is missing ${choice.missing?.join(', ')}; register the keys, or choose another account`, choices });
         continue;
       }
+      assertEnvironmentReaches(ex, slot, given);
       accounts[slot.slot] = { exchange: ex.id, profile: given };
       continue;
     }
     const ready = choices.filter((c) => c.ready);
     const sameExchange = strategy.accounts.filter((a) => a.exchange === slot.exchange).length;
     if (ready.length === 1 && sameExchange === 1) {
+      assertEnvironmentReaches(ex, slot, ready[0].profile);
       accounts[slot.slot] = { exchange: ex.id, profile: ready[0].profile };
       chosenAutomatically.push(slot.slot);
     } else if (ready.length === 0) {
@@ -195,7 +225,7 @@ export function planBot(request: BotRequest, ctx: { catalog: BotCatalog; modules
   for (const [name, raw] of Object.entries(request.settings ?? {})) {
     if (!VARIABLE.test(name)) throw new ActionableError(`"${name}" is not a setting name`, 'setting names are upper-case, e.g. TRADING_MARGIN');
     if (isReservedVariable(name)) throw new ActionableError(`${name} is set by 2oolkit and cannot be given as a setting`);
-    if (credentialVariables.has(name)) throw new ActionableError(`${name} comes from the account (profile), not from a setting`, 'choose the account with --account <slot>=<profile>');
+    if (credentialVariables.has(name) || isAccountVariable(name)) throw new ActionableError(`${name} comes from the account (profile), not from a setting`, 'choose the account with --account <slot>=<profile>');
     const info = known.get(name);
     if (strategy.unmanagedSecrets.includes(name) || (!info && SECRET_LIKE.test(name))) throw new ActionableError(`${name} is a secret: it cannot be passed as a setting`, 'secrets other than exchange keys are not supported yet');
     if (!info) {
@@ -204,7 +234,7 @@ export function planBot(request: BotRequest, ctx: { catalog: BotCatalog; modules
         const similar = strategy.settings.filter((s) => s.name.includes(prefix)).map((s) => s.name);
         throw new ActionableError(`strategy ${strategy.id} has no setting ${name}`, similar.length ? `similar: ${similar.slice(0, 12).join(', ')}` : `list them with \`2oolkit bot strategies ${strategy.id}\``);
       }
-      warnings.push(`${name} is not a setting the catalog lists for ${strategy.id}; it is passed on as given`);
+      if (!ctx.catalog.absent) warnings.push(`${name} is not a setting the catalog lists for ${strategy.id}; it is passed on as given`);
     }
     settings[name] = checkValue(info, name, raw);
   }

@@ -2,14 +2,15 @@ import { spawn } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { Command, InvalidArgumentError } from 'commander';
-import { action, parseInteger, readCommand, writeCommand } from '../core/cli';
+import { action, parseInteger, readCommand, readInputFile, writeCommand } from '../core/cli';
 import { ActionableError } from '../core/errors';
 import { isJson, output, toJson, type OutputOptions } from '../core/output';
 import type { ExchangeModule } from '../core/types';
-import { normalizeStrategyId, searchStrategies, type StrategyInfo } from '../bot/catalog';
+import { isAccountVariable, isReservedVariable, normalizeStrategyId, runtimeExchanges, searchStrategies, SECRET_LIKE, type BotCatalog, type StrategyInfo } from '../bot/catalog';
 import { botStatus, readRun, showableLog, startBot, stopBot, writeSettingsFile, type BotStatus } from '../bot/launch';
 import { ensurePrivateDir, runtimeRoot, validateBotName } from '../bot/paths';
-import { accountChoices, describeStrategy, planBot, requireStrategy, summarizeStrategy, type BotPlan } from '../bot/plan';
+import { parseDotEnv } from './profiles';
+import { accountChoices, describeStrategy, planBot, resolveStrategy, summarizeStrategy, type BotPlan } from '../bot/plan';
 import {
   currentRuntime,
   fetchRelease,
@@ -127,6 +128,29 @@ function runningOnSameAccounts(def: BotDefinition): string[] {
     .map((b) => b.name);
 }
 
+/** How many strategies a runtime's list has — or that it has none, which is said rather than shown as 0. */
+function strategyList(catalog: BotCatalog): Record<string, unknown> {
+  return catalog.absent ? { strategies: 'no list came with this runtime: name the strategy and its settings when you create a bot' } : { strategies: catalog.strategies.length };
+}
+
+/**
+ * A `setting.env` as people keep it for the bot program: the strategy (`TRADING_TYPE`), its settings — and, usually,
+ * the keys of the account. The keys are not taken: a bot's settings are a plain file, and its keys come from a
+ * profile at each start. What was left out is reported by name, never by value.
+ */
+export function settingsFromFile(text: string): { strategy?: string; settings: Record<string, string>; leftOut: string[] } {
+  const settings: Record<string, string> = {};
+  const leftOut: string[] = [];
+  let strategy: string | undefined;
+  for (const { name, value } of parseDotEnv(text)) {
+    if (name === 'TRADING_TYPE') strategy = value;
+    else if (isAccountVariable(name) || SECRET_LIKE.test(name) || /(^|_)(KEYS?|TOKENS?|PK|SK)(_|$)/i.test(name)) leftOut.push(/^[A-Z][A-Z0-9_]{0,63}$/.test(name) ? name : '(a name that is not a setting name)');
+    else if (isReservedVariable(name) || value === '') continue; // set by 2oolkit itself (port, updates), or empty
+    else settings[name] = value;
+  }
+  return { strategy, settings, leftOut: [...new Set(leftOut)] };
+}
+
 /**
  * What a start preview says about real money. The catalog's own word for a strategy ("simulator", "monitor") is
  * downloaded data: a strategy that is handed the keys of an account can place orders whatever it is called.
@@ -151,7 +175,7 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
 
   async function start(def: BotDefinition) {
     const { runtime, catalog } = context();
-    const strategy = requireStrategy(catalog, def.strategy);
+    const strategy = resolveStrategy(catalog, def.strategy, Object.keys(def.accounts));
     const result = await startBot(def, { runtime, strategy, modules, settleMs: deps.settleMs });
     if (result.started) {
       return {
@@ -190,7 +214,7 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
           sizeMB: megabytes(plan.asset.size),
           sha256: plan.asset.sha256,
           source: `https://github.com/${release.repo}/releases/tag/${release.tag}`,
-          catalog: plan.catalog === 'file' ? catalogFile : 'included in the release',
+          catalog: plan.catalog === 'file' ? catalogFile : plan.catalog === 'release' ? 'included in the release' : 'none: the program is installed alone, and you name the strategy and its settings when you create a bot',
           ...(plan.alreadyInstalled ? { alreadyInstalled: true } : {}),
         };
         // Installing selects the version that new starts use: going back to an older one is said, never silent.
@@ -233,8 +257,8 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
             installed: true,
             version: installed.version,
             verified: `sha256 ${installed.sha256.slice(0, 16)}…`,
-            strategies: loadCatalog(installed).strategies.length,
-            ...(installed.alreadyInstalled ? { note: 'this version was already installed; its catalog was refreshed' } : {}),
+            ...strategyList(loadCatalog(installed)),
+            ...(installed.alreadyInstalled ? { note: plan.catalog === 'none' ? 'this version was already installed' : 'this version was already installed; its catalog was refreshed' } : {}),
           };
         } catch (err) {
           writeDownloadState(state({ state: 'failed', error: err instanceof Error ? err.message : String(err) }));
@@ -257,7 +281,7 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
         }
         return {
           installed,
-          ...(current ? { current: current.version, strategies: loadCatalog(current).strategies.length } : { hint: 'not installed: 2oolkit bot install' }),
+          ...(current ? { current: current.version, ...strategyList(loadCatalog(current)) } : { hint: 'not installed: 2oolkit bot install' }),
           source: `https://github.com/${releaseRepo()}/releases`,
           ...(download && download.state !== 'done' ? { download } : {}),
           ...latest,
@@ -271,6 +295,14 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
     .action(
       action((queryWords: string[], opts: OutputOptions & { exchange?: string; all?: boolean }) => {
         const { runtime, catalog, bots } = context();
+        if (catalog.absent) {
+          return {
+            runtime: runtime.version,
+            count: 0,
+            strategies: [],
+            hint: `this runtime was installed without a list of its strategies, so none can be looked up: the strategy name (its TRADING_TYPE), the accounts and the settings come from whoever runs the bot. In a terminal: 2oolkit bot create -s <TRADING_TYPE> -a <exchange>=<profile> --set NAME=VALUE … (or --settings-file <setting.env>). Exchanges the bot program reads an account of: ${runtimeExchanges().join(', ')}`,
+          };
+        }
         const query = queryWords.join(' ');
         const exact = query ? catalog.strategies.find((s) => s.id === normalizeStrategyId(query)) : undefined;
         const found = exact ? [exact] : searchStrategies(catalog, { exchange: opts.exchange, query });
@@ -286,17 +318,25 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
     );
 
   writeCommand(bot, 'create [name]', 'Define a bot: a strategy bound to accounts (profiles) and settings. Keys are not copied — only the profile names')
-    .requiredOption('-s, --strategy <id>', 'strategy id from `2oolkit bot strategies`')
+    .option('-s, --strategy <id>', 'strategy id (what TRADING_TYPE is set to); from `2oolkit bot strategies`, or from --settings-file')
     .option('-a, --account <slot=profile>', 'the account for a slot, e.g. okx=default or okx-a=main (repeatable)', pair('<slot>=<profile>', /^[a-z0-9-]+$/))
     .option('--set <NAME=VALUE>', 'a setting (repeatable)', pair('<NAME>=<VALUE>', /^[A-Za-z0-9_]+$/))
+    .option('--settings-file <file>', 'take the settings (and TRADING_TYPE) from a setting.env file. Keys in it are not copied: they come from the account you name')
     .option('--start', 'start it right after creating it')
     .action(
-      action(async (nameArg: string | undefined, opts: WriteOpts & { strategy: string; account?: Record<string, string>; set?: Record<string, string>; start?: boolean }) => {
+      action(async (nameArg: string | undefined, opts: WriteOpts & { strategy?: string; account?: Record<string, string>; set?: Record<string, string>; settingsFile?: string; start?: boolean }) => {
         const { runtime, catalog, bots } = context();
-        const strategy = requireStrategy(catalog, opts.strategy);
+        const fromFile = opts.settingsFile ? settingsFromFile(readInputFile(opts.settingsFile, '--settings-file')) : undefined;
+        const strategyId = opts.strategy ?? fromFile?.strategy;
+        if (!strategyId) throw new ActionableError('which strategy? give --strategy <id>', opts.settingsFile ? `${opts.settingsFile} has no TRADING_TYPE line` : 'or --settings-file <setting.env> with a TRADING_TYPE line');
+        const strategy = resolveStrategy(catalog, strategyId, Object.keys(opts.account ?? {}));
         const name = nameArg ? validateBotName(nameArg) : suggestBotName(strategy.id);
         if (findBot(name)) throw new ActionableError(`a bot named "${name}" already exists`, `change it with \`2oolkit bot set ${name}\`, or pick another name`);
-        const plan = planBot({ strategy: strategy.id, accounts: opts.account, settings: opts.set }, { catalog, modules, bots });
+        // a setting given on the command line wins over the same one in the file
+        const plan = planBot({ strategy: strategy.id, accounts: opts.account, settings: { ...fromFile?.settings, ...opts.set } }, { catalog, modules, bots });
+        if (fromFile?.leftOut.length) {
+          plan.warnings.push(`not taken from ${opts.settingsFile}: ${fromFile.leftOut.join(', ')} — keys are never copied into a bot's settings. They come from the account you name (--account <exchange>=<profile>); register them with \`2oolkit profiles import ${opts.settingsFile}\` or \`2oolkit setup\``);
+        }
         if (!opts.yes) return preview(opts, { action: opts.start ? 'bot.create+start' : 'bot.create', ...planView(name, plan, modules, bots, runtime.version), note: opts.start ? startNote(plan.strategy) : undefined });
         if (plan.needs.length) throw needsError(plan);
         const now = new Date().toISOString();

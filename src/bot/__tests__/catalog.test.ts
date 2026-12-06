@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { credentialDestinationProblem, findStrategy, isReservedVariable, normalizeStrategyId, parseCatalog, searchStrategies } from '../catalog';
+import { EXCHANGES } from '../../exchanges/registry';
+import { credentialDestinationProblem, environmentNotDelivered, findStrategy, isAccountVariable, isReservedVariable, normalizeStrategyId, parseCatalog, runtimeExchanges, runtimeSlot, searchStrategies, strategyWithoutCatalog } from '../catalog';
 import { testCatalog } from './fixture';
 
 const parse = (patch: (c: any) => void = () => undefined) => {
@@ -119,5 +120,65 @@ describe('strategy catalog: finding a strategy', () => {
     expect(normalizeStrategyId(' demo grid-v2 ')).toBe('DEMO_GRID_V2');
     expect(findStrategy(c, 'demo grid v2')?.id).toBe('DEMO_GRID_V2');
     expect(findStrategy(c, 'DEMO_GRID_V3')).toBeUndefined();
+  });
+});
+
+describe('a bot without a catalog: the account variables the runtime reads are built in', () => {
+  it('names the runtime’s own variables, which differ from the CLI’s for three exchanges', () => {
+    expect(runtimeSlot('bithumb').env).toEqual({ accessKey: 'BITHUMB_CONNECT_KEY', secretKey: 'BITHUMB_SECRET_KEY' });
+    expect(runtimeSlot('hyperliquid').env).toEqual({ privateKey: 'HL_WALLET_PRIVATE_KEY', walletAddress: 'HL_WALLET_ADDRESS' });
+    expect(runtimeSlot('kiwoom').env).toEqual({ appKey: 'KIWOOM_APP_KEY', secretKey: 'KIWOOM_SECRET_KEY' });
+    expect(runtimeSlot('bybit')).toEqual({ slot: 'bybit', exchange: 'bybit', env: { apiKey: 'BYBIT_API_KEY', secretKey: 'BYBIT_SECRET_KEY', testnet: 'BYBIT_TESTNET' } });
+  });
+
+  it('two accounts of one exchange get _A and _B; the environment setting is one for both', () => {
+    expect(runtimeSlot('grvt-a').env).toEqual({ apiKey: 'GRVT_API_KEY_A', apiSecret: 'GRVT_SECRET_KEY_A', env: 'GRVT_ENV', subAccountId: 'GRVT_SUB_ACCOUNT_ID_A' });
+    expect(runtimeSlot('grvt-b').env).toMatchObject({ apiKey: 'GRVT_API_KEY_B', env: 'GRVT_ENV' });
+    expect(runtimeSlot('grvt-b').exchange).toBe('grvt');
+  });
+
+  it('refuses a slot the runtime reads no account for, and a name that is no strategy name', () => {
+    for (const slot of ['okx', 'binance', 'grvt-c', 'grvt-ab', 'GRVT', 'bithumb-', '../x', '']) expect(() => runtimeSlot(slot), slot).toThrow(/is not an account the bot program reads/);
+    expect(runtimeExchanges()).toEqual(['arcus', 'backpack', 'bithumb', 'bybit', 'flipster', 'grvt', 'hyperliquid', 'kiwoom', 'pacifica', 'qfex']);
+    for (const id of ['bad id!', '1ABC', 'x', 'A'.repeat(70), '$(reboot)']) expect(() => strategyWithoutCatalog(id, []), id).toThrow(/is not a strategy name/);
+  });
+
+  it('a strategy without a catalog entry: the name as given, the accounts that were named, open settings', () => {
+    const s = strategyWithoutCatalog('demo grid v2', ['grvt-b', 'bithumb', 'grvt-a', 'bithumb']);
+    expect(s).toMatchObject({ id: 'DEMO_GRID_V2', kind: 'trading', exchanges: ['bithumb', 'grvt'], settings: [], openSettings: true });
+    expect(s.accounts.map((a) => a.slot)).toEqual(['bithumb', 'grvt-a', 'grvt-b']);
+    expect(strategyWithoutCatalog('DEMO_WATCH', []).accounts).toEqual([]);
+  });
+
+  it('every built-in variable passes the rules a catalog is held to, for the exchange as this CLI knows it', () => {
+    for (const exchange of runtimeExchanges()) {
+      const module = EXCHANGES.find((e) => e.id === exchange)!;
+      expect(module, exchange).toBeDefined();
+      for (const slot of [exchange, `${exchange}-a`, `${exchange}-b`]) {
+        for (const [key, variable] of Object.entries(runtimeSlot(slot).env)) {
+          const spec = module.credentials.find((c) => c.key === key);
+          expect(spec, `${exchange}.${key}`).toBeDefined();
+          expect(credentialDestinationProblem(exchange, spec!, variable), `${exchange}.${key} → ${variable}`).toBeUndefined();
+          expect(isReservedVariable(variable), variable).toBe(false);
+          expect(isAccountVariable(variable), variable).toBe(true);
+        }
+      }
+      // every required key of the exchange is among what the runtime is given
+      for (const spec of module.credentials.filter((c) => c.required)) expect(Object.keys(runtimeSlot(exchange).env), `${exchange}.${spec.key}`).toContain(spec.key);
+    }
+    for (const name of ['COIN', 'TRADING_MARGIN', 'LEVERAGE', 'GRID_COUNT', 'BYBIT_SYMBOL', 'HL_COIN']) expect(isAccountVariable(name), name).toBe(false);
+    for (const name of ['BYBIT_API_KEY', 'bybit_secret_key', 'GRVT_API_KEY_B', 'HL_WALLET_PRIVATE_KEY', 'BITHUMB_CONNECT_KEY']) expect(isAccountVariable(name), name).toBe(true);
+  });
+
+  it('an account set for a test environment must be able to say so to the runtime', () => {
+    const specs = [{ key: 'env', default: 'mainnet' }, { key: 'testnet' }, { key: 'apiKey' }];
+    const slot = (env: Record<string, string>) => ({ slot: 'x', exchange: 'x', env });
+    // the slot carries no variable for the setting: it would be lost
+    expect(environmentNotDelivered(specs, slot({ apiKey: 'X_API_KEY' }), { env: 'testnet' })).toBe('env=testnet');
+    expect(environmentNotDelivered(specs, slot({ apiKey: 'X_API_KEY', testnet: 'X_TESTNET' }), { env: 'testnet' })).toBe('env=testnet');
+    expect(environmentNotDelivered(specs, slot({ apiKey: 'X_API_KEY' }), { testnet: 'true' })).toBe('testnet=true');
+    // delivered, or not set, or set to the real environment
+    expect(environmentNotDelivered(specs, slot({ env: 'X_ENV', testnet: 'X_TESTNET' }), { env: 'testnet', testnet: 'true' })).toBeUndefined();
+    for (const values of [{}, { env: 'mainnet' }, { env: '' }, { testnet: 'false' }, { testnet: '0' }, { testnet: 'off' }, { apiKey: 'testnet' }]) expect(environmentNotDelivered(specs, slot({ apiKey: 'X_API_KEY' }), values), JSON.stringify(values)).toBeUndefined();
   });
 });
