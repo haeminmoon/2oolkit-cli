@@ -2,6 +2,7 @@ import { Command } from 'commander';
 import * as readline from 'readline';
 import { Writable } from 'stream';
 import { action, readCommand } from '../core/cli';
+import { rawStdout } from '../core/output';
 import { DEFAULT_PROFILE, credentialSource, getConfigPath, isSensitiveSpec, maskId, resolveCredentials, setConfigValue, unsetConfigValue, validateProfileName, checkEndpoint } from '../core/config';
 import { secretBackend, secretStoreName } from '../core/secrets';
 import { ActionableError } from '../core/errors';
@@ -45,7 +46,9 @@ async function promptValue(label: string, hidden: boolean): Promise<string> {
     return Buffer.concat(chunks).toString('utf8').trim();
   }
   if (!hidden) {
-    const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true });
+    // readline positions the cursor with escape sequences of its own: it writes past the guard that shows such
+    // sequences as text (output.ts)
+    const rl = readline.createInterface({ input: process.stdin, output: rawStdout(), terminal: true });
     const answer = await new Promise<string>((resolve) => {
       rl.once('close', () => resolve('')); // Ctrl-D / closed terminal: nothing saved
       rl.question(label, resolve);

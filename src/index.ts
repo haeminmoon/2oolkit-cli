@@ -8,7 +8,7 @@ import { registerProfilesCommands } from './commands/profiles';
 import { registerSetupCommand } from './commands/setup';
 import { attachProfileOption } from './core/cli';
 import { EXCHANGES } from './exchanges/registry';
-import { installPipeGuard } from './core/output';
+import { installPipeGuard, installTerminalGuard } from './core/output';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { version } = require('../package.json') as { version: string };
@@ -37,6 +37,7 @@ export function buildProgram(): Command {
 
 if (require.main === module) {
   installPipeGuard();
+  installTerminalGuard();
   buildProgram()
     .parseAsync(process.argv)
     .catch((err) => {

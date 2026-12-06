@@ -6,10 +6,11 @@
 import './core/no-optional-addons'; // must stay first: see the file
 import { Command } from 'commander';
 import type { ExchangeModule } from './core/types';
-import { installPipeGuard } from './core/output';
+import { installPipeGuard, installTerminalGuard } from './core/output';
 import { attachProfileOption } from './core/cli';
 
 installPipeGuard();
+installTerminalGuard();
 const [id, ...rest] = process.argv.slice(2);
 if (!id) {
   console.error('usage: npx tsx src/dev.ts <exchange> <command...>');
