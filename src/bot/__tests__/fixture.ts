@@ -109,13 +109,24 @@ function buildWindowsRuntime(): Buffer {
     const script = Buffer.from(fakeRuntimeScript('process.cwd()')).toString('base64');
     fs.writeFileSync(
       path.join(dir, 'runtime.cs'),
-      `using System; using System.Diagnostics;
+      `using System; using System.Diagnostics; using System.Threading.Tasks;
 class Runtime {
   static int Main() {
     var start = new ProcessStartInfo(@"${process.execPath}", "-e \\"eval(Buffer.from(process.env.FAKE_RUNTIME_JS,'base64').toString())\\"");
     start.UseShellExecute = false;
+    start.CreateNoWindow = true;
+    // The launcher hands this process a log file as its output. A child does not get those handles by itself when
+    // there is no console, so what the program prints is passed on by hand.
+    start.RedirectStandardOutput = true;
+    start.RedirectStandardError = true;
     start.EnvironmentVariables["FAKE_RUNTIME_JS"] = "${script}";
-    using (var p = Process.Start(start)) { p.WaitForExit(); return p.ExitCode; }
+    using (var p = Process.Start(start)) {
+      var o = p.StandardOutput.BaseStream.CopyToAsync(Console.OpenStandardOutput());
+      var e = p.StandardError.BaseStream.CopyToAsync(Console.OpenStandardError());
+      p.WaitForExit();
+      Task.WaitAll(o, e);
+      return p.ExitCode;
+    }
   }
 }
 `,
