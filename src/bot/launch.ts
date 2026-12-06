@@ -4,6 +4,7 @@ import * as net from 'net';
 import * as path from 'path';
 import { isSensitiveSpec, resolveCredentials } from '../core/config';
 import { ActionableError } from '../core/errors';
+import { systemProgram, windowsProcessPath } from '../core/windows';
 import type { ExchangeModule } from '../core/types';
 import type { StrategyInfo } from './catalog';
 import { botDir, ensurePrivateDir, readJsonFile, writePrivateFile } from './paths';
@@ -164,10 +165,11 @@ function alive(pid: number): boolean {
 function isOurs(run: RunState): boolean {
   if (!alive(run.pid)) return false;
   if (process.platform === 'win32') {
-    const r = spawnSync('tasklist', ['/FI', `PID eq ${run.pid}`, '/FO', 'CSV', '/NH'], { encoding: 'utf8', windowsHide: true });
-    return r.status === 0 && r.stdout.toLowerCase().includes(path.basename(run.executable).toLowerCase());
+    // The image name is the same for every bot: only the full path says it is this bot's own executable.
+    const running = windowsProcessPath(run.pid);
+    return running !== undefined && path.win32.normalize(running).toLowerCase() === path.win32.normalize(run.executable).toLowerCase();
   }
-  const r = spawnSync('ps', ['-ww', '-p', String(run.pid), '-o', 'stat=,command='], { encoding: 'utf8' });
+  const r = spawnSync(fs.existsSync('/bin/ps') ? '/bin/ps' : 'ps', ['-ww', '-p', String(run.pid), '-o', 'stat=,command='], { encoding: 'utf8' });
   if (r.status !== 0) return false;
   const line = r.stdout.trim();
   return !/^Z/.test(line) && line.includes(run.executable); // a zombie has ended
@@ -318,7 +320,7 @@ export async function stopBot(name: string, opts: { graceMs?: number; now?: () =
   const was = botStatus(name).state;
   if (!run || was !== 'running') return { was, stopped: false };
   if (process.platform === 'win32') {
-    spawnSync('taskkill', ['/PID', String(run.pid), '/T', '/F'], { windowsHide: true });
+    spawnSync(systemProgram('taskkill'), ['/PID', String(run.pid), '/T', '/F'], { windowsHide: true });
   } else {
     const signal = (sig: NodeJS.Signals) => {
       try {

@@ -1,5 +1,7 @@
 import { spawnSync } from 'child_process';
 import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import { Command } from 'commander';
 import { action, writeCommand } from '../core/cli';
 import { ActionableError } from '../core/errors';
@@ -47,29 +49,77 @@ export const AGENT_TOOLS: AgentTool[] = [
 
 export type ToolRunner = (bin: string, args: string[]) => { status: number | null; stdout: string; stderr: string; missing: boolean };
 
-/** Quote one argument for cmd.exe: the tools are `.cmd` shims there, which only the shell can start. */
-const quoteForCmd = (arg: string) => `"${arg.replace(/"/g, '\\"')}"`;
-
-const defaultRunner: ToolRunner = (bin, args) => {
-  const windows = process.platform === 'win32';
-  const r = windows
-    ? spawnSync(bin, args.map(quoteForCmd), { encoding: 'utf8', shell: true, windowsHide: true, timeout: 60_000 })
-    : spawnSync(bin, args, { encoding: 'utf8', timeout: 60_000 });
-  const stderr = r.stderr ?? '';
-  // Through cmd.exe a missing program is exit 1 with "is not recognized…"; without a shell it is ENOENT.
-  const missing = (r.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT' || (windows && r.status !== 0 && /is not recognized|cannot find the path/i.test(stderr));
-  return { status: r.status, stdout: r.stdout ?? '', stderr, missing };
+/**
+ * Where a program is, looking at the PATH only. Windows would look in the current folder first, and a folder someone
+ * else prepared (a cloned project) must not be able to supply `claude` or `codex`: relative PATH entries are skipped
+ * and the program is then started by its absolute path.
+ */
+const isFile = (file: string): boolean => {
+  try {
+    return fs.statSync(file).isFile();
+  } catch {
+    return false;
+  }
 };
 
-/** The command a tool has to run to start this installation's server. */
+export function findOnPath(bin: string, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform, exists: (file: string) => boolean = isFile): string | undefined {
+  const windows = platform === 'win32';
+  const p = windows ? path.win32 : path.posix;
+  const dirs = (env.PATH ?? env.Path ?? '').split(windows ? ';' : ':').filter((d) => d !== '' && p.isAbsolute(d));
+  const extensions = windows ? (env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean) : [''];
+  for (const dir of dirs) {
+    for (const ext of extensions) {
+      const candidate = p.join(dir, bin + ext);
+      if (exists(candidate)) return candidate;
+    }
+  }
+  return undefined;
+}
+
+/** What cmd.exe would give another meaning to, inside quotes or not: such an argument is refused rather than escaped. */
+const UNSAFE_FOR_CMD = /["%^!\r\n]/;
+
+const defaultRunner: ToolRunner = (bin, args) => {
+  const file = findOnPath(bin);
+  if (!file) return { status: null, stdout: '', stderr: '', missing: true };
+  const windows = process.platform === 'win32';
+  let r;
+  if (windows && /\.(cmd|bat)$/i.test(file)) {
+    // A .cmd shim can only be started through cmd.exe. Everything is quoted, and nothing cmd would reinterpret is let through.
+    const unsafe = [file, ...args].find((a) => UNSAFE_FOR_CMD.test(a));
+    if (unsafe !== undefined) return { status: 1, stdout: '', stderr: `cannot pass this through the Windows shell safely: ${unsafe}`, missing: false };
+    r = spawnSync(`"${file}"`, args.map((a) => `"${a}"`), { encoding: 'utf8', shell: true, windowsHide: true, timeout: 60_000, env: { ...process.env, NoDefaultCurrentDirectoryInExePath: '1' } });
+  } else {
+    r = spawnSync(file, args, { encoding: 'utf8', timeout: 60_000, windowsHide: true });
+  }
+  return { status: r.status, stdout: r.stdout ?? '', stderr: r.stderr ?? '', missing: (r.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT' };
+};
+
+/**
+ * The command a tool has to run to start this installation's server: this Node and this entry file, by absolute path.
+ * Options this process happened to be started with (`-r`, `--inspect`) are not carried over — they would be resolved
+ * later, in whatever folder the tool starts in — except when running from TypeScript source, which needs its loader.
+ * A copy in a temporary folder is refused: the registration would point at a file that goes away, in a folder others
+ * may be able to write to.
+ */
 export function serverCommand(access: { allowWrite: boolean; trustClientApproval?: boolean }, execPath = process.execPath, execArgv = process.execArgv, entry = process.argv[1]): string[] {
-  let file = entry;
+  let file = path.resolve(entry);
   try {
     file = fs.realpathSync(entry);
   } catch {
     // keep what was given
   }
-  return [execPath, ...execArgv, file, 'mcp', ...(access.allowWrite ? ['--allow-write'] : []), ...(access.allowWrite && access.trustClientApproval ? ['--trust-client-approval'] : [])];
+  const temps = [os.tmpdir()];
+  try {
+    temps.push(fs.realpathSync(os.tmpdir()));
+  } catch {
+    // the plain name is enough
+  }
+  if (temps.some((tmp) => file.startsWith(tmp + path.sep))) {
+    throw new ActionableError(`this copy of 2oolkit runs from a temporary folder (${file}): it cannot be registered with an AI tool`, 'install 2oolkit first (see the README), then run: 2oolkit connect --yes');
+  }
+  const loader = /\.[cm]?ts$/.test(file) ? execArgv : [];
+  return [execPath, ...loader, file, 'mcp', ...(access.allowWrite ? ['--allow-write'] : []), ...(access.allowWrite && access.trustClientApproval ? ['--trust-client-approval'] : [])];
 }
 
 const firstLine = (text: string) =>

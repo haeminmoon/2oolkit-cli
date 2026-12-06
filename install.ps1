@@ -95,7 +95,8 @@ function Install-2oolkit {
     # The command file names its neighbours relative to itself, so a profile folder with non-English letters is no problem.
     $runner = if ($node -eq $ownNode) { '"%~dp0..\app\node.exe"' } else { 'node' }
     $command = Join-Path $bin '2oolkit.cmd'
-    [IO.File]::WriteAllText($command, "@echo off`r`n$runner `"%~dp0..\app\2oolkit.cjs`" %*`r`n", [Text.Encoding]::ASCII)
+    # NoDefaultCurrentDirectoryInExePath: cmd would otherwise run a "node" found in the current folder before the PATH.
+    [IO.File]::WriteAllText($command, "@echo off`r`nset `"NoDefaultCurrentDirectoryInExePath=1`"`r`n$runner `"%~dp0..\app\2oolkit.cjs`" %*`r`n", [Text.Encoding]::ASCII)
     Say "2oolkit $installed installed: $command"
 
     if (-not $env:TOOLKIT_NO_PATH) {

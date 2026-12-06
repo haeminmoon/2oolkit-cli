@@ -2,14 +2,17 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { ActionableError } from './errors';
+import { powerShellArgs, systemProgram } from './windows';
 
 /**
  * Secret store for Windows. A value is encrypted with the Windows Data Protection API under the signed-in Windows
  * account (the protection Credential Manager itself relies on) and only the ciphertext is kept, in
  * `<config dir>/secrets.dpapi.json`. Nothing but that account on that machine can turn it back into the value.
  *
- * The API is reached through Windows PowerShell, which every supported Windows has; the script — and with it the
- * value — goes in on stdin, never on a command line. Every write is decrypted again and compared before it is kept.
+ * The API is reached through Windows PowerShell (started by its absolute path), which every supported Windows has.
+ * The script is fixed text with no value in it; the value goes to the script's standard input, never onto a command
+ * line and never into script text, which Windows may record. Every write is decrypted again and compared before it
+ * is kept.
  *
  * What it protects against: plaintext keys on disk (backups, synced folders, a copied profile folder, another
  * Windows account, a disk read without the login). What it does not: a program already running as this user.
@@ -24,21 +27,34 @@ const FILE = 'secrets.dpapi.json';
 const ENTROPY = '2oolkit';
 const OUTPUT = /2OOLKIT-OK:([A-Za-z0-9+/=]*)/;
 
-function runPowerShell(body: string, what: string): Buffer {
+/**
+ * The whole script, with no value in it: Windows may record script text, so the bytes to work on arrive on standard
+ * input (base64) and never become part of a script. `$m` is the method name, the only thing that differs.
+ */
+const SCRIPT = (method: 'Protect' | 'Unprotect') => `
+$ErrorActionPreference = 'Stop'
+try {
+  Add-Type -AssemblyName System.Security
+  $e = [Text.Encoding]::UTF8.GetBytes('${ENTROPY}')
+  $d = [Convert]::FromBase64String([Console]::In.ReadToEnd().Trim())
+  $r = [Security.Cryptography.ProtectedData]::${method}($d, $e, [Security.Cryptography.DataProtectionScope]::CurrentUser)
+  [Console]::Out.Write('2OOLKIT-OK:' + [Convert]::ToBase64String($r))
+} catch {
+  $x = $_.Exception
+  while ($x.InnerException) { $x = $x.InnerException }
+  [Console]::Error.Write('2OOLKIT-FAILED: ' + $x.GetType().Name)
+  exit 3
+}
+`;
+
+function runPowerShell(method: 'Protect' | 'Unprotect', data: Buffer, what: string): Buffer {
   if (process.platform !== 'win32') {
     throw new ActionableError(
       'this setting is protected by Windows data protection, which does not exist on this platform',
       'enter the key again on this machine: 2oolkit config set <exchange> <key> [--profile <name>]',
     );
   }
-  // One statement per line: PowerShell reads a script from stdin the way it reads typed lines.
-  const script = [
-    "$ErrorActionPreference = 'Stop'",
-    `try { Add-Type -AssemblyName System.Security; $e = [Text.Encoding]::UTF8.GetBytes('${ENTROPY}'); ${body} } catch { [Console]::Error.Write('2OOLKIT-FAILED: ' + $_.Exception.GetType().Name); exit 3 }`,
-    'exit 0',
-    '',
-  ].join('\n');
-  const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '-'], { input: script, encoding: 'utf8', timeout: 30_000, windowsHide: true });
+  const r = spawnSync(systemProgram('powershell'), powerShellArgs(SCRIPT(method)), { input: `${data.toString('base64')}\n`, encoding: 'utf8', timeout: 30_000, windowsHide: true });
   const out = OUTPUT.exec(r.stdout ?? '');
   if (r.error || r.status !== 0 || !out) {
     // Only the exception's type name is taken from the output: a message could carry part of what was being processed.
@@ -48,18 +64,15 @@ function runPowerShell(body: string, what: string): Buffer {
       `could not ${what} with Windows data protection: ${why}`,
       kind === 'CryptographicException'
         ? 'the value was stored by another Windows account or on another machine: enter the key again (2oolkit setup)'
-        : 'check that powershell.exe runs on this machine, or set TOOLKIT_SECRET_STORE=file',
+        : 'check that Windows PowerShell runs on this machine, or set TOOLKIT_SECRET_STORE=file',
     );
   }
   return Buffer.from(out[1], 'base64');
 }
 
-const call = (method: 'Protect' | 'Unprotect', data: Buffer) =>
-  `[Console]::Out.Write('2OOLKIT-OK:' + [Convert]::ToBase64String([Security.Cryptography.ProtectedData]::${method}([Convert]::FromBase64String('${data.toString('base64')}'), $e, [Security.Cryptography.DataProtectionScope]::CurrentUser)))`;
-
 const windowsProtector: Protector = {
-  protect: (plain) => runPowerShell(call('Protect', plain), 'encrypt a key'),
-  unprotect: (cipher) => runPowerShell(call('Unprotect', cipher), 'decrypt a key'),
+  protect: (plain) => runPowerShell('Protect', plain, 'encrypt a key'),
+  unprotect: (cipher) => runPowerShell('Unprotect', cipher, 'decrypt a key'),
 };
 
 let protector: Protector = windowsProtector;

@@ -4,7 +4,7 @@ import * as path from 'path';
 import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildProgram } from '../../index';
-import { AGENT_TOOLS, registerConnectCommand, serverCommand, type ToolRunner } from '../connect';
+import { AGENT_TOOLS, findOnPath, registerConnectCommand, serverCommand, type ToolRunner } from '../connect';
 
 /**
  * `2oolkit connect`: registering the MCP server with the AI command-line tools of the machine. First against a
@@ -144,15 +144,55 @@ describe('2oolkit connect', () => {
   });
 
   it('registers this installation by absolute path: the Node that runs it and its entry file', () => {
-    const entry = path.join(os.tmpdir(), 'does-not-exist', 'index.js');
+    const entry = path.resolve('/opt/does-not-exist/2oolkit.cjs');
     expect(serverCommand({ allowWrite: false }, '/n/node', [], entry)).toEqual(['/n/node', entry, 'mcp']);
-    expect(serverCommand({ allowWrite: true }, '/n/node', ['--import', 'x'], entry)).toEqual(['/n/node', '--import', 'x', entry, 'mcp', '--allow-write']);
+    // options this process was started with are not registered: a relative preload or a debugger port would follow the tool around
+    expect(serverCommand({ allowWrite: true }, '/n/node', ['-r', './preload.js', '--inspect=127.0.0.1:0'], entry)).toEqual(['/n/node', entry, 'mcp', '--allow-write']);
+    // from TypeScript source the loader is needed
+    const source = path.resolve('/opt/does-not-exist/src/index.ts');
+    expect(serverCommand({ allowWrite: false }, '/n/node', ['--import', 'tsx'], source)).toEqual(['/n/node', '--import', 'tsx', source, 'mcp']);
+    // a copy in a temporary folder is not registered at all
+    expect(() => serverCommand({ allowWrite: false }, '/n/node', [], path.join(os.tmpdir(), 'x', '2oolkit.cjs'))).toThrow(/runs from a temporary folder/);
     expect(serverCommand({ allowWrite: true, trustClientApproval: true }, '/n/node', [], entry)).toEqual(['/n/node', entry, 'mcp', '--allow-write', '--trust-client-approval']);
     expect(serverCommand({ allowWrite: false, trustClientApproval: true }, '/n/node', [], entry)).toEqual(['/n/node', entry, 'mcp']);
   });
 });
 
 /** Stub `claude` and `codex` programs that write down every argument they get, one per line. */
+describe('2oolkit connect: where a tool is looked for', () => {
+  it('only in absolute PATH folders — never in the current folder, which Windows would try first', () => {
+    const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'find-on-path-'));
+    const here = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'hostile-cwd-'));
+    const cwd = process.cwd();
+    try {
+      const name = process.platform === 'win32' ? 'claude.cmd' : 'claude';
+      fs.writeFileSync(path.join(dir, name), '', { mode: 0o755 });
+      fs.writeFileSync(path.join(here, name), '', { mode: 0o755 });
+      process.chdir(here);
+      const sep = path.delimiter;
+      // a planted file in the current folder is not found: not by itself, not through "." or an empty PATH entry
+      expect(findOnPath('claude', { PATH: '' })).toBeUndefined();
+      expect(findOnPath('claude', { PATH: `.${sep}${sep}relative/bin` })).toBeUndefined();
+      expect(findOnPath('claude', { PATH: `.${sep}${dir}` })).toBe(path.join(dir, name));
+      expect(findOnPath('codex', { PATH: dir })).toBeUndefined();
+    } finally {
+      process.chdir(cwd);
+      fs.rmSync(dir, { recursive: true, force: true });
+      fs.rmSync(here, { recursive: true, force: true });
+    }
+  });
+
+  it('on Windows: PATHEXT decides the extensions', () => {
+    const seen: string[] = [];
+    const exists = (file: string) => {
+      seen.push(file);
+      return file === 'C:\\Tools\\claude.CMD';
+    };
+    expect(findOnPath('claude', { Path: '.;C:\\Tools', PATHEXT: '.EXE;.CMD' }, 'win32', exists)).toBe('C:\\Tools\\claude.CMD');
+    expect(seen).toEqual(['C:\\Tools\\claude.EXE', 'C:\\Tools\\claude.CMD']); // "." was never tried
+  });
+});
+
 describe('2oolkit connect: starting real programs on this platform', () => {
   let dir: string;
   const saved = process.env.PATH;
