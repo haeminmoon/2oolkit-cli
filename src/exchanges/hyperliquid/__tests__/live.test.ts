@@ -69,7 +69,9 @@ describe.skipIf(!process.env.LIVE)('hyperliquid live (public)', () => {
     expect(await c.borrowLendReserveState(reserves[0][0])).toHaveProperty('borrowYearlyRate');
     expect(await c.gossipPriorityAuctionStatus()).toBeTypeOf('object');
     expect(await c.spotDeployState(HLP)).toHaveProperty('states');
-    expect(await c.userStarState(HLP)).toHaveProperty('dexToState');
+    // an account without such a state answers null (seen live 2026-12-06); with one, it has the per-dex map
+    const star = await c.userStarState(HLP);
+    if (star !== null) expect(star).toHaveProperty('dexToState');
   });
 
   it('websocket compressed channel (fastAssetCtxs) decodes to per-coin contexts', async () => {

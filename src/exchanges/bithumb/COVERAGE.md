@@ -117,6 +117,7 @@ surfaced; `permessage-deflate` requested. Codes are upper-cased by the CLI (docs
 ## Not in the official docs
 | Behaviour | Source | Why kept |
 |---|---|---|
+| `GET /v1/notices` is sent to `feed-api.bithumb.com`, not `api.bithumb.com` | live probe 2026-12-06: `api.bithumb.com/v1/notices` answers 302 to `https://feed-api.bithumb.com/v1/notices`, which serves the documented body | The client never follows a redirect (a redirect could carry a signed request elsewhere), so the request goes straight to the host that serves it. A caller's own `baseUrl` is used as given. |
 | HTTP 200 with `{"error":{"name":404,"message":"Code not found"}}` (unknown market on /v1/ticker) | live probe 2026-12-05 | `checkEnvelope` turns it into ExchangeError instead of returning an error object as data |
 | 401 bodies without `message`: `{"error":{"name":"invalid_jwt"}}` (JWT), `{"error":{"name":"invalid api key"}}` (legacy, no Api-* headers) | live probe 2026-12-05 (unsigned requests, no credentials) | message falls back to `HTTP <status>`; status kept for the auth hint |
 | `x-ratelimit-*` headers: public burst/replenish 150, private and legacy 140 | live probe 2026-12-05 | exposed as `lastRateLimit` for callers that pace themselves |

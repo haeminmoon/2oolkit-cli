@@ -57,11 +57,16 @@ describe('bithumb client — public requests', () => {
       'GET /v1/ticker?markets=KRW-BTC%2CKRW-ETH',
       'GET /v1/orderbook?markets=KRW-BTC%2CBTC-ETH',
       'GET /v1/market/virtual_asset_warning',
-      'GET /v1/notices?count=3',
+      // notices are served by the feed host; the API host only redirects there, and a redirect is never followed
+      'GET https://feed-api.bithumb.com/v1/notices?count=3',
       'GET /v2/fee/inout/ALL',
       'GET /v2/fee/inout/BTC',
     ]);
     expect(calls.every((c) => !c.headers.Authorization)).toBe(true);
+    // with a base address of the caller's own, notices go there like everything else
+    const own = stubFetch([]);
+    await new BithumbClient({}, 'https://proxy.example.com').getNotices(1);
+    expect(own[0].url).toBe('https://proxy.example.com/v1/notices?count=1');
   });
 
   it('trades: daysAgo name and exact sequential_id', async () => {

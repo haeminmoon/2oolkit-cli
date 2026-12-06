@@ -5,6 +5,11 @@
 
 /** REST host. Paths carry their own version prefix (`/v1/...`, `/v2/...`); legacy HMAC paths have none (`/trade/...`). */
 export const BITHUMB_BASE_URL = 'https://api.bithumb.com';
+/**
+ * Host of the notices feed. `GET api.bithumb.com/v1/notices` answers 302 to this host (live probe 2026-12-06); a
+ * redirect is never followed here, so the request is sent to where it is served.
+ */
+export const BITHUMB_FEED_BASE_URL = 'https://feed-api.bithumb.com';
 
 export const BITHUMB_WS_BASE_URL = 'wss://ws-api.bithumb.com';
 

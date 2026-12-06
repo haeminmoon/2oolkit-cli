@@ -1,6 +1,6 @@
 import { HttpError, requestRaw, type HttpMethod } from '../../core/http';
 import { ExchangeError } from '../../core/errors';
-import { BITHUMB_BASE_URL, BITHUMB_WS_BASE_URL, BITHUMB_WS_PATHS, type BithumbWsEndpoint } from './constants';
+import { BITHUMB_BASE_URL, BITHUMB_FEED_BASE_URL, BITHUMB_WS_BASE_URL, BITHUMB_WS_PATHS, type BithumbWsEndpoint } from './constants';
 import { parseJsonLossless } from './json';
 import {
   bithumbLegacyBody,
@@ -72,6 +72,8 @@ export interface BithumbRequestOptions {
 
 export class BithumbClient {
   readonly baseUrl: string;
+  /** Where notices are served (see BITHUMB_FEED_BASE_URL). */
+  private readonly feedBaseUrl: string;
   readonly wsBaseUrl: string;
   /**
    * `x-ratelimit-*` headers of the last response (not in the docs; observed live 2026-12-05:
@@ -87,6 +89,7 @@ export class BithumbClient {
     hideFromInspection(this, 'creds'); // not listed by console.log / JSON.stringify
     const opts: BithumbClientOptions = typeof options === 'string' ? { baseUrl: options } : options;
     this.baseUrl = (opts.baseUrl ?? BITHUMB_BASE_URL).replace(/\/+$/, '');
+    this.feedBaseUrl = opts.baseUrl ? this.baseUrl : BITHUMB_FEED_BASE_URL;
     this.wsBaseUrl = (opts.wsBaseUrl ?? BITHUMB_WS_BASE_URL).replace(/\/+$/, '');
     this.timeoutMs = opts.timeoutMs;
   }
@@ -103,9 +106,12 @@ export class BithumbClient {
     return this.publicGet('/v1/market/virtual_asset_warning');
   }
 
-  /** GET /v1/notices — latest exchange notices (count 1-20, default 5). */
+  /**
+   * GET /v1/notices — latest exchange notices (count 1-20, default 5). Served by the feed host; with a `baseUrl` of
+   * the caller's own the request goes there like every other one.
+   */
   getNotices(count?: number) {
-    return this.publicGet('/v1/notices', { count });
+    return this.send('GET', '/v1/notices', compactBithumbParams({ count }), undefined, this.feedBaseUrl);
   }
 
   /** GET /v2/fee/inout/{currency} — deposit/withdrawal fees per network (`ALL` for every asset). */
@@ -505,13 +511,13 @@ export class BithumbClient {
     return this.send<T>(method, path, clean, this.authHeader(clean));
   }
 
-  private async send<T>(method: HttpMethod, path: string, params: BithumbParams, authorization?: string): Promise<T> {
+  private async send<T>(method: HttpMethod, path: string, params: BithumbParams, authorization?: string, base: string = this.baseUrl): Promise<T> {
     const headers: Record<string, string> = authorization ? { Authorization: authorization } : {};
     const hasBody = method !== 'GET' && method !== 'DELETE';
     if (hasBody) headers['Content-Type'] = 'application/json; charset=utf-8';
     try {
       // Query/body bytes are built here so they match what was hashed into the JWT.
-      const res = await requestRaw<T>(`${this.baseUrl}${path}`, {
+      const res = await requestRaw<T>(`${base}${path}`, {
         method,
         headers,
         timeoutMs: this.timeoutMs,
