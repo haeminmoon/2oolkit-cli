@@ -105,16 +105,25 @@ pbpaste | 2oolkit config set okx secretKey       # or piped in; `< key.pem` stor
 - The `default` profile resolves each setting as environment variable (e.g. `OKX_API_KEY`) → stored value → default.
   A named profile ignores environment variables, so keys exported in a shell cannot leak into another account, and
   a profile that does not exist is an error — never a silent fall-back to the default account.
-- When an exchange has more than one profile, every write preview shows the profile it would use.
+- When an exchange has more than one profile, every write preview shows the profile it would use. Every write
+  preview also names the environment the request goes to (`mainnet`, `testnet`, `demo`, …). A switch for a test
+  environment (`OKX_DEMO`, the `testnet` setting of Arcus or Bybit) is yes, no, or an error — never a quiet "live".
+  When a named profile is used while a variable such as `BYBIT_ENV` asks for another environment, a note says that
+  the variable was not read.
 - A secret is read from the secret store only when a command actually uses it; public market data never does.
   `config` and `profiles` never print any part of a stored secret (key ids show their first and last four characters).
 - `2oolkit profiles secure --yes` moves keys that an older config file holds in plain text into the secret store.
 - `TOOLKIT_HOME` changes the directory; `TOOLKIT_SECRET_STORE=file|keychain|dpapi` overrides where secrets go.
+  The directory has to be your own: one that belongs to another user, or that everyone can write to, is refused.
+- An address setting (`baseUrl` and the like) must be `https` and one of the exchange's own hosts, so that a
+  prepared config or `.env` file cannot send your signed requests elsewhere. `TOOLKIT_ALLOW_CUSTOM_HOSTS=1` allows
+  another host (a proxy of your own); the write preview then names it.
+- Removing or replacing a key also removes the login tokens that were cached with it.
 
 **`2oolkit setup [exchange] [--profile <name>]`** opens a key registration page in the default browser: pick the
 exchange and account, paste the keys, press Save. The page is served by the CLI itself on `127.0.0.1` (random port,
-one-time token, closes on Done or after 10 idle minutes) and loads nothing from the network; what you type goes
-straight to the secret store. It can add, replace and delete keys but never shows a stored one. On a machine without
+one-time token, closes on Done, after 10 idle minutes, or after 30 minutes at most) and loads nothing from the
+network; what you type goes straight to the secret store. On Linux it answers only to programs of your own user. It can add, replace and delete keys but never shows a stored one. On a machine without
 a browser use `config set`, or `2oolkit setup --no-open --port 8765` through an SSH tunnel (`ssh -L 8765:127.0.0.1:8765`).
 
 What the secret store buys: no plaintext keys on disk (backups, synced folders, an accidentally committed file, a
@@ -126,6 +135,15 @@ running as your user can ask the store the same way this CLI does. Give API keys
 Every state-changing command (orders, cancels, leverage, transfers, withdrawals, key management) is a **dry run**
 that prints the exact request unless `--yes` is given. Add `--json` to any command for machine-readable output.
 
+- The preview names the account and the environment, and never echoes a password, passphrase, one-time code,
+  recovery key or private key that was typed as an option. A private key can be piped in instead of typed
+  (`--private-key -`).
+- Requests go to `https` hosts of the exchange only, a redirect is refused rather than followed with your
+  signature, and a response has a size and a time limit.
+- What an exchange sends is printed as text: escape sequences and other control characters in a symbol name or an
+  error message are shown as `\u001b…`, not acted on by the terminal.
+- A request that timed out says that its outcome is unknown and what to check before sending it again.
+
 ## AI tools (Claude Code, Codex)
 
 `2oolkit mcp` serves this CLI to an AI tool over the Model Context Protocol (stdin/stdout). It uses the profiles
@@ -134,10 +152,15 @@ installed on the machine, through each tool's own command:
 
 ```bash
 2oolkit connect --yes                  # Claude Code and Codex, whichever is installed: read-only
-2oolkit connect --allow-write --yes    # + orders, positions and bots, each change previewed and confirmed
+2oolkit connect --allow-write --yes    # + orders, positions and bots; you approve each change in a dialog of the AI tool
 2oolkit connect claude --yes           # only one of them
 2oolkit connect --remove --yes         # disconnect
 ```
+
+A change is sent only after you approved it yourself: the server asks the AI tool to show you the request (account,
+environment, the exact payload) in a dialog — the model cannot answer it. Claude Code supports that dialog. With a
+tool that does not, changes are refused unless you connect with `--allow-write --trust-client-approval`, which relies on
+that tool's own "allow this tool call?" prompt instead — keep that prompt on.
 
 Any other MCP client: run `2oolkit mcp` as a stdio server. The accounts of a server, over SSH and with no open port:
 `claude mcp add 2oolkit-server -- ssh user@host 2oolkit mcp`.
@@ -147,15 +170,15 @@ Any other MCP client: run `2oolkit mcp` as a stdio server. The accounts of a ser
 | `list_exchanges` | exchanges, whether credentials are set, the profiles of each — never a key |
 | `find_commands` | search the commands of an exchange; arguments and options of one command |
 | `run_read` | run any read command (market data, balances, positions, orders, history) |
-| `run_write` | only with `--allow-write`: orders and positions. First call previews and returns a one-time token bound to that exact request; the second call, with the token, sends it |
+| `run_write` | only with `--allow-write`: orders and positions. First call previews and returns a one-time token bound to that exact request; the second call, with the token, sends it once you approved it in the dialog |
 | `open_key_setup` | opens the key registration page (`2oolkit setup`) in the browser of the machine the server runs on. Takes no key and returns none: the user types the keys on that page |
 | `find_bots` | strategies of the installed bot runtime; for one strategy, the accounts it needs (with the profiles registered for each) and its settings |
 | `list_bots` | the bots on that machine, whether they run, and the last lines one printed (keys masked) |
-| `run_bot` | only with `--allow-write`: install the runtime, create / start / stop / change / remove a bot. Previewed and confirmed like `run_write`; when an account or a required setting is undecided the preview says so and gives nothing to confirm |
+| `run_bot` | only with `--allow-write`: install the runtime, create / start / stop / change / remove a bot. Previewed and approved like `run_write`; when an account or a required setting is undecided the preview says so and gives nothing to confirm, and when the bot or its accounts changed since the preview nothing is done |
 
-Not reachable through MCP at all: key values (`config`, `profiles`, key creation — the model can only ask for the
-registration page to be opened), withdrawals and transfers, account-level settings, `raw`, and streams — those stay
-with the person at the machine. Bot commands are reachable only through the three bot tools, each with a fixed
+Not reachable through MCP at all: key values (`config`, `profiles`, key creation, login and session commands — the
+model can only ask for the registration page to be opened), withdrawals and transfers, account-level settings,
+options that read a file or borrow on your behalf, `raw`, and streams — those stay with the person at the machine. Bot commands are reachable only through the three bot tools, each with a fixed
 argument shape. Every write preview and execution is appended to
 `~/.2oolkit/mcp-audit.log`. Each command runs in its own child process of the CLI, so the server's protocol stream
 and state stay untouched by whatever a command does.
@@ -183,7 +206,9 @@ downloads it, binds a strategy to accounts by profile name, and starts, watches 
   is required. A profile that a bot is bound to cannot be deleted or renamed.
 - **Keys**: a bot definition holds profile names only. At each start the keys are read from the profile and passed
   to that one process as environment variables; they are not written to the bot's settings file, definition or logs.
-  The process inherits a minimal environment, not the shell's.
+  The process inherits a minimal environment, not the shell's. A key goes only into a variable named after its own
+  exchange, whatever the catalog says. `bot logs` shows a line only when every key the bot ran with can be masked in
+  it: after a key was replaced, the output is withheld until the bot is restarted.
 - **Where**: `~/.2oolkit/bots/` — `runtime/<version>/` and `instances/<name>/` (definition, settings file, logs, and
   the files the strategy writes). A bot runs detached: it survives the terminal or AI client that started it, and
   stops when the machine sleeps or restarts.
@@ -201,7 +226,8 @@ Add it to a project with `npm i https://github.com/haeminmoon/2oolkit-cli/releas
 (or a version: `…/releases/download/v0.1.0/2oolkit-cli.tgz`), or straight from the repository with
 `npm i github:haeminmoon/2oolkit-cli`; the package name stays `@2oolkit/cli`.
 
-Clients never read files or environment variables themselves. To use a profile stored by the CLI:
+Clients never read files or environment variables themselves, and printing one (`console.log(client)`) does not
+print its keys. To use a profile stored by the CLI:
 
 ```ts
 import { OkxClient, loadCredentials } from '@2oolkit/cli';
@@ -225,3 +251,6 @@ npx tsx src/dev.ts okx market ticker BTC-USDT   # run one exchange from source
 
 The dry-run sweep (`src/__tests__/dry-run-sweep.test.ts`) runs all write commands without `--yes` with the
 network intercepted and fails if any state-changing request would leave the process.
+
+Before the first commit in a clone: `node scripts/install-hooks.mjs`. It installs the commit and push hooks that keep
+credentials, private paths and unexamined key-shaped values out of the repository (`scripts/publish-guard.mjs`).

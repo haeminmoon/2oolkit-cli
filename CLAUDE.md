@@ -21,13 +21,14 @@ src/
 ├── commands/profiles.ts   `2oolkit profiles list|import <.env>|secure|rename|remove`
 ├── commands/setup.ts      `2oolkit setup [exchange]`: key registration page in the browser
 ├── commands/bot.ts        `2oolkit bot install|runtime|strategies|create|set|start|stop|remove|list|status|logs`
-├── commands/mcp.ts        `2oolkit mcp [--allow-write]`: wires the MCP server to the registry, runner, audit log and key setup
-├── commands/connect.ts    `2oolkit connect [claude|codex] [--allow-write] [--remove]`: registers the MCP server with AI tools
+├── commands/mcp.ts        `2oolkit mcp [--allow-write] [--trust-client-approval]`: wires the MCP server to the registry, runner, audit log and key setup
+├── commands/connect.ts    `2oolkit connect [claude|codex] [--allow-write] [--trust-client-approval] [--remove]`: registers the MCP server with AI tools
 ├── bot/                   bots: catalog.ts (strategy catalog format + search), runtime.ts (release lookup, verified download),
 │                          store.ts (bot definitions), plan.ts (request → definition or what is undecided),
 │                          launch.ts (environment, settings file, detached process, status, logs), paths.ts
 ├── setup/                 key registration page: session.ts (127.0.0.1 server + token), page.ts (the one self-contained page),
-│                          forms.ts (what is shown and stored), browser.ts (open the default browser), launcher.ts (one page at a time)
+│                          forms.ts (what is shown and stored), browser.ts (open the default browser), launcher.ts (one page at a time),
+│                          peer.ts (Linux: whose connection it is)
 ├── mcp/                   MCP server over stdio (no SDK): server.ts (JSON-RPC), tools.ts (5 tools), bot-tools.ts (3 bot tools),
 │                          catalog.ts (command tree → access policy), argv.ts (validated input → argv), runner.ts (one child
 │                          process per command)
@@ -39,10 +40,17 @@ src/
 │   │                      profile; resolveCredentials()/requireCredentials(); getConfigDir(); maskSecret()/maskId()
 │   ├── secrets.ts         secret store: macOS login Keychain via `/usr/bin/security` (value on stdin), Windows data protection
 │   │                      (`dpapi.ts`: PowerShell, value on stdin, ciphertext in `secrets.dpapi.json`), else the config file
-│   ├── cli.ts             readCommand/writeCommand/action/confirmWrite (+ `redact` for secrets in previews, profile line) + parsers
-│   ├── output.ts          table / --json output
+│   ├── cli.ts             readCommand/writeCommand/action/confirmWrite (profile and environment line, typed secrets masked) +
+│   │                      parsers, `readInputFile` (the one way a command reads a file), `secretOption` (a secret given as an option)
+│   ├── output.ts          table / --json output; `installTerminalGuard` (control characters in anything printed are shown as text)
+│   ├── redaction.ts       the secret net: values resolved as secrets are masked in everything printed (`rememberSecret`, `scrub`)
+│   ├── files.ts           `privateDir` / `writePrivateFile`: the one way keys, settings and caches are written to disk
+│   ├── inspect.ts         `hideFromInspection`: fields that hold keys are not listed when an object is printed
+│   ├── ws-guard.ts        `guarded` / `dropFurtherFrames` / `isObject`: what every WebSocket frame handler is wrapped in
+│   ├── keys.ts            `hexPrivateKey`: a key is checked before a signing library sees it (its errors would print the key)
+│   ├── windows.ts         system programs by absolute path (PowerShell, tasklist, taskkill)
 │   ├── jwt.ts             HS256/384/512 JWT, sha512Hex, uuid
-│   └── types.ts           ExchangeModule, CredentialSpec, MarketKind
+│   └── types.ts           ExchangeModule (`environment`), CredentialSpec (`endpoint`), MarketKind
 └── exchanges/
     ├── registry.ts        static list of all 16 modules
     └── <id>/              one folder per exchange (contract below). `upbit/` is the model module.
@@ -76,8 +84,16 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
 - Envelope errors (`{code≠0,msg}` in a 2xx) → throw `ExchangeError(exchange, code, msg, data)`.
 - Prices/quantities are decimal strings end to end; use `decimal.js` for any arithmetic. No float math on order values.
 - When adding to an exchange, also add the new public names to `src/lib.ts` if they belong in the main-client list.
-- WebSocket clients never throw from a socket callback: emit `'error'` only when `listenerCount('error') > 0`, and drop
-  frames that arrive after `close()` (a bot without an error listener must keep running). `src/__tests__/ws-robustness.test.ts`.
+- WebSocket clients never throw from a socket callback: every `on('message', …)` is wrapped in `guarded(…)`
+  (`core/ws-guard.ts`), a handler checks `isObject` before reaching into a decoded frame, `'error'` is emitted only
+  when `listenerCount('error') > 0`, and `close()` calls `dropFurtherFrames(socket)` (or removes its listeners) so no
+  frame is handled after it — a bot without an error listener must keep running. A request that times out says its
+  outcome is unknown. `src/__tests__/ws-robustness.test.ts` checks every client file for these.
+- A constructor's first statement is `hideFromInspection(this, …)` with the fields that hold credentials, signers,
+  sessions or tokens: `console.log(client)` must not print a key (`src/__tests__/client-inspection.test.ts` prints
+  every main client with made-up keys — add a new client there).
+- A private key goes through `hexPrivateKey` (`core/keys.ts`) before a signing library gets it, and a base-URL
+  setting carries `endpoint: { hosts }` in its `CredentialSpec` so `checkEndpoint` holds it to the exchange's hosts.
 
 ### CLI rules
 - Command groups, where they apply: `market`, `account`, `order`, `position`, `wallet` (deposit/withdraw/transfer),
@@ -92,6 +108,16 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
 - `raw <METHOD> <path> [--params <json>] [--private]`: escape hatch reaching any documented endpoint, signed when
   `--private`. Non-GET (or any state-changing endpoint) goes through `confirmWrite`.
 - `stream`: public channels print one JSON object per line; exit after `--count <n>` messages or `--duration <sec>`.
+- An exchange with more than one environment implements `environment(settings, options)` in its `ExchangeModule`
+  (the name of the one in use; an unknown name throws). `confirmWrite` prints it in every preview. A yes/no setting
+  that selects a test environment is read with `parseSwitch` — never `=== 'true'`.
+- A preview never echoes a typed secret: field names such as `password`, `passphrase`, `totp`, `proof`,
+  `private_key` are masked by `confirmWrite` itself (`TYPED_SECRET` in `core/cli.ts`); name other fields with `redact`.
+  A secret that must be an option goes through `secretOption` (`-` reads it from stdin).
+- A command reads a file only through `readInputFile` (it is switched off for AI tools), writes one only through
+  `core/files.ts`, and takes an id that may exceed 2^53 as digits, not as a number (`parseInteger` refuses those).
+- When the destination or the amount of a signed transfer comes from an exchange's answer, bound it by what the user
+  asked for and offer an option that pins it (GRVT `bridge-withdraw`, Lighter `fast-withdraw`).
 
 ### Credentials and profiles
 - A profile is a self-contained credential set of one exchange. `default` resolves env var → stored → spec default; a
@@ -122,8 +148,10 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   (`forms.ts`). Keep it that way — no endpoint that reads a secret back.
 - Access (all in `session.ts`, each covered by `session.test.ts`): the session token travels in the URL fragment and
   then in an `Authorization` header; the `Host` header must be the server's own address; a stated `Origin` /
-  `Sec-Fetch-Site` must be same-origin; the page runs under a nonce CSP and loads nothing external. The session ends on
-  Done, after 10 idle minutes, or 30 minutes at most.
+  `Sec-Fetch-Site` must be same-origin; on Linux the connection must belong to this user (`peer.ts`, the kernel's
+  connection table — there the address is an argument of `xdg-open`, which other users can read); the page runs under
+  a nonce CSP and loads nothing external. The session ends on Done, after 10 idle minutes, or 30 minutes at most — by
+  the clock at every request, not only by a timer, and no caller can ask for longer.
 - The session address carries the token: it goes to the browser only (`browser.ts` hands it over on stdin on macOS and
   Windows, since a command line is visible to other users) — never to a log, and never into an MCP tool result.
   `--no-open` prints it for the person at the terminal. Tests never open a browser (`VITEST`, `TOOLKIT_NO_BROWSER=1`).
@@ -146,8 +174,11 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   comes from the same place as the file: it proves the download is the published file, not who published it.
 - Catalog (`catalog.ts`): per strategy the account slots (`okx`, `okx-a`/`okx-b`; credential key → runtime variable)
   and settings (type, default, `required`, `ask`). It is downloaded data: `parseCatalog` rejects anything malformed and
-  any variable name that changes how a process starts (`isReservedVariable`). It ships as the release file
-  `2oolkit-bot-catalog.json`, or is given with `bot install --catalog <file>`.
+  any variable name that changes how a process starts, where its traffic goes or what its child programs do
+  (`isReservedVariable`), any setting whose name says it holds a secret, and text with control characters. It ships as
+  the release file `2oolkit-bot-catalog.json`, or is given with `bot install --catalog <file>`. A catalog also cannot
+  choose freely where a key lands: `credentialDestinationProblem` (checked at plan and at launch) lets a credential
+  go only into a variable named after its own exchange, and a secret only into one whose name says it is one.
 - Nothing guesses an account (`plan.ts`): a slot is filled automatically only when the exchange has exactly one
   profile with keys; otherwise the plan lists it under `needs` with the choices (profile name + `maskId`), and a
   create/start with open `needs` is refused. A setting must be one the strategy lists (unless the catalog marks the
@@ -155,11 +186,14 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
 - Keys (`launch.ts`): a definition (`bots/instances/<name>/bot.json`) holds profile names only. At each start the
   profile is resolved and its values go into the environment of that one process — not into `setting.env`, `bot.json`,
   `run.json` or anything printed. The process gets `baseEnvironment()` (a short pass-through list), not this process's
-  environment. `bot logs` masks every sensitive value of the bot's accounts in what the runtime printed (`redact`).
+  environment. `bot logs` goes through `showableLog`: a line is shown only when every key the bot ran with can still
+  be masked in it (`run.json` keeps salted fingerprints of them, never a key); otherwise nothing is shown. Masking
+  covers URL, JSON, base64 and hex forms of a value (`redact`).
 - Process: started detached in `instances/<name>/work/` through a hard link of the executable (the runtime locates
-  its folder by its own path), on a free port, with `AUTO_UPDATE=false`. `start` waits `DEFAULT_SETTLE_MS` and reports
-  a bot that ended meanwhile as a failure with its last lines. State is `run.json` + a check that the pid still runs
-  that path (`isOurs`). `stop` signals the process group, then kills it; the runtime has no shutdown step, so open
+  its folder by its own path), on a free port, with `AUTO_UPDATE=false`; one start at a time per bot (`start.lock`);
+  no runtime older than `MIN_RUNTIME_VERSION` (earlier ones update themselves). `start` waits `DEFAULT_SETTLE_MS` and
+  reports a bot that ended meanwhile as a failure with its last lines. State is `run.json` + a check that the pid
+  still runs that executable in that folder (`isOurs`); a record whose log is outside the bot's `logs/` is ignored. `stop` signals the process group, then kills it; the runtime has no shutdown step, so open
   orders and positions stay — every stop says so.
 - A profile that a bot is bound to cannot be deleted or renamed (`assertProfileUnused`, called by `profiles`,
   `config unset` and the registration page).
@@ -172,17 +206,29 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   or `TOOLKIT_MCP_ALLOW_WRITE=true`) and `open_key_setup` (opens the key registration page; its only inputs are which
   exchange and account to show first, its result is that the page opened — no key ever passes through a tool).
   A new CLI command is reachable through MCP with no MCP change; what it may do is decided by
-  `classify()` in `catalog.ts` from its path: reads run; a write runs only if a path segment is one of
-  `order|position|algo|twap|stop|conditional`; every other write, and anything under `stream` / `raw` / `raw-ws` at any
-  depth, is blocked. `config`, `profiles`, `setup`, `connect`, `bot` and `mcp` itself are not under an exchange and so are never
-  reachable through these tools.
-  Keep it that way: name a new trading write group with one of those segments, and never widen the list to a group
-  that moves funds or manages keys (`catalog.test.ts` scans every exposed write for such names).
+  `classify()` in `catalog.ts` from its path: reads run; a write runs only if a *group* segment (not the command's own
+  name) is one of `order|position|algo|twap|stop|conditional`; every other write is blocked. Blocked whether read or
+  write, at any depth (`NEVER_SEGMENTS`): `stream`, `raw`, `raw-ws` and everything that makes, shows or uses a key or a
+  login (`apikey`, `api-key(s)`, `special-key`, `auth`, `agent`, `twofa`, `session`, `login`, `logout`, `export`).
+  `NEVER_COMMANDS` names single commands that sit under a trading group but act on the whole account or move funds;
+  `WITHHELD_OPTIONS` are options no tool offers (`--file`, borrowing and lending switches). `config`, `profiles`,
+  `setup`, `connect`, `bot` and `mcp` itself are not under an exchange and so are never reachable through these tools.
+  Keep it that way: name a new trading write group with one of those segments, put a command that returns a
+  credential under one of the never-segments, and never widen the list to a group that moves funds or manages keys
+  (`catalog.test.ts` scans every exposed command and option for such names).
+- A change is sent only after the person approved it: the server asks the client to show the previewed request in a
+  dialog (`elicitation/create`, `server.ts`), which the model cannot answer. A client that cannot show one gets no
+  token — unless the server was started with `--trust-client-approval`, which relies on the client's own per-call
+  prompt. A declined dialog is an audit line (`declined`). Previews name the account and the environment.
+- Commands run by the server cannot read files (`TOOLKIT_NO_FILE_INPUT` in the child's environment, honoured by
+  `readInputFile`), and at most four run at a time (`limitConcurrency`).
 - Three more tools reach `2oolkit bot` (`bot-tools.ts`): `find_bots`, `list_bots` and — with `--allow-write` —
   `run_bot` (install, create, start, stop, set, remove). Each action has one fixed argv shape built by `botArgv` from
-  checked names and values (`--option=value`, the bot name last after `--`); previews and tokens work as for
-  `run_write`, and a preview with `ready: false` gets no token. Install runs with `--background` so the call returns
-  before the download ends. No bot tool has an input for a key.
+  checked names and values (`--option=value`, the bot name last after `--`); previews, tokens and the dialog work as
+  for `run_write`, and a preview with `ready: false` gets no token. Before it is done the preview is taken again and
+  must equal what was shown (the bot, its accounts or the release may have changed); install uses the version the
+  preview named. Install runs with `--background` so the call returns before the download ends. No bot tool has an
+  input for a key, and text that comes from the catalog or a bot's log is marked as data.
 - The model never supplies argv. `buildArgv` validates option names against the command, sends values as
   `--name=value`, positionals after `--`, and adds `--json` / `--yes` itself; `--yes` only for an execution whose
   one-time token matches the hash of the previewed argv (5 minutes). The `execute` audit line is written before the
@@ -214,7 +260,9 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
 
 ### Testing
 - `src/__tests__/setup-env.ts` runs before every test file: empty temp `TOOLKIT_HOME`, credential env vars and
-  `TOOLKIT_PROFILE` removed — tests can never resolve the developer's stored keys. A new env prefix goes into its
+  `TOOLKIT_PROFILE` removed, the secret store set to the plain file of that temp folder
+  (`setDefaultBackendForTests` — the shipped program takes no such hint from the environment) — tests can never
+  resolve the developer's stored keys. A test that starts processes stops them, also when it fails. A new env prefix goes into its
   `CREDENTIAL_ENV` (checked by `cli-structure.test.ts`).
 - Signing: unit tests with fixed vectors — official doc examples when published, otherwise outputs cross-checked
   against an independent implementation (official SDK, a second library, openssl).
@@ -268,8 +316,9 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   data protection), otherwise the 0600 config file. No
   hosted service ever holds a user's keys, and nothing in the CLI prints a stored secret.
 - AI access is local stdio MCP only (`2oolkit mcp`, or `ssh host 2oolkit mcp` for a server): read-only by default,
-  orders/positions behind preview + token, no funds operations, no key value in or out of a tool, no HTTP endpoint for
-  the model. The only HTTP listener in the product is the key registration page (127.0.0.1, token, minutes).
+  orders/positions behind preview + token + the person's own approval in a dialog the model cannot answer, no funds
+  operations, no key value in or out of a tool, no file of the machine read on the model's request, no HTTP endpoint
+  for the model. The only HTTP listener in the product is the key registration page (127.0.0.1, token, minutes).
 - Bots are run, not contained: the CLI downloads the bot runtime (verified against its release), gives it the keys
   of the profiles the user chose, and starts and stops it. What the runtime then does — its trading, its own HTTP
   port, its files — is that program's. Strategies that drive a browser session are not offered.
