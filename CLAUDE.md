@@ -50,7 +50,7 @@ src/
 
 Outside `src/`: `install.sh` / `install.ps1` (what users run), `scripts/build-release.mjs` (the release files),
 `.github/workflows/` (tests on three platforms; a version tag publishes a release), and `scripts/publish-guard.mjs`
-with `.githooks/` (what may not be committed, see Testing).
+with `.githooks/` and `scripts/install-hooks.mjs` (what may not be committed, see Testing).
 
 ## Exchange module contract
 
@@ -224,17 +224,24 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   testnet, against accounts that cannot hold funds, at most ~10 per exchange — record each in COVERAGE.md.
 - Keys in tests are only published vectors (exchange docs, RFC 8032, SDK test keys) or generated from fixed seeds,
   each with a comment naming its source. Never paste a real key, address or account id, even a funded testnet one.
-- Publish guard (`scripts/publish-guard.mjs`): runs before every commit (`.githooks/pre-commit`; enable once per clone
-  with `git config core.hooksPath .githooks`) and in the test suite (`publish-guard.test.ts`). It refuses credential
-  file names (`*.env`, key files, `.npmrc`, anything under `private/`), service tokens, home-directory paths, email
-  addresses that are not examples, and every key-shaped value (long hex, base58, base64, UUID) whose fingerprint is not
-  in `scripts/publish-guard.baseline.json`. For a new vector or public constant: write its source next to it, run
-  `node scripts/publish-guard.mjs --accept`, commit the baseline with it. Never accept a value whose source you cannot
-  name, and never bypass the hook (`--no-verify`).
-- The same hooks decide who a commit is authored as: a commit is made, and pushed (`.githooks/pre-push`), only when its
-  author and committer address is a GitHub no-reply address (`git config publishguard.allowedemail <regex>` widens it
-  for one clone). An address in a pushed commit stays public. With several worktrees, point `core.hooksPath` at the
-  absolute path of the main checkout's `.githooks`, so branches that predate the hooks are covered as well.
+- Publish guard (`scripts/publish-guard.mjs`): runs before every commit and merge (`.githooks/pre-commit`,
+  `pre-merge-commit`), before every push (`.githooks/pre-push`) and in the test suite (`publish-guard.test.ts`). It
+  refuses credential file names (`*.env`, `.envrc`, key files, `.npmrc`, anything under `private/`), service tokens,
+  home-directory paths, email addresses that are not examples, and every key-shaped value (long hex, base58, base64,
+  UUID, a short value assigned to something named like a key, twelve or more plain words in a row) whose fingerprint
+  is not in `scripts/publish-guard.baseline.json`. It checks what will be published: staged content and the staged
+  baseline before a commit, the commits themselves before a push (the last gate — it also sees a cherry-pick, a
+  rebase, a commit from another machine). For a new vector or public constant: write its source next to it, run
+  `node scripts/publish-guard.mjs --accept` (it lists what it accepts), commit the baseline with it. Never accept a
+  value whose source you cannot name, and never bypass the hook (`--no-verify`).
+- Hooks are installed once per clone with `node scripts/install-hooks.mjs`: it copies the hooks and the guard into
+  the git folder (`<git dir>/2oolkit-hooks/`, shared by every worktree) and points `core.hooksPath` there. Git must
+  not run hooks out of the work tree — a checked-out branch could bring its own. Run the installer again after a
+  change to `.githooks/` or the guard that you have read.
+- The same hooks decide who a commit is authored as: a commit is made, and pushed, only when its author, committer,
+  co-author and tagger addresses are GitHub no-reply addresses (`git config publishguard.allowedemail <regex>` widens
+  it for one clone; the no-reply address of the assistant that co-writes here is allowed as a co-author). An address
+  in a pushed commit stays public.
 - Platforms: `.github/workflows/test.yml` runs typecheck, build, the offline suite and the install scripts on Linux,
   macOS and Windows for every push. A test that depends on unix file modes or signals says so with a
   `process.platform` condition; nothing else may skip a platform. The bot tests' stand-in runtime is a script on unix

@@ -1,7 +1,8 @@
 #!/bin/sh
 # Before every commit: (1) the commit must be authored with an address that may be public, (2) nothing that must not
-# be published may be staged (scripts/publish-guard.mjs).
-# Enable once per clone: git config core.hooksPath .githooks   (with several worktrees: the absolute path of this folder)
+# be published may be staged (publish-guard.mjs --staged).
+# Install once per clone: node scripts/install-hooks.mjs   (copies these hooks and the guard into the git folder, where
+# no checkout changes them, and points git at the copies)
 allowed=$(git config --get publishguard.allowedemail || echo '@users\.noreply\.github\.com$')
 for ident in "$(git var GIT_AUTHOR_IDENT)" "$(git var GIT_COMMITTER_IDENT)"; do
   email=$(printf '%s' "$ident" | sed -E 's/^.*<([^>]*)>.*$/\1/')
@@ -12,9 +13,12 @@ for ident in "$(git var GIT_AUTHOR_IDENT)" "$(git var GIT_COMMITTER_IDENT)"; do
     exit 1
   fi
 done
-root=$(git rev-parse --show-toplevel)
-if [ ! -f "$root/scripts/publish-guard.mjs" ]; then
-  echo "publish guard: this checkout predates it, content not checked (rebase onto main to get it)" >&2
-  exit 0
+# The guard that is kept with these hooks — never the one of the branch being committed, which a branch can change.
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+guard="$here/publish-guard.mjs"
+[ -f "$guard" ] || guard="$here/../scripts/publish-guard.mjs"
+if [ ! -f "$guard" ]; then
+  echo "commit refused: the publish guard is not next to its hooks ($here). Run: node scripts/install-hooks.mjs" >&2
+  exit 1
 fi
-exec node "$root/scripts/publish-guard.mjs" --staged
+exec node "$guard" --staged

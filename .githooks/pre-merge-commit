@@ -1,0 +1,4 @@
+#!/bin/sh
+# A merge that git commits by itself does not run pre-commit: the same checks, for what the merge stages.
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+exec "$here/pre-commit"

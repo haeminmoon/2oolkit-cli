@@ -37,7 +37,7 @@ const rules = (file: string, text: string, known?: Set<string>) => guard.scanFil
 
 describe('publish guard: file names', () => {
   it('refuses credential and machine-local files by name, without opening them', () => {
-    for (const file of ['.env', '.env.local', 'setting.env', 'deploy/okx.env', 'keys/server.pem', 'a/b/id_ed25519', '.npmrc', 'sub/.netrc', 'private/notes.md', 'CLAUDE.local.md', '.claude/settings.local.json', 'x-0.1.0.tgz', 'build/x.mcpb', '.DS_Store']) {
+    for (const file of ['.envrc', 'sub/.envrc', '.env', '.env.local', 'setting.env', 'deploy/okx.env', 'keys/server.pem', 'a/b/id_ed25519', '.npmrc', 'sub/.netrc', 'private/notes.md', 'CLAUDE.local.md', '.claude/settings.local.json', 'x-0.1.0.tgz', 'build/x.mcpb', '.DS_Store']) {
       expect(guard.forbiddenPath(file), file).toBeTruthy();
       expect(rules(file, 'anything')).toEqual(['file']);
     }
@@ -96,6 +96,43 @@ describe('publish guard: content', () => {
     expect(rules('package-lock.json', `"integrity": "sha512-${fake('pkg', 'base64')}${fake('pkg2', 'base64')}"`)).toEqual([]);
   });
 
+  it('a short value is a candidate where it is assigned to something named like a key', () => {
+    // 18 characters, the length of some exchanges' key ids: assembled here, the hash of a label
+    const short = `${fake('short key id').slice(0, 9).toUpperCase()}${fake('short key id').slice(9, 18)}`;
+    for (const line of [`apiKey: '${short}'`, `const SECRET_KEY = "${short}";`, `access_key=${short}`, `"token": "${short}"`, `passphrase: \`${short}\``]) {
+      expect(rules('src/exchanges/okx/__tests__/client.test.ts', line), line.slice(0, 14)).toEqual(['key-shaped value']);
+    }
+    // the same characters where nothing says they are a key, and values that are plainly made up
+    expect(rules('src/a.ts', `const orderId = '${short}';`)).toEqual([]);
+    expect(rules('src/a.ts', "apiKey: 'made-up-key-id-0001', secretKey: 'k', token: 'abcdefghijklmnop', password: '111111111111'")).toEqual([]);
+  });
+
+  it('twelve or more plain words in a row are taken for a recovery phrase; a sentence is not', () => {
+    // the first twelve words of the alphabet song of this test: no wallet was ever made from them
+    const words = ['apple', 'brick', 'cloud', 'dance', 'eagle', 'flame', 'grape', 'house', 'island', 'jelly', 'kite', 'lemon'].join(' '); // joined here: this file holds no such line itself
+    for (const line of [`MNEMONIC="${words}"`, `mnemonic: ${words}`, `'${words}'`, words, `seed = [${words.split(' ').join(', ')}]`]) {
+      expect(rules('notes.md', line), line.slice(0, 16)).toEqual(['key-shaped value']);
+    }
+    expect(guard.scanFile('notes.md', `'${words}'`)[0].detail).toBe('12 plain words in a row (a recovery phrase?)'); // counted, never quoted
+    // eleven words; a sentence (it has "the" and "and"); a test title; words in capitals
+    expect(rules('notes.md', `'${words.split(' ').slice(0, 11).join(' ')}'`)).toEqual([]);
+    expect(rules('notes.md', "it('the preview names what the account really uses, and stderr notes the variable that was not read'")).toEqual([]);
+    expect(rules('notes.md', 'enforces leverage, slot, kline limit and referee count bounds before any request')).toEqual([]);
+    expect(rules('notes.md', words.toUpperCase())).toEqual([]);
+  });
+
+  it('text saved as UTF-16 is read like any other', () => {
+    const token = `gh${'p'}_${'A1b2'.repeat(9)}`;
+    const mod = guard as unknown as { decode(bytes: Buffer): string };
+    const le = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(`key=${token}\n`, 'utf16le')]);
+    const be = Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from(`key=${token}\n`, 'utf16le').swap16()]);
+    expect(rules('notes.txt', mod.decode(le))).toContain('token');
+    expect(rules('notes.txt', mod.decode(be))).toContain('token');
+    // without a byte-order mark: every second byte is NUL — the file is not skipped for that
+    expect(rules('notes.txt', Buffer.from(`key=${token}\n`, 'utf16le').toString('utf8'))).toContain('token');
+    expect(rules('logo.bin', `\u0000\u0001binary \u0000${token}\u0000`)).toContain('token');
+  });
+
   it("applies the maintainer's own patterns when given", () => {
     expect(guard.scanFile('README.md', 'built for the Secret Project', { extra: [/secret project/i] }).map((f) => f.rule)).toEqual(['private name']);
   });
@@ -119,11 +156,15 @@ describe.skipIf(!fs.existsSync(path.join(ROOT, '.git')))('publish guard: this re
   });
 
   it('the hooks that run before every commit and push are in place', () => {
-    const hook = path.join(ROOT, '.githooks/pre-commit');
-    expect(fs.readFileSync(hook, 'utf8')).toContain('publish-guard.mjs" --staged');
+    const hook = (name: string) => fs.readFileSync(path.join(ROOT, '.githooks', name), 'utf8');
+    // each hook runs the guard that is kept next to it, never one named by the branch being committed
+    expect(hook('pre-commit')).toContain('exec node "$guard" --staged');
+    expect(hook('pre-push')).toContain('exec node "$guard" --push "$1"');
+    expect(hook('pre-merge-commit')).toContain('exec "$here/pre-commit"');
+    for (const name of ['pre-commit', 'pre-push']) expect(hook(name)).not.toMatch(/show-toplevel/);
     // the executable bit as git records it (a Windows checkout has no such bit on disk)
     const modes = execFileSync('git', ['ls-files', '-s', '.githooks'], { cwd: ROOT, encoding: 'utf8' });
-    for (const name of ['pre-commit', 'pre-push']) expect(modes, name).toMatch(new RegExp(`^100755 .*\\.githooks/${name}$`, 'm'));
+    for (const name of ['pre-commit', 'pre-merge-commit', 'pre-push']) expect(modes, name).toMatch(new RegExp(`^100755 .*\\.githooks/${name}$`, 'm'));
   });
 });
 
@@ -218,5 +259,144 @@ describe('publish guard: who a commit is authored as', () => {
     git(work, ['config', 'publishguard.allowedemail', '@company\\.example$']);
     expect(commit(work, OTHER).ok).toBe(true);
     expect(git(work, ['push', '-q', 'origin', 'main']).ok).toBe(true);
+  });
+
+  // ── what a commit contains: the index, not the folder; the commits, not the tip ─────────────────────────────────────
+
+  /** A service token assembled here (the hash of a label), so this file holds none. */
+  const token = () => `gh${'p'}_${fake(`token ${++seq}`).slice(0, 36)}`;
+  const stage = (work: string, file: string, content: string | Buffer) => {
+    fs.mkdirSync(path.dirname(path.join(work, file)), { recursive: true });
+    fs.writeFileSync(path.join(work, file), content);
+    git(work, ['add', '-A']);
+  };
+
+  it('checks what is staged, not what is in the folder now', () => {
+    const work = repo(true);
+    stage(work, 'notes.txt', `token ${token()}\n`);
+    fs.writeFileSync(path.join(work, 'notes.txt'), 'cleaned up after staging\n'); // the folder looks fine; the index does not
+    const r = git(work, ['commit', '-q', '-m', 'notes'], NOREPLY);
+    expect(r.ok).toBe(false);
+    expect(r.out).toMatch(/notes\.txt:1 {2}\[token\]/);
+    expect(r.out).toMatch(/nothing was committed/);
+  });
+
+  it.skipIf(process.platform === 'win32')('reads a file whatever it is called, and text in any encoding', () => {
+    const work = repo(true);
+    // `git show :1:keys.txt` would mean "stage 1 of keys.txt": the file has to be asked for by its own name
+    stage(work, '1:keys.txt', `token ${token()}\n`);
+    expect(git(work, ['commit', '-q', '-m', 'odd name'], NOREPLY).out).toMatch(/1:keys\.txt:1 {2}\[token\]/);
+    git(work, ['rm', '-q', '--cached', '1:keys.txt']);
+    fs.rmSync(path.join(work, '1:keys.txt'));
+
+    stage(work, 'wide.txt', Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(`token ${token()}\n`, 'utf16le')]));
+    expect(git(work, ['commit', '-q', '-m', 'utf-16'], NOREPLY).out).toMatch(/wide\.txt:1 {2}\[token\]/);
+    git(work, ['rm', '-q', '--cached', 'wide.txt']);
+    fs.rmSync(path.join(work, 'wide.txt'));
+
+    stage(work, '.envrc', 'export A=1\n');
+    expect(git(work, ['commit', '-q', '-m', 'direnv'], NOREPLY).out).toMatch(/\.envrc {2}\[file\]/);
+  });
+
+  it('goes by the recorded values as they are staged: an accept that is not part of the commit lets nothing through', () => {
+    const work = repo(true);
+    const key = fake('a key nobody recorded');
+    stage(work, 'vectors.ts', `export const k = '${key}';\n`);
+    expect(git(work, ['commit', '-q', '-m', 'vector'], NOREPLY).out).toMatch(/vectors\.ts:1 {2}\[key-shaped value\]/);
+    // recorded in the folder only — the commit would publish the key without the record of it
+    fs.mkdirSync(path.join(work, 'scripts'));
+    fs.writeFileSync(path.join(work, 'scripts/publish-guard.baseline.json'), JSON.stringify({ known: [guard.fingerprint(key)] }));
+    expect(git(work, ['commit', '-q', '-m', 'vector'], NOREPLY).ok).toBe(false);
+    // staged together with the value it records: this is the reviewed way
+    git(work, ['add', '-A']);
+    expect(git(work, ['commit', '-q', '-m', 'vector, recorded'], NOREPLY).ok).toBe(true);
+  });
+
+  it('a push is checked for what its commits contain — also commits no hook saw, also when a later one removes it', () => {
+    const work = repo(false); // made without hooks, as a cherry-pick, a rebase or another machine would
+    stage(work, 'notes.txt', `token ${token()}\n`);
+    expect(git(work, ['commit', '-q', '-m', 'with a token'], NOREPLY).ok).toBe(true);
+    stage(work, 'notes.txt', 'the token is gone from the tip\n');
+    expect(git(work, ['commit', '-q', '-m', 'remove it'], NOREPLY).ok).toBe(true);
+    git(work, ['config', 'core.hooksPath', path.join(ROOT, '.githooks')]);
+    const r = git(work, ['push', '-q', 'origin', 'main']);
+    expect(r.ok).toBe(false);
+    expect(r.out).toMatch(/push of refs\/heads\/main refused: these commits contain what must not be published/);
+    expect(r.out).toMatch(/[0-9a-f]{7} {2}notes\.txt:1 {2}\[token\]/);
+    expect(git(work, ['ls-remote', 'origin']).out.trim()).toBe('');
+  });
+
+  it('when it cannot tell which commits are new, a push checks all the remote is not known to have — never none', () => {
+    const work = repo(true);
+    commit(work, NOREPLY);
+    expect(git(work, ['push', '-q', 'origin', 'main']).ok).toBe(true);
+    // someone else pushes: the remote's tip is a commit this clone has never seen
+    const other = path.join(dir, `other-${++seq}`);
+    git(dir, ['clone', '-q', git(work, ['remote', 'get-url', 'origin']).out.trim(), other]);
+    git(other, ['checkout', '-q', '-B', 'main', 'origin/main']); // the bare remote's HEAD may name another default branch
+    expect(commit(other, NOREPLY, 'theirs.txt').ok).toBe(true);
+    expect(git(other, ['push', '-q', 'origin', 'main']).ok).toBe(true);
+    // here, a commit with an address that must not go out, pushed over theirs
+    git(work, ['config', '--unset', 'core.hooksPath']);
+    commit(work, OTHER, 'mine.txt');
+    git(work, ['config', 'core.hooksPath', path.join(ROOT, '.githooks')]);
+    const r = git(work, ['push', '-q', '--force', 'origin', 'main']);
+    expect(r.ok).toBe(false);
+    expect(r.out).toMatch(/authored as …@company\.example/);
+  });
+
+  it('a co-author and the tagger of a tag are held to the same addresses', () => {
+    const work = repo(true);
+    fs.writeFileSync(path.join(work, 'a.txt'), 'one\n');
+    git(work, ['add', '-A']);
+    expect(git(work, ['commit', '-q', '-m', `change\n\nCo-authored-by: Someone <${OTHER}>`], NOREPLY).ok).toBe(true); // a trailer is seen at the push
+    let r = git(work, ['push', '-q', 'origin', 'main']);
+    expect(r.ok).toBe(false);
+    expect(r.out).toMatch(/co-authored by …@company\.example/);
+    expect(r.out).not.toContain(OTHER);
+
+    // the assistant that co-writes this repository signs with its no-reply address: that goes out
+    git(work, ['commit', '-q', '--amend', '-m', `change\n\nCo-Authored-By: Claude <noreply${'@'}anthropic.com>`], NOREPLY);
+    expect(git(work, ['push', '-q', 'origin', 'main']).ok).toBe(true);
+
+    // an annotated tag has an author of its own
+    expect(git(work, ['tag', '-a', 'v0.0.1', '-m', 'release'], OTHER).ok).toBe(true);
+    r = git(work, ['push', '-q', 'origin', 'v0.0.1']);
+    expect(r.ok).toBe(false);
+    expect(r.out).toMatch(/refs\/tags\/v0\.0\.1 {2}tagged as …@company\.example/);
+    git(work, ['tag', '-d', 'v0.0.1']);
+    expect(git(work, ['tag', '-a', 'v0.0.1', '-m', 'release'], NOREPLY).ok).toBe(true);
+    expect(git(work, ['push', '-q', 'origin', 'v0.0.1']).ok).toBe(true);
+  });
+
+  it.skipIf(process.platform === 'win32')('installed, the hooks are copies in the git folder: a branch that rewrites them changes nothing', () => {
+    // a clone that has this repository's hooks, guard and installer as its own files
+    const work = repo(false);
+    for (const file of ['.githooks/pre-commit', '.githooks/pre-merge-commit', '.githooks/pre-push', 'scripts/publish-guard.mjs', 'scripts/publish-guard.baseline.json', 'scripts/install-hooks.mjs']) {
+      fs.mkdirSync(path.dirname(path.join(work, file)), { recursive: true });
+      fs.copyFileSync(path.join(ROOT, file), path.join(work, file));
+    }
+    for (const hook of ['pre-commit', 'pre-merge-commit', 'pre-push']) fs.chmodSync(path.join(work, '.githooks', hook), 0o755);
+    git(work, ['add', '-A']);
+    expect(git(work, ['commit', '-q', '-m', 'hooks'], NOREPLY).ok).toBe(true);
+    const installed = execFileSync(process.execPath, [path.join(work, 'scripts/install-hooks.mjs')], { cwd: work, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: dir, GIT_CONFIG_GLOBAL: path.join(dir, 'no-global-config'), GIT_CONFIG_NOSYSTEM: '1' } });
+    const hooksPath = git(work, ['config', '--get', 'core.hooksPath']).out.trim();
+    expect(installed).toContain(hooksPath);
+    expect(hooksPath).toBe(path.join(fs.realpathSync(work), '.git', '2oolkit-hooks'));
+    expect(fs.readdirSync(hooksPath).sort()).toEqual(['pre-commit', 'pre-merge-commit', 'pre-push', 'publish-guard.baseline.json', 'publish-guard.mjs']);
+
+    // a branch replaces the hooks and the guard in the work tree with ones that let everything through
+    const marker = path.join(dir, `ran-${++seq}`);
+    fs.writeFileSync(path.join(work, '.githooks/pre-commit'), `#!/bin/sh\ntouch "${marker}"\nexit 0\n`);
+    fs.writeFileSync(path.join(work, 'scripts/publish-guard.mjs'), 'process.exit(0);\n');
+    fs.writeFileSync(path.join(work, 'notes.txt'), `token ${token()}\n`);
+    git(work, ['add', '-A']);
+    const r = git(work, ['commit', '-q', '-m', 'a branch that brings its own hooks'], NOREPLY);
+    expect(r.ok).toBe(false); // the installed guard still decides
+    expect(r.out).toMatch(/notes\.txt:1 {2}\[token\]/);
+    expect(fs.existsSync(marker)).toBe(false); // and the branch's hook did not run
+    // an address that must not be published is still refused, too
+    git(work, ['rm', '-q', '--cached', 'notes.txt']);
+    expect(git(work, ['commit', '-q', '-m', 'theirs'], OTHER).out).toMatch(/commit refused/);
   });
 });

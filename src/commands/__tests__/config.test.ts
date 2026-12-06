@@ -35,18 +35,18 @@ afterEach(() => {
 
 describe('2oolkit config', () => {
   it('set / list (masked) / unset', async () => {
-    await run('config', 'set', 'upbit', 'accessKey', 'AKIA1234567890XYZ');
+    await run('config', 'set', 'upbit', 'accessKey', 'made-up-key-id-0XYZ');
     const saved = await run('config', 'set', 'upbit', 'secretKey', 'super-secret-value-123');
     // A secret typed as an argument is in shell history: the command still works but says so (on stderr).
     expect(err.join('\n')).toMatch(/warning: secretKey was given on the command line/);
     expect(saved).toMatch(/saved upbit:default\.secretKey → .*config\.json \(22 characters\)/); // length only, to catch a bad paste
     expect(saved + err.join('\n')).not.toContain('super-secret-value-123');
-    expect(loadConfigFile().upbit).toEqual({ accessKey: 'AKIA1234567890XYZ', secretKey: 'super-secret-value-123' });
+    expect(loadConfigFile().upbit).toEqual({ accessKey: 'made-up-key-id-0XYZ', secretKey: 'super-secret-value-123' });
 
     const rows = JSON.parse(await run('config', 'list', 'upbit', '--json'));
     const byKey = Object.fromEntries(rows.map((r: { key: string }) => [r.key, r]));
     expect(byKey.secretKey.value).toBe('********'); // no part of a secret is shown
-    expect(byKey.accessKey.value).toBe('AKIA…0XYZ'); // a key id shows its ends, enough to tell two keys apart
+    expect(byKey.accessKey.value).toBe('made…0XYZ'); // a key id shows its ends, enough to tell two keys apart
     expect(byKey.secretKey.source).toBe('config');
 
     expect(byKey.region).toMatchObject({ value: 'kr', source: 'default' });
@@ -57,7 +57,7 @@ describe('2oolkit config', () => {
     expect(rows2.find((r: { key: string }) => r.key === 'secretKey').source).toBe('env');
 
     await run('config', 'unset', 'upbit', 'secretKey');
-    expect(loadConfigFile().upbit).toEqual({ accessKey: 'AKIA1234567890XYZ' });
+    expect(loadConfigFile().upbit).toEqual({ accessKey: 'made-up-key-id-0XYZ' });
     await run('config', 'unset', 'upbit');
     expect(loadConfigFile().upbit).toBeUndefined();
   });
