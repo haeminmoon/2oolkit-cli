@@ -63,7 +63,10 @@ const manifest = JSON.parse(fs.readFileSync(path.join(root, 'mcpb', 'manifest.js
 manifest.version = pkg.version;
 fs.writeFileSync(path.join(stage, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
 
-execFileSync('npx', ['--yes', PACKER, 'pack', stage, output], { cwd: root, stdio: 'inherit' });
+// Windows has npx only as a .cmd file, which must be started through the shell; each argument is quoted for it.
+const packArgs = ['--yes', PACKER, 'pack', stage, output];
+if (process.platform === 'win32') execFileSync('npx.cmd', packArgs.map((a) => `"${a}"`), { cwd: root, stdio: 'inherit', shell: true });
+else execFileSync('npx', packArgs, { cwd: root, stdio: 'inherit' });
 
 const sizeKb = Math.round(fs.statSync(output).size / 1024);
 console.log(`\nbundled packages: ${bundled.join(', ')}`);

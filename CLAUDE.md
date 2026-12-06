@@ -195,7 +195,7 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   packer. `mcpb/manifest.json` must list the server's tools and may never declare a `sensitive` setting — keys are not
   entered in the host's form (`manifest.test.ts`). Its only setting is "Allow orders" → `TOOLKIT_MCP_ALLOW_WRITE`
   (orders, positions and bot control).
-  `platforms` stays `darwin` until Windows has a secret store.
+  `platforms` lists only systems whose keys go to a secret store of the operating system: `darwin` and `win32`.
 
 ### Testing
 - `src/__tests__/setup-env.ts` runs before every test file: empty temp `TOOLKIT_HOME`, credential env vars and
@@ -220,6 +220,10 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   author and committer address is a GitHub no-reply address (`git config publishguard.allowedemail <regex>` widens it
   for one clone). An address in a pushed commit stays public. With several worktrees, point `core.hooksPath` at the
   absolute path of the main checkout's `.githooks`, so branches that predate the hooks are covered as well.
+- Platforms: `.github/workflows/test.yml` runs typecheck, build, the offline suite and the extension build on Linux,
+  macOS and Windows for every push. A test that depends on unix file modes or signals says so with a
+  `process.platform` condition; nothing else may skip a platform. The bot tests' stand-in runtime is a script on unix
+  and a small compiled executable on Windows (`bot/__tests__/fixture.ts`). `.gitattributes` keeps every checkout on LF.
 - Dry-run sweep (`src/__tests__/dry-run-sweep.test.ts`): runs every write command without `--yes` with all network
   intercepted. Offline it must report zero state-changing requests; with `LIVE=1` every write command must also
   reach its preview. It also fails if any command prints a secret credential value (throwaway secrets must stay

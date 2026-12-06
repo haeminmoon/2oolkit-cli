@@ -34,7 +34,8 @@ describe('Claude Desktop extension manifest', () => {
     expect(Object.values(manifest.user_config).some((c) => c.sensitive)).toBe(false);
   });
 
-  it('is offered only where the secret store is the OS keychain (widen together with a Windows store)', () => {
-    expect(manifest.compatibility.platforms).toEqual(['darwin']);
+  it('is offered only where keys go to a secret store of the operating system: macOS (Keychain) and Windows (data protection)', () => {
+    // Linux keeps keys in the 0600 config file; add it here only together with a store there.
+    expect(manifest.compatibility.platforms).toEqual(['darwin', 'win32']);
   });
 });

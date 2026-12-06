@@ -190,6 +190,31 @@ export function readDownloadState(): DownloadState | undefined {
   return s;
 }
 
+/** Resolves once the stream has let go of its file. On Windows a file that is still open cannot be removed, nor its folder. */
+function released(stream: fs.WriteStream): Promise<void> {
+  return new Promise((resolve) => {
+    if (stream.closed) return resolve();
+    stream.once('close', () => resolve());
+    stream.destroy();
+  });
+}
+
+/**
+ * Rename, giving a file that was just written a moment on Windows: a virus scanner opens new executables, and while it
+ * does the rename is refused (EPERM / EBUSY). Any other failure, and the same one after the wait, is thrown as it is.
+ */
+async function renameSettled(from: string, to: string): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return fs.renameSync(from, to);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code ?? '';
+      if (process.platform !== 'win32' || attempt >= 20 || !['EPERM', 'EBUSY', 'EACCES'].includes(code)) throw err;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  }
+}
+
 /** Stream a release file to disk while hashing it; the file is kept only when size and SHA-256 match the release. */
 async function downloadVerified(asset: ReleaseAsset, to: string, fetchImpl: FetchLike, onProgress?: (received: number) => void): Promise<void> {
   if (!asset.sha256) throw new ActionableError(`the release lists no checksum for ${asset.name}; it will not be installed unverified`);
@@ -211,9 +236,11 @@ async function downloadVerified(asset: ReleaseAsset, to: string, fetchImpl: Fetc
       done(null, chunk);
     },
   });
+  const out = fs.createWriteStream(to, { mode: 0o600 });
   try {
-    await pipeline(Readable.fromWeb(res.body as Parameters<typeof Readable.fromWeb>[0]), meter, fs.createWriteStream(to, { mode: 0o600 }));
+    await pipeline(Readable.fromWeb(res.body as Parameters<typeof Readable.fromWeb>[0]), meter, out);
   } catch (err) {
+    await released(out);
     fs.rmSync(to, { force: true });
     if (err instanceof ActionableError) throw err;
     throw new ActionableError(`download failed: ${(err as Error).message}`, 'try again');
@@ -316,11 +343,11 @@ export async function installRuntime(opts: InstallOptions): Promise<InstalledRun
       };
       fs.writeFileSync(path.join(staging, 'runtime.json'), `${JSON.stringify(info, null, 2)}\n`, { mode: 0o600 });
       fs.rmSync(target, { recursive: true, force: true });
-      fs.renameSync(staging, target);
+      await renameSettled(staging, target);
     }
     writePrivateFile(path.join(root, 'current.json'), `${JSON.stringify({ version: release.version })}\n`);
     return { ...readRuntime(release.version)!, alreadyInstalled: plan.alreadyInstalled };
   } finally {
-    fs.rmSync(staging, { recursive: true, force: true });
+    fs.rmSync(staging, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 }
