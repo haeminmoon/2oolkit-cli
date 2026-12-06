@@ -196,7 +196,9 @@ function report(findings, what) {
   if (findings.length > 60) console.error(`… and ${findings.length - 60} more`);
   console.error(`\npublish guard: ${findings.length} finding(s); ${what}`);
   if (findings.some((f) => f.rule === 'key-shaped value')) {
-    console.error('A key-shaped value is allowed only as a published vector, a value generated from a fixed seed or a public\nconstant, with its source written next to it. When that is the case: node scripts/publish-guard.mjs --accept\nand commit scripts/publish-guard.baseline.json with it.');
+    // the guard that is running, by its own path: a branch may hold an older one that does not know every rule
+    const self = path.relative(process.cwd(), fileURLToPath(import.meta.url)) || 'scripts/publish-guard.mjs';
+    console.error(`A key-shaped value is allowed only as a published vector, a value generated from a fixed seed or a public\nconstant, with its source written next to it. When that is the case: node ${self} --accept\nand commit scripts/publish-guard.baseline.json with it.`);
   }
 }
 
