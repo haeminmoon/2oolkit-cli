@@ -7,10 +7,13 @@ import {
   fetchRelease,
   installRuntime,
   installedRuntimes,
+  isOlderVersion,
   loadCatalog,
+  MIN_RUNTIME_VERSION,
   planInstall,
   readDownloadState,
   releaseRepo,
+  requireRuntime,
   runtimeAssetName,
   runtimeExecutable,
   writeDownloadState,
@@ -43,6 +46,26 @@ describe('bot runtime: looking a release up', () => {
     expect(server.calls).toEqual([`https://api.github.com/repos/${TEST_REPO}/releases/tags/v9.9.9`]);
     await expect(release(server, '1.0.0')).rejects.toThrow(/no bot runtime release 1\.0\.0/);
     await expect(release(server, 'latest; rm -rf')).rejects.toThrow(/not a runtime version/);
+  });
+
+  it('takes only the release that was asked for, and only files whose address is really under this repository’s releases', async () => {
+    const digest = `sha256:${'0'.repeat(64)}`;
+    const base = `https://github.com/${TEST_REPO}/releases/download/v9.9.9/`;
+    const addresses: Record<string, string> = {
+      'ok-file': `${base}ok-file`,
+      'dot-dot': `https://github.com/${TEST_REPO}/releases/download/../../../../someone-else/their-repo/releases/download/v1/dot-dot`,
+      'encoded-dot-dot': `https://github.com/${TEST_REPO}/releases/download/%2e%2e/%2e%2e/dot-dot`,
+      'user-info': `https://github.com${String.fromCharCode(64)}example.org/${TEST_REPO}/releases/download/v9.9.9/user-info`,
+      'other-host': `https://github.com.example.org/${TEST_REPO}/releases/download/v9.9.9/other-host`,
+      'plain-http': `http://github.com/${TEST_REPO}/releases/download/v9.9.9/plain-http`,
+      'with-query': `${base}with-query?x=1`,
+    };
+    const assets = Object.entries(addresses).map(([name, browser_download_url]) => ({ name, size: 1, digest, browser_download_url }));
+    const answer = (tag: string) => async () => new Response(JSON.stringify({ tag_name: tag, assets }), { status: 200 });
+    const r = await fetchRelease({ repo: TEST_REPO, version: '9.9.9', fetchImpl: answer('v9.9.9') });
+    expect(r.assets.map((a) => a.name)).toEqual(['ok-file']);
+    // asked for 9.9.9, answered with another release: nothing of it is used
+    await expect(fetchRelease({ repo: TEST_REPO, version: '9.9.9', fetchImpl: answer('v9.9.8') })).rejects.toThrow(/asked for runtime 9\.9\.9, but the release server answered with 9\.9\.8/);
   });
 
   it('names the file per platform and refuses a repository that is not owner/name', () => {
@@ -120,6 +143,45 @@ describe('bot runtime: install', () => {
     expect(again.alreadyInstalled).toBe(true);
     expect(server.downloads()).toBe(1);
     expect(loadCatalog(again).strategies).toHaveLength(2);
+  });
+
+  it('two installs of one version at once do not share a staging folder, and leave none behind', async () => {
+    const server = fakeReleaseServer({ withCatalog: true });
+    const r = await release(server);
+    const both = await Promise.all([installRuntime({ release: r, fetchImpl: server.fetchImpl }), installRuntime({ release: r, fetchImpl: server.fetchImpl })]);
+    for (const installed of both) expect(fs.readFileSync(runtimeExecutable(installed))).toEqual(fakeRuntime());
+    expect(installedRuntimes().map((x) => x.version)).toEqual(['9.9.9']);
+    expect(leftovers()).toEqual([]);
+    // what an install that died long ago left behind is cleared by the next one; a fresh one (maybe still running) is not
+    const old = path.join(runtimeRoot(), '9.9.8.partial-1-deadbeef');
+    const fresh = path.join(runtimeRoot(), '9.9.7.partial-2-cafef00d');
+    for (const dir of [old, fresh]) fs.mkdirSync(dir);
+    const longAgo = new Date(Date.now() - 24 * 60 * 60_000);
+    fs.utimesSync(old, longAgo, longAgo);
+    const next = fakeReleaseServer({ version: '9.10.0', withCatalog: true });
+    await installRuntime({ release: await release(next), fetchImpl: next.fetchImpl });
+    expect(leftovers()).toEqual(['9.9.7.partial-2-cafef00d']);
+  });
+
+  it('refuses a runtime from before the one that leaves updating to 2oolkit — to install, and to start', async () => {
+    expect(MIN_RUNTIME_VERSION).toBe('1.0.7');
+    expect([isOlderVersion('1.0.6', '1.0.7'), isOlderVersion('1.0.7', '1.0.7'), isOlderVersion('1.0.10', '1.0.7'), isOlderVersion('0.9.99', '1.0.7'), isOlderVersion('1.1.0', '1.0.70')]).toEqual([true, false, false, true, false]);
+    for (const version of ['1.0.5', '1.0.6']) {
+      const server = fakeReleaseServer({ version, withCatalog: true });
+      expect(() => planInstall({ release: { repo: TEST_REPO, tag: `v${version}`, version, assets: [] } })).toThrow(/older than 1\.0\.7/);
+      await expect(release(server).then((r) => installRuntime({ release: r, fetchImpl: server.fetchImpl }))).rejects.toThrow(/older than 1\.0\.7/);
+      expect(server.downloads()).toBe(0);
+    }
+    // one that is already on the disk (installed by an earlier version of this CLI) is not started either
+    const ok = fakeReleaseServer({ version: '1.0.7', withCatalog: true });
+    const installed = await installRuntime({ release: await release(ok), fetchImpl: ok.fetchImpl });
+    expect(requireRuntime().version).toBe('1.0.7');
+    const dir = path.dirname(runtimeExecutable(installed));
+    const older = path.join(runtimeRoot(), '1.0.6');
+    fs.renameSync(dir, older);
+    fs.writeFileSync(path.join(older, 'runtime.json'), JSON.stringify({ ...installed, version: '1.0.6' }));
+    fs.writeFileSync(path.join(runtimeRoot(), 'current.json'), JSON.stringify({ version: '1.0.6' }));
+    expect(() => requireRuntime()).toThrow(/older than 1\.0\.7/);
   });
 
   it('keeps earlier versions and uses the one installed last', async () => {

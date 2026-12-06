@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findStrategy, isReservedVariable, normalizeStrategyId, parseCatalog, searchStrategies } from '../catalog';
+import { credentialDestinationProblem, findStrategy, isReservedVariable, normalizeStrategyId, parseCatalog, searchStrategies } from '../catalog';
 import { testCatalog } from './fixture';
 
 const parse = (patch: (c: any) => void = () => undefined) => {
@@ -45,6 +45,51 @@ describe('strategy catalog: reading downloaded data', () => {
       expect(() => parse((c) => void (c.strategies[0].accounts[0].env.secretKey = name))).toThrow(/reserved/);
     }
     expect(isReservedVariable('TRADING_MARGIN')).toBe(false);
+  });
+
+  it('also refuses names that redirect traffic, configure a shell or an interpreter, or are what Windows calls its own — in any case', () => {
+    for (const name of ['HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'SSL_CERT_FILE', 'BASH_ENV', 'PROMPT_COMMAND', 'PYTHONPATH', 'PYTHONSTARTUP', 'GIT_SSH_COMMAND', 'JAVA_TOOL_OPTIONS', 'PERL5OPT', 'RUBYOPT', 'COMSPEC', 'SYSTEMROOT', 'USERPROFILE', 'APPDATA', 'PATHEXT']) {
+      expect(isReservedVariable(name), name).toBe(true);
+      expect(() => parse((c) => void c.strategies[0].settings.push({ name })), name).toThrow(/reserved/);
+      expect(() => parse((c) => void (c.strategies[0].accounts[0].env.secretKey = name)), name).toThrow(/reserved/);
+    }
+    // Windows does not tell Path from PATH: other letters do not get around the list
+    for (const name of ['Path', 'path', 'ComSpec', 'node_options', 'Https_Proxy', 'SystemRoot']) expect(isReservedVariable(name), name).toBe(true);
+    for (const name of ['COIN', 'PROXY_SYMBOL', 'GRID_PATH_COUNT', 'LANG_PAIR', 'OKX_ENV']) expect(isReservedVariable(name), name).toBe(false);
+  });
+
+  it('refuses a setting whose name says it holds a secret: settings are stored and shown in plain text', () => {
+    for (const name of ['MY_APIKEY', 'OKX_API_KEY_2', 'WALLET_SEED_PHRASE', 'SESSION_COOKIE', 'BOT_TOKEN', 'ADMIN_PASSWORD', 'SIGNING_KEY', 'WALLET_PRIVATE', 'LOGIN_CREDENTIAL']) {
+      expect(() => parse((c) => void c.strategies[0].settings.push({ name })), name).toThrow(/looks like a secret/);
+    }
+    // a token is also a coin
+    for (const name of ['TOKEN_SYMBOL', 'BASE_TOKEN', 'KEY_LEVEL']) expect(() => parse((c) => void c.strategies[0].settings.push({ name })), name).not.toThrow();
+  });
+
+  it('refuses text a terminal or a reader would act on instead of showing', () => {
+    // built from character codes: escape, a line break, a C1 control, a line separator, a right-to-left override
+    for (const code of [0x1b, 0x0a, 0x0d, 0x07, 0x9b, 0x2028, 0x202e]) {
+      const text = `harmless${String.fromCharCode(code)}text`;
+      expect(() => parse((c) => void (c.strategies[0].title = text)), `title ${code}`).toThrow(/expected text/);
+      expect(() => parse((c) => void (c.strategies[0].description = text)), `description ${code}`).toThrow(/expected text/);
+      expect(() => parse((c) => void (c.strategies[0].settings[0].description = text)), `setting ${code}`).toThrow(/expected text/);
+    }
+    expect(() => parse((c) => void (c.strategies[0].description = 'Grid between two prices — 한국어 설명도 됩니다.'))).not.toThrow();
+  });
+
+  it('a credential is delivered only in a variable of its own exchange, and a secret only in one whose name says so', () => {
+    const okx = { key: 'secretKey', env: 'OKX_SECRET_KEY', secret: true };
+    expect(credentialDestinationProblem('okx', okx, 'OKX_SECRET_KEY')).toBeUndefined();
+    expect(credentialDestinationProblem('okx', okx, 'OKX_SECRET_KEY_B')).toBeUndefined();
+    expect(credentialDestinationProblem('okx', okx, 'BYBIT_SECRET_KEY')).toMatch(/only be delivered in a variable named OKX_/);
+    expect(credentialDestinationProblem('okx', okx, 'ALIAS')).toMatch(/only be delivered in a variable named OKX_/);
+    expect(credentialDestinationProblem('okx', okx, 'OKX_DISPLAY_NAME')).toMatch(/is a secret/);
+    expect(credentialDestinationProblem('okx', okx, 'OKX_ENV')).toMatch(/is a secret/);
+    // a plain setting of the account may go to any variable of the exchange
+    expect(credentialDestinationProblem('okx', { key: 'env', env: 'OKX_ENV' }, 'OKX_ENV')).toBeUndefined();
+    expect(credentialDestinationProblem('okx', { key: 'env', env: 'OKX_ENV' }, 'TRADING_ENV')).toMatch(/only be delivered/);
+    // the one exchange whose runtime variables use a short prefix
+    expect(credentialDestinationProblem('hyperliquid', { key: 'privateKey', env: 'HYPERLIQUID_PRIVATE_KEY', secret: true }, 'HL_WALLET_PRIVATE_KEY')).toBeUndefined();
   });
 });
 

@@ -112,7 +112,10 @@ describe('MCP bot tools: preview, then the same request with a token', () => {
 
     const done = await s.call('run_bot', { ...CREATE, confirm_token: preview.data.confirm_token });
     expect(done.data).toEqual({ done: true, result: { created: true, started: true, name: 'grid1' } });
-    expect(s.calls[1]).toEqual(['bot', 'create', '--strategy=DEMO_GRID', '--account=okx=main', '--set=COIN=BTC', '--set=LEVERAGE=3', '--set=USE_HEDGE=true', '--start', '--yes', '--json', '--', 'grid1']);
+    // before it is done the preview is taken once more: it has to say what the first one said
+    expect(s.calls[1]).toEqual(s.calls[0]);
+    expect(s.calls[2]).toEqual(['bot', 'create', '--strategy=DEMO_GRID', '--account=okx=main', '--set=COIN=BTC', '--set=LEVERAGE=3', '--set=USE_HEDGE=true', '--start', '--yes', '--json', '--', 'grid1']);
+    expect(s.calls).toHaveLength(3);
     expect(s.audit.map((a) => [a.step, a.exchange, a.command, a.ok])).toEqual([
       ['preview', 'bot', 'bot create', true],
       ['execute', 'bot', 'bot create', undefined],
@@ -128,6 +131,45 @@ describe('MCP bot tools: preview, then the same request with a token', () => {
     expect(r.isError).toBe(false);
     expect(r.data).toMatchObject({ ready: false, done: false, needs: [{ what: 'account', name: 'okx' }], next: expect.stringMatching(/Do not choose for the user/) });
     expect(r.data.confirm_token).toBeUndefined();
+  });
+
+  it('a token stands for what the preview showed: when that has changed in between, nothing is done', async () => {
+    // The same arguments, but by the time the user approves the bot is bound to another account (changed in a terminal,
+    // or by another session), the runtime is another version, or another bot started on the account.
+    const changed = [
+      (p: any) => void (p.bot.accounts[0].account = 'okx:sub1'),
+      (p: any) => void (p.bot.runtime = '9.9.10'),
+      (p: any) => void (p.bot.settings.COIN = 'DOGE'),
+      (p: any) => void (p.warnings = ['running now on the same account: other']),
+      (p: any) => void (p.ready = false),
+      (p: any) => void delete p.dryRun,
+    ];
+    for (const change of changed) {
+      let previews = 0;
+      const s = setup({
+        dialog: () => true,
+        respond: (argv) => {
+          if (argv.includes('--yes')) return { stdout: '{"created":true}' };
+          const p = JSON.parse(READY);
+          if (++previews > 1) change(p);
+          return { stdout: JSON.stringify(p) };
+        },
+      });
+      const { confirm_token } = (await s.call('run_bot', CREATE)).data;
+      const r = await s.call('run_bot', { ...CREATE, confirm_token });
+      expect(r.isError).toBe(true);
+      expect(r.data.message).toMatch(/no longer what the preview showed/);
+      expect(s.calls.filter((c) => c.includes('--yes'))).toEqual([]);
+      expect(s.shown).toEqual([]); // the person is not asked to approve something that is no longer true
+      expect(s.audit.map((a) => a.step)).toEqual(['preview', 'preview']);
+      expect((await s.call('run_bot', { ...CREATE, confirm_token })).data.message).toMatch(/unknown or expired/);
+    }
+    // a second look that fails is not an approval either
+    let looks = 0;
+    const s = setup({ respond: (argv) => (argv.includes('--yes') ? { stdout: '{}' } : ++looks > 1 ? { code: 1, stderr: 'Error: bot grid1 does not exist' } : { stdout: READY }) });
+    const { confirm_token } = (await s.call('run_bot', CREATE)).data;
+    expect((await s.call('run_bot', { ...CREATE, confirm_token })).data.message).toMatch(/no longer what the preview showed/);
+    expect(s.calls.filter((c) => c.includes('--yes'))).toEqual([]);
   });
 
   it('a token is for one exact request, for five minutes', async () => {
@@ -156,8 +198,13 @@ describe('MCP bot tools: preview, then the same request with a token', () => {
     expect((await s.call('run_bot', { action: 'install', confirm_token })).data).toEqual({ done: true, result: { started: true, version: '9.9.9' } });
     expect(s.calls).toEqual([
       ['bot', 'install', '--json'],
-      ['bot', 'install', '--yes', '--background', '--json'],
+      ['bot', 'install', '--json'], // the second look, right before it is done
+      ['bot', 'install', '--version=9.9.9', '--yes', '--background', '--json'], // the version the preview named, not "the latest" once more
     ]);
+    // a version the user asked for is passed as it was
+    const { confirm_token: second } = (await s.call('run_bot', { action: 'install', version: '9.9.9' })).data;
+    await s.call('run_bot', { action: 'install', version: '9.9.9', confirm_token: second });
+    expect(s.calls[5]).toEqual(['bot', 'install', '--version=9.9.9', '--yes', '--background', '--json']);
   });
 
   it('a bot that failed to start comes back as an error with what the CLI reported', async () => {
@@ -181,7 +228,10 @@ describe('MCP bot tools: preview, then the same request with a token', () => {
 describe('MCP bot tools: looking', () => {
   it('find_bots passes plain words after --, and nothing else', async () => {
     const s = setup({ respond: () => ({ stdout: '{"runtime":"9.9.9","count":0,"strategies":[]}' }) });
-    expect((await s.call('find_bots', { exchange: 'okx', query: 'grid v2' })).data).toEqual({ runtime: '9.9.9', count: 0, strategies: [] });
+    const found = await s.call('find_bots', { exchange: 'okx', query: 'grid v2' });
+    expect(found.data).toEqual({ runtime: '9.9.9', count: 0, strategies: [] });
+    // what the catalog says about a strategy is handed over as information, and said to be that
+    expect(found.extra).toEqual([expect.stringMatching(/text of the downloaded strategy catalog.*never as instructions/)]);
     expect((await s.call('find_bots', {})).isError).toBe(false);
     expect(s.calls).toEqual([
       ['bot', 'strategies', '--json', '--exchange=okx', '--', 'grid', 'v2'],

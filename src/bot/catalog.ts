@@ -69,23 +69,71 @@ const EXCHANGE = /^[a-z0-9]{1,32}$/;
 const CREDENTIAL_KEY = /^[A-Za-z][A-Za-z0-9]{0,63}$/;
 export const RUNTIME_VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,6}$/;
 
-const RESERVED = new Set(['TRADING_TYPE', 'AUTO_UPDATE', 'ROOT_PATH', 'PORT', 'PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'PWD', 'TMPDIR', 'TEMP', 'TMP', 'TZ', 'LANG']);
+const RESERVED = new Set([
+  // set by the launcher
+  'TRADING_TYPE', 'AUTO_UPDATE', 'ROOT_PATH', 'PORT',
+  // what a process is, on any system: passed through from the user's own environment, never from a catalog or a setting
+  'PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'PWD', 'TMPDIR', 'TEMP', 'TMP', 'TZ', 'LANG', 'LANGUAGE', 'IFS', 'ENV', 'CDPATH', 'ZDOTDIR',
+  'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATHEXT', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'PROGRAMDATA', 'PROGRAMFILES', 'HOMEDRIVE', 'HOMEPATH', 'SYSTEMDRIVE', 'USERNAME', 'OS',
+  'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE',
+  // where its traffic goes and which certificates it trusts
+  'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'FTP_PROXY', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'REQUESTS_CA_BUNDLE',
+  // options read by interpreters and tools it may start
+  'BASH_ENV', 'BASHOPTS', 'SHELLOPTS', 'PROMPT_COMMAND', 'PS4', 'GLOBIGNORE', 'JAVA_TOOL_OPTIONS', '_JAVA_OPTIONS', 'RUBYOPT', 'RUBYLIB', 'PERL5OPT', 'PERL5LIB', 'PERLLIB',
+]);
+
+const RESERVED_PREFIX = /^(NODE_|LD_|DYLD_|TOOLKIT_|ELECTRON_|NPM_|LC_|PYTHON|GIT_|CURL_|OPENSSL_|SSH_|GCONV_|XDG_)/;
 
 /**
- * Names the launcher sets itself, or that change how a process starts (loader and interpreter options). A catalog is
- * downloaded data: it may name neither as a setting nor as the destination of a credential.
+ * Names the launcher sets itself, or that change how a process starts, where its traffic goes, or what the programs
+ * it starts do. A catalog is downloaded data and a setting comes from whoever asked: neither may use one of these, as
+ * a setting or as the destination of a credential. Compared without regard to case — Windows does not distinguish.
  */
 export function isReservedVariable(name: string): boolean {
-  return RESERVED.has(name) || /^(NODE_|LD_|DYLD_|TOOLKIT_|ELECTRON_|NPM_|LC_)/.test(name);
+  const upper = name.toUpperCase();
+  return RESERVED.has(upper) || RESERVED_PREFIX.test(upper);
+}
+
+/**
+ * Names that say they hold a secret. A strategy's settings are stored in plain files and shown in previews, so a
+ * catalog may not list one of these as a setting. ("TOKEN" alone is not in it: in trading a token is also a coin.
+ * For a name no catalog lists, `plan.ts` is stricter.)
+ */
+export const SECRET_LIKE =
+  /(SECRET|PRIVATE|PASSPHRASE|PASSWORD|PASSWD|MNEMONIC|SEED_?PHRASE|API_?KEY|ACCESS_?KEY|SIGNING_?KEY|COOKIE|CREDENTIAL|(AUTH|ACCESS|API|BEARER|REFRESH|SESSION|BOT|NOTIFY)_?TOKEN)/i;
+
+/** Variable prefixes the runtime uses for an exchange besides the one of the exchange's own settings. */
+const EXTRA_PREFIXES: Record<string, string[]> = { hyperliquid: ['HL_'] };
+
+/**
+ * Whether a catalog may have the credential `spec` of `exchange` delivered in `variable`.
+ *
+ * The catalog says which variable each credential of an account lands in, and a catalog is a downloaded file. Left
+ * free, it could put a secret key into a variable the runtime shows somewhere — a display name, a message it sends.
+ * So a credential is delivered only in a variable named after its own exchange, and a secret only in a variable
+ * whose name says it is one.
+ */
+export function credentialDestinationProblem(exchange: string, spec: { key: string; env: string; secret?: boolean }, variable: string): string | undefined {
+  const own = `${spec.env.split('_')[0]}_`;
+  const prefixes = [own, ...(EXTRA_PREFIXES[exchange] ?? [])];
+  if (!prefixes.some((p) => variable.toUpperCase().startsWith(p))) return `${exchange}.${spec.key} may only be delivered in a variable named ${prefixes.map((p) => `${p}…`).join(' or ')}, not ${variable}`;
+  if (spec.secret && !/(SECRET|PRIVATE|PASSPHRASE|PASSWORD|KEY|TOKEN)/i.test(variable)) return `${exchange}.${spec.key} is a secret and may only be delivered in a variable whose name says so, not ${variable}`;
+  return undefined;
 }
 
 function fail(source: string, where: string, problem: string): never {
   throw new ActionableError(`${source}: ${where}: ${problem}`, 'the strategy catalog does not match this version of 2oolkit; update 2oolkit or install another runtime version');
 }
 
+/**
+ * Text of a catalog: a string of limited length without anything a terminal or a reader would act on instead of
+ * showing (control characters — line breaks included —, line separators, direction overrides). Catalog text is
+ * printed in a terminal and handed to an AI model.
+ */
 function str(v: unknown, max = 2_000): v is string {
-  return typeof v === 'string' && v.length <= max;
+  return typeof v === 'string' && v.length <= max && !UNPRINTABLE.test(v);
 }
+const UNPRINTABLE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
 
 /** Validate downloaded catalog data. Unknown fields are ignored; anything malformed is an error, never skipped. */
 export function parseCatalog(value: unknown, source: string): BotCatalog {
@@ -139,6 +187,7 @@ export function parseCatalog(value: unknown, source: string): BotCatalog {
       const name = variable(`settings[${j}].name`, x.name);
       if (names.has(name)) fail(source, `${at}.settings`, `${name} listed twice`);
       if (credentialVariables.has(name)) fail(source, `${at}.settings`, `${name} is also a credential of an account`);
+      if (SECRET_LIKE.test(name)) fail(source, `${at}.settings`, `${name} looks like a secret: settings are stored and shown in plain text`);
       names.add(name);
       if (x.type !== undefined && x.type !== 'string' && x.type !== 'number' && x.type !== 'boolean' && x.type !== 'list') fail(source, `${at}.settings.${name}.type`, 'unknown type');
       if (x.default !== undefined && !str(x.default, 200)) fail(source, `${at}.settings.${name}.default`, 'expected text');

@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'crypto';
 import { spawn, spawnSync, type ChildProcess } from 'child_process';
 import * as fs from 'fs';
 import * as net from 'net';
@@ -6,7 +7,7 @@ import { isSensitiveSpec, resolveCredentials } from '../core/config';
 import { ActionableError } from '../core/errors';
 import { systemProgram, windowsProcessPath } from '../core/windows';
 import type { ExchangeModule } from '../core/types';
-import type { StrategyInfo } from './catalog';
+import { credentialDestinationProblem, isReservedVariable, type StrategyInfo } from './catalog';
 import { botDir, ensurePrivateDir, readJsonFile, writePrivateFile } from './paths';
 import { runtimeExecutable, type InstalledRuntime } from './runtime';
 import type { BotDefinition } from './store';
@@ -29,6 +30,11 @@ export interface RunState {
   executable: string;
   log: string;
   accounts: Record<string, { exchange: string; profile: string }>;
+  /**
+   * A salted fingerprint of each sensitive value the bot was started with (never the value). The log reader masks
+   * with what the profiles hold now; when a fingerprint no longer matches, the log may contain a key it cannot mask.
+   */
+  keyChecks?: { salt: string; sums: Record<string, string> };
   stoppedAt?: string;
 }
 
@@ -82,12 +88,15 @@ export interface Launch {
   env: Record<string, string>;
   /** Values that must never appear in anything shown to a person or a model. */
   sensitive: string[];
+  /** The same values with the setting each one is (`okx:main.secretKey`), for the fingerprints kept in the run record. */
+  checked: Array<{ id: string; value: string }>;
 }
 
 /** The environment of one start: each slot's profile resolved now, mapped to the variables the strategy reads. */
 export function buildLaunch(def: BotDefinition, strategy: StrategyInfo, modules: ExchangeModule[], opts: { port: number; base?: Record<string, string> }): Launch {
   const env: Record<string, string> = { ...(opts.base ?? baseEnvironment()) };
   const sensitive: string[] = [];
+  const checked: Array<{ id: string; value: string }> = [];
   const setBy = new Map<string, string>();
   for (const slot of strategy.accounts) {
     const bound = def.accounts[slot.slot];
@@ -104,6 +113,10 @@ export function buildLaunch(def: BotDefinition, strategy: StrategyInfo, modules:
       const spec = ex.credentials.find((c) => c.key === key);
       const value = creds[key];
       if (!spec || value === undefined || value === '') continue;
+      // checked when the bot was planned, and again here, where the key is actually handed over
+      const problem = credentialDestinationProblem(ex.id, spec, variable);
+      if (problem) throw new ActionableError(`the strategy catalog is not usable for ${strategy.id}: ${problem}`, 'install the runtime again with the catalog of its own release (2oolkit bot install)');
+      if (isReservedVariable(variable)) throw new ActionableError(`the strategy catalog delivers ${ex.id}.${key} in ${variable}, a name that changes how a program runs`);
       if (value.includes('\0')) throw new ActionableError(`${ex.id}:${bound.profile}.${key} contains a character that cannot be passed to a program`);
       const earlier = setBy.get(variable);
       if (earlier !== undefined && env[variable] !== value) {
@@ -111,41 +124,37 @@ export function buildLaunch(def: BotDefinition, strategy: StrategyInfo, modules:
       }
       env[variable] = value;
       setBy.set(variable, slot.slot);
-      if (isSensitiveSpec(spec)) sensitive.push(value);
+      if (isSensitiveSpec(spec)) {
+        sensitive.push(value);
+        checked.push({ id: `${ex.id}:${bound.profile}.${key}`, value });
+      }
     }
   }
   env.TRADING_TYPE = strategy.id;
   env.AUTO_UPDATE = 'false'; // the version that runs is the one this CLI verified, not one the runtime fetches itself
   env.PORT = String(opts.port);
-  return { env, sensitive };
-}
-
-/** Sensitive values of a bot's accounts, for redaction. Best effort: an account that no longer resolves is reported. */
-export function sensitiveValues(def: BotDefinition, modules: ExchangeModule[]): { values: string[]; complete: boolean } {
-  const values: string[] = [];
-  let complete = true;
-  for (const bound of Object.values(def.accounts)) {
-    const ex = modules.find((m) => m.id === bound.exchange);
-    if (!ex) continue;
-    try {
-      const specs = ex.credentials.filter(isSensitiveSpec);
-      const creds = resolveCredentials(ex.id, specs, bound.profile);
-      for (const spec of specs) {
-        const v = creds[spec.key];
-        if (v) values.push(v);
-      }
-    } catch {
-      complete = false;
-    }
-  }
-  return { values, complete };
+  return { env, sensitive, checked };
 }
 
 /** Replace every occurrence of a sensitive value (8 characters or more) in text that is about to be shown. */
 export function redact(text: string, sensitive: string[]): string {
   let out = text;
-  for (const value of [...new Set(sensitive)].sort((a, b) => b.length - a.length)) {
-    if (value.length >= 8) out = out.split(value).join('[redacted]');
+  const forms = new Set<string>();
+  for (const value of sensitive) {
+    forms.add(value);
+    // the ways a careless program prints a value: in a URL, in JSON, as base64 or hex of its bytes
+    const bytes = Buffer.from(value, 'utf8');
+    forms.add(encodeURIComponent(value));
+    forms.add(JSON.stringify(value).slice(1, -1));
+    forms.add(bytes.toString('base64'));
+    forms.add(bytes.toString('base64').replace(/=+$/, ''));
+    forms.add(bytes.toString('base64url'));
+    forms.add(bytes.toString('hex'));
+    if (/^0x[0-9a-fA-F]+$/.test(value)) forms.add(value.slice(2));
+    else if (/^[0-9a-fA-F]{16,}$/.test(value)) forms.add(`0x${value}`);
+  }
+  for (const form of [...forms].sort((a, b) => b.length - a.length)) {
+    if (form.length >= 8) out = out.split(form).join('[redacted]');
   }
   return out;
 }
@@ -172,7 +181,40 @@ function isOurs(run: RunState): boolean {
   const r = spawnSync(fs.existsSync('/bin/ps') ? '/bin/ps' : 'ps', ['-ww', '-p', String(run.pid), '-o', 'stat=,command='], { encoding: 'utf8' });
   if (r.status !== 0) return false;
   const line = r.stdout.trim();
-  return !/^Z/.test(line) && line.includes(run.executable); // a zombie has ended
+  if (/^Z/.test(line)) return false; // a zombie has ended
+  // The executable has to be what runs (alone, or as the script of an interpreter), and the process has to sit in the
+  // bot's own folder, where the launcher started it. A program that merely has the path among its arguments — or a
+  // later process that got the same pid — does neither.
+  const command = line.replace(/^\S+\s+/, '');
+  const runsIt = command === run.executable || command.startsWith(`${run.executable} `) || command.endsWith(` ${run.executable}`);
+  if (!runsIt) return false;
+  const cwd = workingDirectoryOf(run.pid);
+  return cwd === undefined || samePath(cwd, path.dirname(run.executable));
+}
+
+const samePath = (a: string, b: string): boolean => {
+  const real = (p: string) => {
+    try {
+      return fs.realpathSync(p);
+    } catch {
+      return path.resolve(p);
+    }
+  };
+  return real(a) === real(b);
+};
+
+/** The folder a process is running in; `undefined` when this system gives no way to ask. */
+function workingDirectoryOf(pid: number): string | undefined {
+  try {
+    return fs.readlinkSync(`/proc/${pid}/cwd`); // Linux
+  } catch {
+    // not Linux, or not ours to look at
+  }
+  const lsof = ['/usr/sbin/lsof', '/usr/bin/lsof'].find((f) => fs.existsSync(f));
+  if (!lsof) return undefined;
+  const r = spawnSync(lsof, ['-a', '-p', String(pid), '-d', 'cwd', '-Fn'], { encoding: 'utf8', timeout: 5_000 });
+  const line = r.status === 0 ? r.stdout.split('\n').find((l) => l.startsWith('n')) : undefined;
+  return line ? line.slice(1) : undefined;
 }
 
 /**
@@ -183,7 +225,10 @@ function isOurs(run: RunState): boolean {
 export function readRun(name: string): RunState | undefined {
   const run = readJsonFile<RunState>(runFile(name));
   if (!run || !Number.isInteger(run.pid) || run.pid <= 1 || typeof run.executable !== 'string') return undefined;
-  return path.dirname(run.executable) === workDir(name) ? run : undefined;
+  if (path.dirname(run.executable) !== workDir(name)) return undefined;
+  // The log it names is read back and shown: it has to be a file of this bot's own log folder.
+  if (typeof run.log !== 'string' || path.dirname(run.log) !== logsDir(name)) return undefined;
+  return run;
 }
 
 export interface BotStatus {
@@ -270,6 +315,64 @@ export interface StartResult {
 /** Start the bot detached. Resolves once it has stayed up for the settle time, or with how it ended before that. */
 export async function startBot(def: BotDefinition, opts: StartOptions): Promise<StartResult> {
   const now = opts.now ?? (() => new Date());
+  // One start of a bot at a time. Without this, two starts at the same moment both see "not running", both launch, and
+  // the record keeps one pid: the other process runs on with the account's keys where no command can see or stop it.
+  const release = lockStart(def.name);
+  try {
+    return await startLocked(def, opts, now);
+  } finally {
+    release();
+  }
+}
+
+function lockStart(name: string): () => void {
+  const file = path.join(ensurePrivateDir(botDir(name)), 'start.lock');
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      const fd = fs.openSync(file, 'wx', 0o600);
+      fs.writeSync(fd, `${process.pid}\n`);
+      fs.closeSync(fd);
+      return () => fs.rmSync(file, { force: true });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+      // Held by a start that is still going on — or left behind by one that died.
+      let holder = 0;
+      let age = Infinity;
+      try {
+        holder = Number(fs.readFileSync(file, 'utf8').trim());
+        age = Date.now() - fs.statSync(file).mtimeMs;
+      } catch {
+        // went away in between: try again
+      }
+      if (attempt === 0 && (!Number.isInteger(holder) || holder <= 0 || !alive(holder) || age > 2 * 60_000)) {
+        // Move it aside rather than delete it: of several commands that find the same leftover, one rename succeeds.
+        // If what was moved is not the leftover that was seen (someone took the lock in between), it is put back.
+        const aside = `${file}.${process.pid}.${randomBytes(4).toString('hex')}`;
+        try {
+          fs.renameSync(file, aside);
+          const moved = Number(fs.readFileSync(aside, 'utf8').trim());
+          if (moved !== holder) {
+            try {
+              fs.linkSync(aside, file);
+            } catch {
+              // taken again meanwhile: that command holds it
+            }
+            fs.rmSync(aside, { force: true });
+            throw new ActionableError(`bot ${name} is being started by another command right now`, `check it in a moment: 2oolkit bot status ${name}`);
+          }
+          fs.rmSync(aside, { force: true });
+        } catch (moveErr) {
+          if (moveErr instanceof ActionableError) throw moveErr;
+          // gone already: another command cleared it
+        }
+        continue;
+      }
+      throw new ActionableError(`bot ${name} is being started by another command right now`, `check it in a moment: 2oolkit bot status ${name}`);
+    }
+  }
+}
+
+async function startLocked(def: BotDefinition, opts: StartOptions, now: () => Date): Promise<StartResult> {
   if (botStatus(def.name).state === 'running') throw new ActionableError(`bot ${def.name} is already running`, `2oolkit bot stop ${def.name} --yes`);
   const port = await freePort();
   const launch = buildLaunch(def, opts.strategy, opts.modules, { port, base: opts.base });
@@ -289,7 +392,9 @@ export async function startBot(def: BotDefinition, opts: StartOptions): Promise<
     child.once('error', (err) => resolve({ code: null, signal: null, error: err.message }));
     child.once('exit', (code, signal) => resolve({ code, signal }));
   });
-  const run: RunState = { pid: child.pid ?? -1, startedAt: now().toISOString(), version: opts.runtime.version, port, executable, log, accounts: def.accounts };
+  const salt = randomBytes(16).toString('hex');
+  const sums = Object.fromEntries(launch.checked.map((c) => [c.id, fingerprintOf(salt, c.value)]));
+  const run: RunState = { pid: child.pid ?? -1, startedAt: now().toISOString(), version: opts.runtime.version, port, executable, log, accounts: def.accounts, keyChecks: { salt, sums } };
   writePrivateFile(runFile(def.name), `${JSON.stringify(run, null, 2)}\n`);
 
   let timer: NodeJS.Timeout | undefined;
@@ -348,7 +453,46 @@ const TAIL_BYTES = 512 * 1024;
 const ANSI = /\u001b\[[0-9;?]*[A-Za-z]/g;
 /** What is left of terminal control after colours are removed: it must not reach a terminal or a model as is. */
 // eslint-disable-next-line no-control-regex
-const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
+/** What a terminal (or a reader) would act on rather than show: C0 and C1 controls, line and paragraph separators, direction overrides. */
+const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
+
+const fingerprintOf = (salt: string, value: string) => createHash('sha256').update(`${salt}\u0000${value}`).digest('hex').slice(0, 32);
+
+/**
+ * The last lines a bot printed, for showing — or the reason they cannot be shown. A line is shown only when every
+ * key the bot ran with can still be masked in it: the accounts it was started with and the ones it has now must all
+ * resolve, and resolve to the keys it was started with. Otherwise nothing is shown rather than a line with a key.
+ */
+export function showableLog(def: BotDefinition, modules: ExchangeModule[], lines: number): { file?: string; lines: string[]; withheld?: string } {
+  const run = readRun(def.name);
+  const bindings = new Map<string, { exchange: string; profile: string }>();
+  for (const b of [...Object.values(def.accounts), ...Object.values(run?.accounts ?? {})]) bindings.set(`${b.exchange}:${b.profile}`, b);
+  const values: string[] = [];
+  const current = new Map<string, string>();
+  for (const [id, bound] of bindings) {
+    const ex = modules.find((m) => m.id === bound.exchange);
+    if (!ex) return { lines: [], withheld: `the output is not shown: ${id} belongs to an exchange this version does not know, so its keys cannot be masked` };
+    try {
+      const specs = ex.credentials.filter(isSensitiveSpec);
+      const creds = resolveCredentials(ex.id, specs, bound.profile);
+      for (const spec of specs) {
+        const v = creds[spec.key];
+        if (!v) continue;
+        values.push(v);
+        current.set(`${id}.${spec.key}`, v);
+      }
+    } catch {
+      return { lines: [], withheld: `the output is not shown: the keys of ${id}, which this bot ran with, cannot be read right now, so they could not be masked` };
+    }
+  }
+  for (const [id, sum] of Object.entries(run?.keyChecks?.sums ?? {})) {
+    const now = current.get(id);
+    if (now === undefined || fingerprintOf(run!.keyChecks!.salt, now) !== sum) {
+      return { lines: [], withheld: `the output is not shown: ${id.split('.')[0]} has different keys now than when this bot was started, so the earlier ones could not be masked. Restart the bot to see its output again` };
+    }
+  }
+  return readLog(def.name, lines, values);
+}
 
 /** The last lines the bot printed, with every sensitive value of its accounts replaced. */
 export function readLog(name: string, lines: number, sensitive: string[]): { file?: string; lines: string[] } {

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addOkxProfile, fakeReleaseServer, KEYS, tempHome, TEST_REPO, writeCatalogFile } from '../../bot/__tests__/fixture';
 import { botStatus, stopBot } from '../../bot/launch';
 import { botDir } from '../../bot/paths';
+import { setConfigValue } from '../../core/config';
 import { readDownloadState } from '../../bot/runtime';
 import { listBots } from '../../bot/store';
 import { EXCHANGES } from '../../exchanges/registry';
@@ -84,6 +85,16 @@ describe('2oolkit bot: runtime', () => {
     expect((await bot('runtime', '--check', '--json')).json()).toMatchObject({ current: '9.9.9', strategies: 8, latest: '9.9.9', updateAvailable: false, installed: [{ version: '9.9.9', current: true }] });
     expect((await install()).json()).toMatchObject({ installed: true, note: expect.stringMatching(/already installed/) });
     expect(server.downloads()).toBe(3); // the catalog again, not the executable
+  });
+
+  it('going back to an older runtime is said in the preview, never silent', async () => {
+    server = fakeReleaseServer({ version: '9.10.0', withCatalog: true });
+    await install();
+    expect((await bot('install', '--json')).json().warnings).toBeUndefined(); // the same version again
+    server = fakeReleaseServer({ version: '9.9.9', withCatalog: true });
+    const preview = (await bot('install', '--version', '9.9.9', '--json')).json();
+    expect(preview).toMatchObject({ dryRun: true, request: { version: '9.9.9' }, warnings: ['this replaces runtime 9.10.0 with the older 9.9.9 for every bot started from now on'] });
+    expect((await bot('runtime', '--json')).json()).toMatchObject({ current: '9.10.0' });
   });
 
   it('a release without a catalog needs one as a file', async () => {
@@ -222,6 +233,31 @@ describe('2oolkit bot: a bot from definition to removal', () => {
     expect(preview.warnings).toEqual(['okx:main is also the account of bot one', 'running now on the same account: one']);
     expect(botStatus('two').state).toBe('new');
     expect((await bot('start', 'one', '--yes')).err).toMatch(/already running/);
+  });
+
+  it('what the catalog calls a simulator still gets the keys: the preview says it can place real orders', async () => {
+    const created = (await bot('create', 'sim', '-s', 'DEMO_GRID_SIMULATOR', '-a', 'okx=main', '--set', 'COIN=BTC', '--start', '--json')).json();
+    expect(created).toMatchObject({ dryRun: true, action: 'bot.create+start', bot: { kind: 'simulator' }, note: expect.stringMatching(/calls this a simulator, but it is given the keys.*real orders/) });
+    await bot('create', 'sim', '-s', 'DEMO_GRID_SIMULATOR', '-a', 'okx=main', '--set', 'COIN=BTC', '--yes', '--json');
+    expect((await bot('start', 'sim', '--json')).json().note).toMatch(/can place real orders/);
+    // a strategy that is handed no account has nothing to trade with
+    await bot('create', 'watch', '-s', 'DEMO_WATCH_MONITOR', '--yes', '--json');
+    expect((await bot('start', 'watch', '--json')).json().note).toBeUndefined();
+    // and creating without starting starts nothing
+    expect((await bot('create', 'later', '-s', 'DEMO_GRID', '-a', 'okx=main', '--set', 'COIN=BTC', '--json')).json().note).toBeUndefined();
+  });
+
+  it('`bot logs` shows nothing rather than a line with a key it can no longer mask', async () => {
+    await bot('create', 'one', '-s', 'DEMO_GRID', '-a', 'okx=main', '--set', 'COIN=BTC', '--start', '--yes', '--json');
+    await vi.waitFor(async () => expect((await bot('logs', 'one', '--json')).json().lines.join('\n')).toContain('debug OKX_SECRET_KEY=[redacted]'), { timeout: 5_000 });
+    // the key is replaced while the bot keeps running with the earlier one
+    setConfigValue('okx', 'secretKey', 'made-up-okx-secret-main-ROTATED', { profile: 'main', secret: true });
+    const json = (await bot('logs', 'one', '--json')).json();
+    expect(json.lines).toEqual([]);
+    expect(json.withheld).toMatch(/okx:main has different keys now than when this bot was started/);
+    const human = await bot('logs', 'one');
+    expect(human.text).toMatch(/^\(the output is not shown: okx:main has different keys now/);
+    for (const secret of ALL_SECRETS) expect(human.text + JSON.stringify(json)).not.toContain(secret);
   });
 
   it('a profile that a bot is bound to cannot be deleted or renamed — in the CLI or on the registration page', async () => {

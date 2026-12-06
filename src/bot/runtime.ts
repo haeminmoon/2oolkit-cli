@@ -1,4 +1,4 @@
-import { createHash } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { Readable, Transform } from 'stream';
@@ -52,6 +52,25 @@ export interface ReleaseInfo {
   assets: ReleaseAsset[];
 }
 
+/**
+ * The oldest runtime this CLI starts. Earlier ones do not honour AUTO_UPDATE=false: they would replace themselves
+ * with whatever is newest, unverified, and carry on outside this CLI's sight.
+ */
+export const MIN_RUNTIME_VERSION = '1.0.7';
+
+const versionParts = (v: string) => v.split('.').map(Number);
+export function isOlderVersion(a: string, b: string): boolean {
+  const [x, y] = [versionParts(a), versionParts(b)];
+  for (let i = 0; i < 3; i += 1) if (x[i] !== y[i]) return x[i] < y[i];
+  return false;
+}
+
+function assertSupportedVersion(version: string): void {
+  if (isOlderVersion(version, MIN_RUNTIME_VERSION)) {
+    throw new ActionableError(`bot runtime ${version} is older than ${MIN_RUNTIME_VERSION}, the first that leaves updating to 2oolkit`, 'install a current one: 2oolkit bot install');
+  }
+}
+
 /** The latest release, or the one of `version`, with its files and their digests. */
 export async function fetchRelease(opts: { repo?: string; version?: string; fetchImpl?: FetchLike } = {}): Promise<ReleaseInfo> {
   const repo = opts.repo ?? releaseRepo();
@@ -71,13 +90,23 @@ export async function fetchRelease(opts: { repo?: string; version?: string; fetc
   const tag = typeof body.tag_name === 'string' ? body.tag_name : '';
   const version = tag.replace(/^v/, '');
   if (!RUNTIME_VERSION.test(version)) throw new ActionableError(`unexpected release tag "${tag}"`);
-  const prefix = `https://github.com/${repo}/releases/download/`;
+  if (opts.version !== undefined && version !== opts.version) throw new ActionableError(`asked for runtime ${opts.version}, but the release server answered with ${version}`);
+  const prefix = `/${repo}/releases/download/`;
+  /** A download address of this repository's own releases — as a parsed address, so `../` cannot lead elsewhere. */
+  const ownFile = (address: string): boolean => {
+    try {
+      const u = new URL(address);
+      return u.protocol === 'https:' && u.hostname === 'github.com' && !u.username && !u.password && u.pathname.startsWith(prefix) && address === `https://github.com${u.pathname}`;
+    } catch {
+      return false;
+    }
+  };
   const assets: ReleaseAsset[] = [];
   for (const raw of Array.isArray(body.assets) ? body.assets : []) {
     const a = raw as { name?: unknown; size?: unknown; digest?: unknown; browser_download_url?: unknown };
     if (typeof a.name !== 'string' || !/^[A-Za-z0-9._-]{1,100}$/.test(a.name)) continue;
     if (typeof a.size !== 'number' || !Number.isSafeInteger(a.size) || a.size < 0) continue;
-    if (typeof a.browser_download_url !== 'string' || !a.browser_download_url.startsWith(prefix)) continue; // only this repository's own files
+    if (typeof a.browser_download_url !== 'string' || !ownFile(a.browser_download_url)) continue; // only this repository's own files
     const digest = typeof a.digest === 'string' ? a.digest.match(/^sha256:([0-9a-f]{64})$/i)?.[1].toLowerCase() : undefined;
     assets.push({ name: a.name, size: a.size, ...(digest ? { sha256: digest } : {}), url: a.browser_download_url });
   }
@@ -143,6 +172,7 @@ export function currentRuntime(): InstalledRuntime | undefined {
 export function requireRuntime(): InstalledRuntime {
   const runtime = currentRuntime();
   if (!runtime) throw new ActionableError('the bot runtime is not installed on this computer', '2oolkit bot install');
+  assertSupportedVersion(runtime.version);
   return runtime;
 }
 
@@ -255,6 +285,16 @@ async function downloadVerified(asset: ReleaseAsset, to: string, fetchImpl: Fetc
   }
 }
 
+function sha256OfFile(file: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const hash = createHash('sha256');
+    fs.createReadStream(file)
+      .on('error', reject)
+      .on('data', (chunk) => hash.update(chunk))
+      .on('end', () => resolve(hash.digest('hex')));
+  });
+}
+
 export interface InstallOptions {
   release: ReleaseInfo;
   /** A catalog file on this machine, for a release that does not ship one. */
@@ -276,6 +316,7 @@ export interface InstallPlan {
 /** What an install would download — and the errors that would stop it — without downloading anything. */
 export function planInstall(opts: Pick<InstallOptions, 'release' | 'catalogFile' | 'platform' | 'arch'>): InstallPlan {
   const { release } = opts;
+  assertSupportedVersion(release.version);
   const name = runtimeAssetName(opts.platform, opts.arch);
   const asset = release.assets.find((a) => a.name === name);
   if (!asset) throw new ActionableError(`release ${release.version} has no file for this platform (${name})`);
@@ -294,8 +335,18 @@ export async function installRuntime(opts: InstallOptions): Promise<InstalledRun
   const fetchImpl = opts.fetchImpl ?? (fetch as FetchLike);
   const plan = planInstall(opts);
   const root = ensurePrivateDir(runtimeRoot());
-  const staging = path.join(root, `${release.version}.partial`);
-  fs.rmSync(staging, { recursive: true, force: true });
+  // A staging folder of this install alone: two installs of one version at once must not write into each other's
+  // files (one of them verified, the other not). Leftovers of installs that died are older and are cleared.
+  for (const entry of fs.readdirSync(root)) {
+    if (!/\.partial(-|$)/.test(entry)) continue;
+    const full = path.join(root, entry);
+    try {
+      if (Date.now() - fs.statSync(full).mtimeMs > 6 * 60 * 60_000) fs.rmSync(full, { recursive: true, force: true });
+    } catch {
+      // someone else's, or already gone
+    }
+  }
+  const staging = path.join(root, `${release.version}.partial-${process.pid}-${randomBytes(4).toString('hex')}`);
   ensurePrivateDir(staging);
   try {
     // The catalog first: it is small, and a release whose catalog is unusable is not worth the large download.
@@ -331,6 +382,9 @@ export async function installRuntime(opts: InstallOptions): Promise<InstalledRun
     } else {
       const file = path.join(staging, plan.asset.name);
       await downloadVerified(plan.asset, file, fetchImpl, (received) => opts.onProgress?.(received, plan.asset.size));
+      // The bytes were hashed as they arrived; what will be run is the file. Hash that, now that it is closed.
+      const onDisk = await sha256OfFile(file);
+      if (onDisk !== plan.asset.sha256) throw new ActionableError(`${plan.asset.name} on disk does not match the release (sha256 ${onDisk.slice(0, 12)}… ≠ ${plan.asset.sha256!.slice(0, 12)}…); nothing was installed`, 'try again');
       fs.chmodSync(file, 0o755);
       fs.writeFileSync(path.join(staging, 'catalog.json'), `${JSON.stringify(catalog)}\n`, { mode: 0o600 });
       const info: InstalledRuntime = {

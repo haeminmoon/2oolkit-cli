@@ -1,7 +1,7 @@
 import { DEFAULT_PROFILE, credentialSource, isValidProfileName, listProfiles, maskId, resolveCredentials } from '../core/config';
 import { ActionableError } from '../core/errors';
 import type { CredentialSpec, ExchangeModule } from '../core/types';
-import { findStrategy, isReservedVariable, searchStrategies, type AccountSlot, type BotCatalog, type SettingInfo, type StrategyInfo } from './catalog';
+import { credentialDestinationProblem, findStrategy, isReservedVariable, SECRET_LIKE as SECRET_NAME, searchStrategies, type AccountSlot, type BotCatalog, type SettingInfo, type StrategyInfo } from './catalog';
 import type { BotDefinition } from './store';
 
 /**
@@ -84,7 +84,8 @@ export interface BotPlan {
 }
 
 const VARIABLE = /^[A-Z][A-Z0-9_]{0,63}$/;
-const SECRET_LIKE = /(^|_)(KEY|SECRET|PASSPHRASE|PRIVATE|TOKEN|PASSWORD|MNEMONIC)(_|$)/;
+/** A name that may hold a secret, for a setting no catalog lists: the catalog's rule, plus KEY, TOKEN, PK or SK as a word. */
+const SECRET_LIKE = { test: (name: string) => SECRET_NAME.test(name) || /(^|_)(KEYS?|TOKENS?|PK|SK)(_|$)/i.test(name) };
 export const MAX_SETTING_LENGTH = 2_000;
 
 /** The strategy with this id, or an error that names the closest ones. */
@@ -103,6 +104,10 @@ function moduleOf(modules: ExchangeModule[], slot: AccountSlot, strategy: Strate
   if (!ex) throw new ActionableError(`strategy ${strategy.id} trades on "${slot.exchange}", which this version of 2oolkit does not know`, 'update 2oolkit');
   const unknown = Object.keys(slot.env).filter((key) => !ex.credentials.some((c) => c.key === key));
   if (unknown.length) throw new ActionableError(`strategy ${strategy.id} expects ${slot.exchange} settings this version of 2oolkit does not have: ${unknown.join(', ')}`, 'update 2oolkit');
+  for (const [key, variable] of Object.entries(slot.env)) {
+    const problem = credentialDestinationProblem(ex.id, ex.credentials.find((c) => c.key === key)!, variable);
+    if (problem) throw new ActionableError(`the strategy catalog is not usable for ${strategy.id}: ${problem}`, 'install the runtime again with the catalog of its own release (2oolkit bot install)');
+  }
   return ex;
 }
 

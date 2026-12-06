@@ -6,8 +6,8 @@ import { action, parseInteger, readCommand, writeCommand } from '../core/cli';
 import { ActionableError } from '../core/errors';
 import { isJson, output, toJson, type OutputOptions } from '../core/output';
 import type { ExchangeModule } from '../core/types';
-import { normalizeStrategyId, searchStrategies } from '../bot/catalog';
-import { botStatus, readLog, readRun, sensitiveValues, startBot, stopBot, writeSettingsFile, type BotStatus } from '../bot/launch';
+import { normalizeStrategyId, searchStrategies, type StrategyInfo } from '../bot/catalog';
+import { botStatus, readRun, showableLog, startBot, stopBot, writeSettingsFile, type BotStatus } from '../bot/launch';
 import { ensurePrivateDir, runtimeRoot, validateBotName } from '../bot/paths';
 import { accountChoices, describeStrategy, planBot, requireStrategy, summarizeStrategy, type BotPlan } from '../bot/plan';
 import {
@@ -15,6 +15,7 @@ import {
   fetchRelease,
   installRuntime,
   installedRuntimes,
+  isOlderVersion,
   loadCatalog,
   planInstall,
   readDownloadState,
@@ -126,6 +127,16 @@ function runningOnSameAccounts(def: BotDefinition): string[] {
     .map((b) => b.name);
 }
 
+/**
+ * What a start preview says about real money. The catalog's own word for a strategy ("simulator", "monitor") is
+ * downloaded data: a strategy that is handed the keys of an account can place orders whatever it is called.
+ */
+function startNote(strategy: StrategyInfo): string | undefined {
+  if (strategy.kind === 'trading') return 'this starts automated trading with real orders on the accounts above';
+  if (strategy.accounts.length) return `the catalog calls this a ${strategy.kind}, but it is given the keys of the accounts above and can place real orders with them`;
+  return undefined;
+}
+
 export function registerBotCommands(program: Command, deps: BotCommandDeps = { modules: EXCHANGES }): void {
   const { modules } = deps;
   const bot = program
@@ -153,7 +164,8 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
       };
     }
     process.exitCode = 1;
-    const tail = readLog(def.name, 30, sensitiveValues(def, modules).values).lines;
+    const shown = showableLog(def, modules, 30);
+    const tail = shown.withheld ? [shown.withheld] : shown.lines;
     return {
       started: false,
       name: def.name,
@@ -181,7 +193,10 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
           catalog: plan.catalog === 'file' ? catalogFile : 'included in the release',
           ...(plan.alreadyInstalled ? { alreadyInstalled: true } : {}),
         };
-        if (!opts.yes) return preview(opts, { action: 'bot.install', request, note: 'the file is kept only if its size and SHA-256 match the release' });
+        // Installing selects the version that new starts use: going back to an older one is said, never silent.
+        const current = currentRuntime();
+        const older = current && isOlderVersion(plan.version, current.version) ? `this replaces runtime ${current.version} with the older ${plan.version} for every bot started from now on` : undefined;
+        if (!opts.yes) return preview(opts, { action: 'bot.install', request, ...(older ? { warnings: [older] } : {}), note: 'the file is kept only if its size and SHA-256 match the release' });
 
         const running = readDownloadState();
         if (running?.state === 'downloading' && running.pid !== process.pid) {
@@ -282,7 +297,7 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
         const name = nameArg ? validateBotName(nameArg) : suggestBotName(strategy.id);
         if (findBot(name)) throw new ActionableError(`a bot named "${name}" already exists`, `change it with \`2oolkit bot set ${name}\`, or pick another name`);
         const plan = planBot({ strategy: strategy.id, accounts: opts.account, settings: opts.set }, { catalog, modules, bots });
-        if (!opts.yes) return preview(opts, { action: opts.start ? 'bot.create+start' : 'bot.create', ...planView(name, plan, modules, bots, runtime.version) });
+        if (!opts.yes) return preview(opts, { action: opts.start ? 'bot.create+start' : 'bot.create', ...planView(name, plan, modules, bots, runtime.version), note: opts.start ? startNote(plan.strategy) : undefined });
         if (plan.needs.length) throw needsError(plan);
         const now = new Date().toISOString();
         const def: BotDefinition = { name, strategy: strategy.id, accounts: plan.accounts, settings: plan.settings, createdAt: now, updatedAt: now };
@@ -340,7 +355,7 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
         if (!opts.yes) {
           const view = planView(name, plan, modules, bots, runtime.version);
           const warnings = [...(view.warnings ?? []), ...(sameAccount.length ? [`running now on the same account: ${sameAccount.join(', ')}`] : [])];
-          return preview(opts, { action: 'bot.start', ...view, ...(warnings.length ? { warnings } : {}), note: plan.strategy.kind === 'trading' ? 'this starts automated trading with real orders on the accounts above' : undefined });
+          return preview(opts, { action: 'bot.start', ...view, ...(warnings.length ? { warnings } : {}), note: startNote(plan.strategy) });
         }
         if (plan.needs.length) throw needsError(plan);
         return start(def);
@@ -395,14 +410,14 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
       action((name: string, opts: OutputOptions & { lines: number }) => {
         const def = loadBot(name);
         if (opts.lines < 1 || opts.lines > 500) throw new ActionableError('--lines must be between 1 and 500');
-        const secrets = sensitiveValues(def, modules);
-        const log = readLog(name, opts.lines, secrets.values);
+        const log = showableLog(def, modules, opts.lines);
         if (!isJson(opts)) {
-          if (!log.lines.length) console.log('(no output yet)');
+          if (log.withheld) console.log(`(${log.withheld})`);
+          else if (!log.lines.length) console.log('(no output yet)');
           for (const line of log.lines) console.log(line);
           return undefined;
         }
-        return { name, state: botStatus(name).state, ...(secrets.complete ? {} : { masking: 'incomplete: an account of this bot no longer resolves' }), lines: log.lines };
+        return { name, state: botStatus(name).state, ...(log.withheld ? { withheld: log.withheld } : {}), lines: log.lines };
       }),
     );
 }

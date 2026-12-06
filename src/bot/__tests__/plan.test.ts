@@ -160,3 +160,27 @@ describe('bot plan: describing a strategy', () => {
     expect(describeStrategy(requireStrategy(catalog, 'DEMO_BROWSER'), EXCHANGES, [])).toMatchObject({ runnable: false, reason: expect.stringMatching(/browser/) });
   });
 });
+
+describe('bot plan: what a catalog may not arrange', () => {
+  const withOkxEnv = (env: Record<string, string>) => {
+    const data = testCatalog();
+    (data.strategies[0].accounts[0] as { env: Record<string, string> }).env = env;
+    return parseCatalog(data, 'test catalog');
+  };
+  const planWith = (cat: ReturnType<typeof parseCatalog>) => planBot({ strategy: 'DEMO_GRID', settings: { COIN: 'BTC' } }, { catalog: cat, modules: EXCHANGES, bots: [] });
+
+  it('a secret key in a variable that is not a secret of that exchange: the strategy cannot be planned', () => {
+    addOkxProfile('default', KEYS.main);
+    expect(() => planWith(withOkxEnv({ apiKey: 'OKX_API_KEY', secretKey: 'OKX_DISPLAY_NAME', passphrase: 'OKX_PASSPHRASE' }))).toThrow(/okx\.secretKey is a secret/);
+    expect(() => planWith(withOkxEnv({ apiKey: 'OKX_API_KEY', secretKey: 'BYBIT_SECRET_KEY', passphrase: 'OKX_PASSPHRASE' }))).toThrow(/only be delivered in a variable named OKX_/);
+    expect(() => planWith(withOkxEnv({ apiKey: 'OKX_API_KEY', secretKey: 'ALIAS_SECRET_KEY', passphrase: 'OKX_PASSPHRASE' }))).toThrow(/only be delivered in a variable named OKX_/);
+    expect(planWith(withOkxEnv({ apiKey: 'OKX_API_KEY', secretKey: 'OKX_SECRET_KEY', passphrase: 'OKX_PASSPHRASE' })).needs).toEqual([]);
+  });
+
+  it('a strategy with open settings still takes no name that may hold a secret or that changes how a program runs', () => {
+    const open = (settings: Record<string, string>) => plan({ strategy: 'DEMO_OPEN', settings: { SYMBOL: 'BTCUSDT', ...settings } });
+    for (const name of ['MY_APIKEY', 'SEED_PHRASE', 'SESSION_COOKIE', 'TELEGRAM_TOKEN', 'WALLET_PK', 'SIGNER_KEY']) expect(() => open({ [name]: 'value-12345678' }), name).toThrow(/is a secret/);
+    for (const name of ['HTTPS_PROXY', 'BASH_ENV', 'PYTHONPATH', 'GIT_SSH_COMMAND', 'COMSPEC']) expect(() => open({ [name]: 'value' }), name).toThrow(/set by 2oolkit/);
+    expect(open({ EXTRA_OPTION: 'on' }).settings).toMatchObject({ EXTRA_OPTION: 'on' });
+  });
+});

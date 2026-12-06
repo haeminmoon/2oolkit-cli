@@ -1,10 +1,11 @@
+import { spawn } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setConfigValue } from '../../core/config';
 import { EXCHANGES } from '../../exchanges/registry';
 import { parseCatalog } from '../catalog';
-import { baseEnvironment, botStatus, buildLaunch, formatSettingsFile, readLog, readRun, redact, sensitiveValues, settingsFile, startBot, stopBot } from '../launch';
+import { baseEnvironment, botStatus, buildLaunch, formatSettingsFile, readLog, readRun, redact, settingsFile, showableLog, startBot, stopBot } from '../launch';
 import { botDir } from '../paths';
 import { requireStrategy } from '../plan';
 import type { InstalledRuntime } from '../runtime';
@@ -95,8 +96,25 @@ describe('bot launch: what the process is given', () => {
   it('masks every sensitive value of 8 characters or more, longest first', () => {
     expect(redact('key=abcdefgh-long and abcdefgh', ['abcdefgh', 'abcdefgh-long', 'short'])).toBe('key=[redacted] and [redacted]');
     expect(redact('pin 1234 short', ['1234', 'short'])).toBe('pin 1234 short');
-    expect(sensitiveValues(definition(), EXCHANGES)).toEqual({ values: expect.arrayContaining(Object.values(KEYS.main)), complete: true });
-    expect(sensitiveValues(definition({ accounts: { okx: { exchange: 'okx', profile: 'gone' } } }), EXCHANGES)).toEqual({ values: [], complete: false });
+  });
+
+  it('masks a value also in the forms a careless program prints it in: in a URL, in JSON, as base64 or hex', () => {
+    const secret = 'made-up/secret+value "quoted" 0001'; // made up; has characters every encoding changes
+    const bytes = Buffer.from(secret, 'utf8');
+    const forms = [secret, encodeURIComponent(secret), JSON.stringify(secret), bytes.toString('base64'), bytes.toString('base64url'), bytes.toString('hex')];
+    for (const form of forms) expect(redact(`sent ${form} to the server`, [secret]), form).not.toMatch(/made-up|bWFkZS11cC|6d6164652d7570|quoted/);
+    // a hex private key is masked with and without its 0x (made-up digits)
+    const hexKey = `0x${'1a2b3c4d'.repeat(8)}`;
+    expect(redact(`key ${hexKey.slice(2)} / ${hexKey}`, [hexKey])).toBe('key [redacted] / [redacted]');
+    expect(redact(`key 0x${'5e6f7a8b'.repeat(8)}`, ['5e6f7a8b'.repeat(8)])).toBe('key [redacted]');
+  });
+
+  it('a secret is delivered only where the catalog may put it', () => {
+    const base = strategy('DEMO_GRID');
+    const moved = { ...base, accounts: [{ ...base.accounts[0], env: { ...base.accounts[0].env, secretKey: 'OKX_DISPLAY_NAME' } }] };
+    expect(() => buildLaunch(definition(), moved, EXCHANGES, { port: 1, base: {} })).toThrow(/okx\.secretKey is a secret/);
+    const elsewhere = { ...base, accounts: [{ ...base.accounts[0], env: { ...base.accounts[0].env, secretKey: 'ALIAS' } }] };
+    expect(() => buildLaunch(definition(), elsewhere, EXCHANGES, { port: 1, base: {} })).toThrow(/only be delivered in a variable named OKX_/);
   });
 });
 
@@ -142,7 +160,8 @@ describe('bot launch: a real process (stand-in runtime)', () => {
     await start(definition());
     // the stand-in really printed the secret into its own log file
     await vi.waitFor(() => expect(fs.readFileSync(readRun('grid1')!.log, 'utf8')).toContain(`debug OKX_SECRET_KEY=${KEYS.main.secretKey}`), { timeout: 5_000 });
-    const log = readLog('grid1', 50, sensitiveValues(definition(), EXCHANGES).values);
+    const log = showableLog(definition(), EXCHANGES, 50);
+    expect(log.withheld).toBeUndefined();
     expect(log.lines[0]).toMatch(/^started DEMO_GRID on port \d+ auto-update false$/);
     expect(log.lines).toContain('setting COIN=BTC');
     expect(log.lines).toContain('debug OKX_SECRET_KEY=[redacted]');
@@ -214,6 +233,89 @@ describe('bot launch: a real process (stand-in runtime)', () => {
     const { stoppedAt: _dropped, ...rest } = run;
     fs.writeFileSync(path.join(botDir('grid1'), 'run.json'), JSON.stringify({ ...rest, pid: process.pid })); // this test process: alive, but not the bot
     expect(botStatus('grid1').state).toBe('exited');
+  });
+
+  it('two starts of one bot at the same moment: one process, and the other start is refused', async () => {
+    saveBot(definition());
+    started.push('grid1');
+    const opts = { runtime, strategy: strategy('DEMO_GRID'), modules: EXCHANGES, settleMs: 300 };
+    const results = await Promise.allSettled([startBot(definition(), opts), startBot(definition(), opts), startBot(definition(), opts)]);
+    const ok = results.filter((r) => r.status === 'fulfilled');
+    const refused = results.filter((r) => r.status === 'rejected') as PromiseRejectedResult[];
+    expect(ok).toHaveLength(1);
+    expect(refused).toHaveLength(2);
+    for (const r of refused) expect(String(r.reason.message)).toMatch(/being started by another command|already running/);
+    const pid = (ok[0] as PromiseFulfilledResult<{ pid?: number }>).value.pid!;
+    expect(readRun('grid1')!.pid).toBe(pid); // the record describes the only process there is
+    expect(fs.existsSync(path.join(botDir('grid1'), 'start.lock'))).toBe(false);
+    // a lock left behind by a command that died does not block the next start
+    await stopBot('grid1');
+    fs.writeFileSync(path.join(botDir('grid1'), 'start.lock'), '999999999\n');
+    expect((await startBot(definition(), opts)).started).toBe(true);
+  });
+
+  it('shows no line at all when a key the bot ran with can no longer be masked', async () => {
+    await start(definition());
+    await vi.waitFor(() => expect(fs.readFileSync(readRun('grid1')!.log, 'utf8')).toContain(KEYS.main.secretKey), { timeout: 5_000 });
+    // the run record holds fingerprints, never a key
+    const record = fs.readFileSync(path.join(botDir('grid1'), 'run.json'), 'utf8');
+    for (const secret of ALL_SECRETS) expect(record).not.toContain(secret);
+    expect(Object.keys(readRun('grid1')!.keyChecks!.sums).sort()).toEqual(['okx:main.apiKey', 'okx:main.passphrase', 'okx:main.secretKey']);
+
+    // the key is replaced while the bot runs: the log still holds the earlier one, which nothing can mask now
+    setConfigValue('okx', 'secretKey', 'made-up-okx-secret-main-ROTATED', { profile: 'main', secret: true });
+    const rotated = showableLog(definition(), EXCHANGES, 50);
+    expect(rotated.lines).toEqual([]);
+    expect(rotated.withheld).toMatch(/okx:main has different keys now/);
+
+    // the bot is moved to another account: the keys of the one it ran with still have to be masked
+    setConfigValue('okx', 'secretKey', KEYS.main.secretKey, { profile: 'main', secret: true });
+    const moved = showableLog(definition({ accounts: { okx: { exchange: 'okx', profile: 'sub1' } } }), EXCHANGES, 50);
+    expect(moved.withheld).toBeUndefined();
+    expect(moved.lines.join('\n')).toContain('debug OKX_SECRET_KEY=[redacted]');
+    for (const secret of ALL_SECRETS) expect(moved.lines.join('\n')).not.toContain(secret);
+
+    // an account that no longer resolves: nothing is shown rather than unmasked lines
+    const gone = showableLog(definition({ accounts: { okx: { exchange: 'okx', profile: 'gone' } } }), EXCHANGES, 50);
+    expect(gone.lines).toEqual([]);
+    expect(gone.withheld).toMatch(/keys of okx:gone.*cannot be read/);
+  });
+
+  it('reads only a log of the bot’s own log folder', async () => {
+    await start(definition());
+    await stopBot('grid1');
+    const run = readRun('grid1')!;
+    const file = path.join(botDir('grid1'), 'run.json');
+    const outside = path.join(home, 'not-a-log.txt');
+    fs.writeFileSync(outside, 'a file of the user that is not a bot log\n');
+    for (const log of [outside, path.join(botDir('grid1'), 'logs', '..', '..', 'x.log'), path.join(botDir('grid1'), 'bot.json'), 42]) {
+      fs.writeFileSync(file, JSON.stringify({ ...run, log }));
+      expect(readRun('grid1'), String(log)).toBeUndefined();
+    }
+    // without a usable record the newest file of the log folder is shown — never the one the record named
+    expect(readLog('grid1', 50, []).lines.join('\n')).not.toContain('not a bot log');
+    expect(readLog('grid1', 50, []).lines[0]).toMatch(/^started DEMO_GRID/);
+  });
+
+  it.skipIf(process.platform === 'win32')('a process that merely has the bot’s path among its arguments is not the bot', async () => {
+    await start(definition());
+    await stopBot('grid1');
+    const run = readRun('grid1')!;
+    const { stoppedAt: _dropped, ...rest } = run;
+    const idle = 'setTimeout(() => {}, 60000)';
+    // 1. the path in the middle of another program's arguments, started in the bot's own folder
+    // 2. the path as the last argument (as a script would be), but started somewhere else
+    const others = [spawn(process.execPath, ['-e', idle, run.executable, 'more'], { cwd: path.dirname(run.executable), stdio: 'ignore' }), spawn(process.execPath, ['-e', idle, run.executable], { cwd: home, stdio: 'ignore' })];
+    try {
+      for (const other of others) {
+        fs.writeFileSync(path.join(botDir('grid1'), 'run.json'), JSON.stringify({ ...rest, pid: other.pid }));
+        expect(botStatus('grid1').state).toBe('exited');
+        expect(await stopBot('grid1')).toMatchObject({ stopped: false }); // and it is not signalled
+        expect(() => process.kill(other.pid!, 0)).not.toThrow();
+      }
+    } finally {
+      for (const other of others) other.kill('SIGKILL');
+    }
   });
 
   it('a start uses the keys the profile holds now', async () => {
