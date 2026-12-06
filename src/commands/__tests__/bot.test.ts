@@ -23,6 +23,8 @@ let server: ReturnType<typeof fakeReleaseServer>;
 let spawned: Array<{ args: string[]; logFile: string }>;
 /** How long a start waits before calling it a success: short, except where a test waits for the bot to end. */
 let settleMs: number;
+/** Which network addresses a bot's port "answers" on in a test (the stand-in runtime opens no port of its own). */
+let answersOn: string[];
 
 beforeEach(() => {
   home = tempHome('botcmd-');
@@ -31,6 +33,7 @@ beforeEach(() => {
   err = [];
   spawned = [];
   settleMs = 300;
+  answersOn = [];
   server = fakeReleaseServer({ withCatalog: true });
   vi.spyOn(console, 'log').mockImplementation((...a) => void out.push(a.map(String).join(' ')));
   vi.spyOn(console, 'error').mockImplementation((...a) => void err.push(a.map(String).join(' ')));
@@ -57,6 +60,7 @@ function bot(...args: string[]) {
     modules: EXCHANGES,
     fetchImpl: server.fetchImpl,
     settleMs,
+    reachable: async () => answersOn,
     spawnSelf: (a, logFile) => {
       spawned.push({ args: a, logFile });
       return process.ppid; // "the download process": another process that is alive for as long as this test runs
@@ -347,5 +351,61 @@ describe('2oolkit bot: a runtime without a catalog', () => {
     const none = (await bot('create', 'g2', '-s', 'DEMO_WATCH', '--set', 'SYMBOL=BTCUSDT', '--json')).json();
     expect(none.warnings.join(' ')).toMatch(/no account was named, so the bot gets no keys/);
     expect(none.bot.accounts).toEqual([]);
+  });
+});
+
+/** Several bots at once: each is its own process, in its own folder, with its own settings file, port and log. */
+describe('2oolkit bot: several bots side by side', () => {
+  beforeEach(async () => {
+    await install();
+    addOkxProfile('main', KEYS.main);
+    addOkxProfile('sub1', KEYS.sub1);
+  });
+  const row = async (name: string) => (await bot('status', name, '--json')).json() as { state: string; pid?: number; port?: number; folder: string; network?: string; settings: Record<string, string> };
+
+  it('each has its own folder, settings, port, process and log — and a command names the bot it is for', async () => {
+    await bot('create', 'btc', '-s', 'DEMO_GRID', '-a', 'okx=main', '--set', 'COIN=BTC', '--start', '--yes', '--json');
+    await bot('create', 'eth', '-s', 'DEMO_GRID_V2', '-a', 'okx=sub1', '--set', 'COIN=ETH', '--start', '--yes', '--json');
+    const [btc, eth] = [await row('btc'), await row('eth')];
+    expect([btc.state, eth.state]).toEqual(['running', 'running']);
+    expect(btc.pid).not.toBe(eth.pid);
+    expect(btc.port).not.toBe(eth.port);
+    expect([btc.folder, eth.folder]).toEqual([botDir('btc'), botDir('eth')]);
+    for (const name of ['btc', 'eth']) expect(fs.readdirSync(botDir(name)).sort()).toEqual(['bot.json', 'logs', 'run.json', 'work']);
+    const listed = (await bot('list', '--json')).json() as Array<{ name: string; state: string; port: number }>;
+    expect(listed.map((b) => [b.name, b.state])).toEqual([['btc', 'running'], ['eth', 'running']]);
+    expect(new Set(listed.map((b) => b.port)).size).toBe(2);
+
+    // a change to one is a change to that one's folder
+    await bot('set', 'eth', '--set', 'TRADING_MARGIN=75', '--yes', '--json');
+    expect(fs.readFileSync(path.join(botDir('eth'), 'work/setting.env'), 'utf8')).toContain('COIN=ETH\nTRADING_MARGIN=75\n');
+    expect(fs.readFileSync(path.join(botDir('btc'), 'work/setting.env'), 'utf8')).not.toContain('TRADING_MARGIN');
+    // each log is that bot's own output, with that bot's keys masked
+    await vi.waitFor(async () => expect((await bot('logs', 'eth', '--json')).json().lines.join('\n')).toContain('setting COIN=ETH'), { timeout: 5_000 });
+    const btcLog = (await bot('logs', 'btc', '--json')).json().lines.join('\n');
+    expect(btcLog).toContain('started DEMO_GRID on port');
+    expect(btcLog).not.toContain('COIN=ETH');
+    // stopping one leaves the other running; removing it removes only its folder
+    expect((await bot('stop', 'btc', '--yes', '--json')).json()).toMatchObject({ stopped: true });
+    expect([(await row('btc')).state, (await row('eth')).state]).toEqual(['stopped', 'running']);
+    await bot('remove', 'btc', '--yes', '--json');
+    expect([fs.existsSync(botDir('btc')), fs.existsSync(botDir('eth'))]).toEqual([false, true]);
+    expect((await row('eth')).state).toBe('running');
+  });
+
+  it('says so when a bot’s port answers to other machines on the network', async () => {
+    const started = (await bot('create', 'btc', '-s', 'DEMO_GRID', '-a', 'okx=main', '--set', 'COIN=BTC', '--start', '--yes', '--json')).json();
+    expect(started).toMatchObject({ started: true, port: expect.any(Number), folder: botDir('btc') });
+    expect(started.warning).toBeUndefined(); // it answers on this computer only
+    expect((await row('btc')).network).toBeUndefined();
+
+    answersOn = ['10.0.0.5']; // made-up address of this machine on its network
+    const status = await row('btc');
+    expect(status.network).toBe(`the bot program's own port ${status.port} answers to other machines on this network (at 10.0.0.5). It has no login: anyone who can reach this computer there can call it. Keep this computer behind a firewall or on a network you trust`);
+    expect(((await bot('list', '--json')).json() as Array<{ network?: string }>)[0].network).toMatch(/answers to other machines on this network/);
+    await bot('stop', 'btc', '--yes', '--json');
+    expect((await row('btc')).network).toBeUndefined(); // a bot that does not run has no port
+    const again = (await bot('start', 'btc', '--yes', '--json')).json();
+    expect(again.warning).toMatch(/answers to other machines on this network \(at 10\.0\.0\.5\)/);
   });
 });

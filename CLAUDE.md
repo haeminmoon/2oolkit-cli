@@ -204,6 +204,13 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   reports a bot that ended meanwhile as a failure with its last lines. State is `run.json` + a check that the pid
   still runs that executable in that folder (`isOurs`); a record whose log is outside the bot's `logs/` is ignored. `stop` signals the process group, then kills it; the runtime has no shutdown step, so open
   orders and positions stay — every stop says so.
+- Bots run side by side: everything of one bot is under `instances/<name>/` (definition, start record, `work/`,
+  `logs/`), it has its own process, port and start lock, and every command takes the bot's name. Nothing of one bot
+  may be read or written through another's folder; the one thing they share is the runtime download (hard-linked into
+  each `work/`). Two bots on one account are allowed and warned about.
+- The runtime's HTTP port has no login, and whether it answers beyond this machine is the runtime's doing. The CLI
+  looks (`reachableFromNetwork`: a connect to each of the machine's network addresses, nothing sent) and says so in
+  `bot start`, `status` and `list` (`networkWarning`). It cannot close the port; that is a change to the runtime.
 - A profile that a bot is bound to cannot be deleted or renamed (`assertProfileUnused`, called by `profiles`,
   `config unset` and the registration page).
 - Tests use a stand-in runtime and release server (`bot/__tests__/fixture.ts`): real downloads through an injected

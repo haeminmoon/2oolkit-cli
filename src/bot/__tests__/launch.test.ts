@@ -1,11 +1,12 @@
 import { spawn } from 'child_process';
+import * as net from 'net';
 import * as fs from 'fs';
 import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setConfigValue } from '../../core/config';
 import { EXCHANGES } from '../../exchanges/registry';
 import { parseCatalog, strategyWithoutCatalog } from '../catalog';
-import { baseEnvironment, botStatus, buildLaunch, formatSettingsFile, readLog, readRun, redact, settingsFile, showableLog, startBot, stopBot } from '../launch';
+import { baseEnvironment, botStatus, buildLaunch, formatSettingsFile, networkAddresses, reachableFromNetwork, readLog, readRun, redact, settingsFile, showableLog, startBot, stopBot } from '../launch';
 import { botDir } from '../paths';
 import { requireStrategy } from '../plan';
 import type { InstalledRuntime } from '../runtime';
@@ -355,5 +356,42 @@ describe('bot launch: a real process (stand-in runtime)', () => {
     setConfigValue('okx', 'secretKey', 'made-up-okx-secret-main-ROTATED', { profile: 'main', secret: true });
     await start(definition());
     expect(seenEnv('grid1').OKX_SECRET_KEY).toBe('made-up-okx-secret-main-ROTATED');
+  });
+});
+
+describe('bot launch: where a bot’s port answers', () => {
+  const listen = (host: string) =>
+    new Promise<net.Server>((resolve) => {
+      const server = net.createServer((socket) => socket.destroy());
+      server.listen(0, host, () => resolve(server));
+    });
+  const portOf = (server: net.Server) => (server.address() as net.AddressInfo).port;
+  const close = (server: net.Server) => new Promise<void>((resolve) => server.close(() => resolve()));
+
+  it('reports the addresses on which the port accepts a connection, and none for a port that is closed', async () => {
+    const server = await listen('127.0.0.1');
+    try {
+      // the address list is given here, so the mechanism is tested on any machine
+      expect(await reachableFromNetwork(portOf(server), ['127.0.0.1'])).toEqual(['127.0.0.1']);
+      expect(await reachableFromNetwork(portOf(server), [])).toEqual([]);
+    } finally {
+      await close(server);
+    }
+    const closed = await listen('127.0.0.1');
+    const port = portOf(closed);
+    await close(closed);
+    expect(await reachableFromNetwork(port, ['127.0.0.1'], 500)).toEqual([]);
+  });
+
+  it.skipIf(networkAddresses().length === 0)('a port opened on every interface is seen on this machine’s network address; one opened on loopback is not', async () => {
+    const everywhere = await listen('0.0.0.0');
+    const loopbackOnly = await listen('127.0.0.1');
+    try {
+      expect((await reachableFromNetwork(portOf(everywhere))).length).toBeGreaterThan(0);
+      expect(await reachableFromNetwork(portOf(loopbackOnly))).toEqual([]);
+    } finally {
+      await close(everywhere);
+      await close(loopbackOnly);
+    }
   });
 });

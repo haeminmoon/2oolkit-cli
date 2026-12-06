@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'crypto';
 import { spawn, spawnSync, type ChildProcess } from 'child_process';
 import * as fs from 'fs';
 import * as net from 'net';
+import * as os from 'os';
 import * as path from 'path';
 import { isSensitiveSpec, resolveCredentials } from '../core/config';
 import { ActionableError } from '../core/errors';
@@ -255,6 +256,42 @@ export function botStatus(name: string, now: () => number = Date.now): BotStatus
   if (run.stoppedAt) return { state: 'stopped', ...common, stoppedAt: run.stoppedAt };
   if (isOurs(run)) return { state: 'running', pid: run.pid, ...common, port: run.port, uptimeSeconds: Math.max(0, Math.round((now() - Date.parse(run.startedAt)) / 1000)) };
   return { state: 'exited', ...common };
+}
+
+/**
+ * The addresses of this machine, other than the loopback one, on which `port` accepts a connection — that is, where
+ * other machines on the same network can reach it. The bot program serves an HTTP port of its own for each bot and
+ * has no login on it; whether it answers only to this machine is up to that program, so it is looked at rather than
+ * assumed. A plain connect that is closed at once; nothing is sent.
+ */
+export async function reachableFromNetwork(port: number, addresses: string[] = networkAddresses(), timeoutMs = 300): Promise<string[]> {
+  const tries = addresses.map(
+    (host) =>
+      new Promise<string | undefined>((resolve) => {
+        const socket = net.connect({ host, port });
+        const done = (value: string | undefined) => {
+          socket.destroy();
+          resolve(value);
+        };
+        socket.setTimeout(timeoutMs, () => done(undefined));
+        socket.once('connect', () => done(host));
+        socket.once('error', () => done(undefined));
+      }),
+  );
+  return (await Promise.all(tries)).filter((host): host is string => host !== undefined);
+}
+
+/** This machine's IPv4 addresses on its networks (not 127.0.0.1). */
+export function networkAddresses(): string[] {
+  return Object.values(os.networkInterfaces())
+    .flatMap((list) => list ?? [])
+    .filter((a) => a.family === 'IPv4' && !a.internal)
+    .map((a) => a.address);
+}
+
+/** What to tell the person when a bot's port answers beyond this machine. */
+export function networkWarning(port: number, addresses: string[]): string {
+  return `the bot program's own port ${port} answers to other machines on this network (at ${addresses.join(', ')}). It has no login: anyone who can reach this computer there can call it. Keep this computer behind a firewall or on a network you trust`;
 }
 
 function freePort(): Promise<number> {
