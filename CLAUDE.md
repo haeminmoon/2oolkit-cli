@@ -187,8 +187,11 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   whose steps name an optional setting gets an entry in `MAIN_OPTIONAL`.
 - For the exchange that is selected the page lists its registered accounts (`renderAccounts`): the account's name,
   what tells it from the others (a key identifier by its ends through `maskId`, else a plain setting — never a
-  secret), and whether a required item is missing; a click shows that account. With nothing registered there is no
-  list and no choice: the fields are those of the default account.
+  secret), whether a required item is missing, and an Edit and a Delete button of its own. The fields are one editor
+  that opens on demand — under the row for Edit, below the list for a new account — and by itself only where
+  something is to be entered (`pickProfile`): nothing is registered for the exchange yet, or the account the page
+  was opened for lacks a required item. A complete save closes it again. The help box is open only for the first
+  account of an exchange.
 
 ### Bots (`src/bot/`, `commands/bot.ts`)
 - The strategies are not in this repository. They are in the bot runtime: one executable per platform that contains

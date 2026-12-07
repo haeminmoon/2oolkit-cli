@@ -51,15 +51,16 @@ select:focus, input:focus, button:focus-visible, summary:focus-visible { outline
 .help-signup { margin-top:8px; padding-top:10px; border-top:1px solid var(--line); }
 .accounts { margin-top:16px; }
 .accounts-title { font-weight:600; margin-bottom:6px; }
-.acct { display:flex; gap:10px; align-items:baseline; width:100%; text-align:left; margin:0 0 6px; padding:10px 12px; }
+.acct { display:flex; gap:6px 10px; flex-wrap:wrap; align-items:center; margin:0 0 6px; padding:8px 10px 8px 12px; border:1px solid var(--line); border-radius:8px; }
 .acct.on { border-color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent); }
 .acct .name { font-weight:600; flex:0 0 auto; }
 .acct .id { color:var(--muted); font-size:13px; flex:1 1 auto; min-width:0; overflow-wrap:anywhere; }
 .acct .st { font-size:13px; flex:0 0 auto; }
 .acct .st.ok { color:var(--ok); }
 .acct .st.bad { color:var(--warn); }
+.acct button { flex:0 0 auto; padding:4px 10px; font-size:13px; }
 button.link { border:0; background:none; color:var(--accent); padding:4px 0; }
-button.link.on { font-weight:600; }
+.editor.inline { border:1px solid var(--accent); border-radius:8px; padding:0 14px 16px; margin:-2px 0 10px; }
 .form-title { font-size:16px; margin:20px 0 0; }
 details { margin-top:18px; }
 summary { cursor:pointer; color:var(--muted); }
@@ -90,27 +91,30 @@ button:disabled { opacity:.55; cursor:default; }
         <div id="account-list"></div>
         <button class="link" id="add-account" type="button"></button>
       </div>
-      <div class="field hidden" id="new-profile-row">
-        <label for="new-profile" id="l-new-profile"></label>
-        <input type="text" id="new-profile" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32">
-        <div class="state" id="new-profile-hint"></div>
-      </div>
-      <details class="help hidden" id="help">
-        <summary id="help-summary"></summary>
-        <ol id="help-steps"></ol>
-        <div class="help-links"><a class="go hidden" id="help-manage" target="_blank" rel="noopener noreferrer"></a><a class="hidden" id="help-guide" target="_blank" rel="noopener noreferrer"></a></div>
-        <div class="help-signup hidden" id="help-signup-row"><span id="help-signup-q"></span> <a id="help-signup" target="_blank" rel="noopener noreferrer"></a><span class="badge hidden" id="help-partner"></span></div>
-      </details>
-      <h2 class="form-title hidden" id="form-title"></h2>
-      <div id="fields"></div>
-      <div class="tip"><strong id="tip-title"></strong><span id="tip-body"></span> <a id="docs" target="_blank" rel="noopener noreferrer"></a></div>
-      <div class="actions">
-        <button class="primary" id="save" type="button"></button>
-        <button id="finish" type="button"></button>
-        <span class="spacer"></span>
-        <button class="danger" id="remove" type="button"></button>
+      <div id="editor-home">
+        <div class="editor hidden" id="editor">
+          <h2 class="form-title hidden" id="form-title"></h2>
+          <div class="field hidden" id="new-profile-row">
+            <label for="new-profile" id="l-new-profile"></label>
+            <input type="text" id="new-profile" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32">
+            <div class="state" id="new-profile-hint"></div>
+          </div>
+          <details class="help hidden" id="help">
+            <summary id="help-summary"></summary>
+            <ol id="help-steps"></ol>
+            <div class="help-links"><a class="go hidden" id="help-manage" target="_blank" rel="noopener noreferrer"></a><a class="hidden" id="help-guide" target="_blank" rel="noopener noreferrer"></a></div>
+            <div class="help-signup hidden" id="help-signup-row"><span id="help-signup-q"></span> <a id="help-signup" target="_blank" rel="noopener noreferrer"></a><span class="badge hidden" id="help-partner"></span></div>
+          </details>
+          <div id="fields"></div>
+          <div class="tip"><strong id="tip-title"></strong><span id="tip-body"></span> <a id="docs" target="_blank" rel="noopener noreferrer"></a></div>
+          <div class="actions">
+            <button class="primary" id="save" type="button"></button>
+            <button id="cancel" type="button"></button>
+          </div>
+        </div>
       </div>
       <div class="msg" id="msg" role="status" aria-live="polite"></div>
+      <div class="actions"><span class="spacer"></span><button id="finish" type="button"></button></div>
     </div>
     <p class="foot" id="foot"></p>
   </div>
@@ -127,6 +131,7 @@ button:disabled { opacity:.55; cursor:default; }
       lead_file: '입력한 키는 이 컴퓨터에만, 본인만 읽을 수 있는 파일로 저장됩니다. AI와의 대화나 외부 서버로는 보내지 않습니다.',
       exchange: '거래소', default_account: '기본 계정', new_account: '+ 새 계정 추가', new_account_title: '새 계정',
       accounts: '등록된 계정', acct_ready: '사용 가능', acct_missing: '필수 항목 부족: {keys}', acct_items: '저장된 항목 {n}개',
+      edit: '수정', close: '닫기', delete_account: '삭제', cancel: '취소',
       new_account_name: '새 계정 이름', new_account_hint: '영문 소문자, 숫자, -, _ 만 쓸 수 있습니다. 예: sub1',
       bad_account_name: '계정 이름은 영문 소문자나 숫자로 시작하고, 영문 소문자·숫자·-·_ 로 32자까지 쓸 수 있습니다.',
       required: '필수', stored: '저장됨', stored_replace: '저장됨 · 새로 입력하면 교체됩니다', not_set: '아직 없음',
@@ -139,7 +144,7 @@ button:disabled { opacity:.55; cursor:default; }
       save: '저장', saving: '저장 중…', saved_ok: '저장했습니다: {keys}', cleared_ok: '지웠습니다: {keys}', nothing: '입력한 값이 없습니다.',
       ready: '필수 항목이 모두 등록됐습니다. 아래 완료를 누른 뒤, 하던 곳(Claude 또는 터미널)으로 돌아가세요.', missing: '아직 없는 필수 항목: {keys}',
       failed: '저장하지 못했습니다 — {key}: {message}',
-      remove: '이 계정의 키 모두 삭제', remove_confirm: '{name}에 저장된 키를 모두 삭제할까요? 되돌릴 수 없습니다.', removed: '삭제했습니다.',
+      remove_confirm: '{name}에 저장된 키를 모두 삭제할까요? 되돌릴 수 없습니다.', removed: '삭제했습니다.',
       finish: '완료', finished: '완료했습니다. 이 창은 닫아도 됩니다.',
       expires: '이 화면은 약 {n}분 뒤 만료됩니다.',
       expired: '이 화면은 만료됐거나 이미 닫혔습니다. Claude에게 다시 “키 등록”이라고 말하거나, 터미널에서 2oolkit setup 을 실행해 주세요.',
@@ -152,6 +157,7 @@ button:disabled { opacity:.55; cursor:default; }
       lead_file: 'Keys you enter are stored only on this computer, in a file that only you can read. They are never sent to an AI conversation or to any server.',
       exchange: 'Exchange', default_account: 'Default account', new_account: '+ Add another account', new_account_title: 'New account',
       accounts: 'Registered accounts', acct_ready: 'ready', acct_missing: 'missing: {keys}', acct_items: '{n} items stored',
+      edit: 'Edit', close: 'Close', delete_account: 'Delete', cancel: 'Cancel',
       new_account_name: 'New account name', new_account_hint: 'Lowercase letters, digits, - and _ only. Example: sub1',
       bad_account_name: 'An account name starts with a lowercase letter or digit and may use lowercase letters, digits, - and _ (up to 32 characters).',
       required: 'required', stored: 'Stored', stored_replace: 'Stored · typing a new value replaces it', not_set: 'Not set yet',
@@ -164,7 +170,7 @@ button:disabled { opacity:.55; cursor:default; }
       save: 'Save', saving: 'Saving…', saved_ok: 'Saved: {keys}', cleared_ok: 'Cleared: {keys}', nothing: 'Nothing was entered.',
       ready: 'Every required item is registered. Press Done below, then go back to where you were (Claude or the terminal).', missing: 'Required items still missing: {keys}',
       failed: 'Could not save — {key}: {message}',
-      remove: 'Delete all keys of this account', remove_confirm: 'Delete every stored key of {name}? This cannot be undone.', removed: 'Deleted.',
+      remove_confirm: 'Delete every stored key of {name}? This cannot be undone.', removed: 'Deleted.',
       finish: 'Done', finished: 'Done. You can close this window.',
       expires: 'This page expires in about {n} minutes.',
       expired: 'This page has expired or was already closed. Ask Claude to "register keys" again, or run 2oolkit setup in a terminal.',
@@ -199,7 +205,7 @@ button:disabled { opacity:.55; cursor:default; }
 
   var state = null;      // answer of /api/state
   var status = null;     // answer of /api/profile for the selection
-  var selected = 'default'; // the account whose settings are shown: a profile name, or NEW
+  var selected = null;   // the account whose settings are open: a profile name, NEW, or null — the list alone
   var statuses = {};     // profile name -> answer of /api/profile, for the registered accounts of the exchange shown
   var turns = 0;         // a later choice of exchange makes the answers to an earlier one stale
   var inputs = {};       // key -> { input, field, kind }
@@ -269,15 +275,18 @@ button:disabled { opacity:.55; cursor:default; }
     return x.profiles.filter(function (p) { return p.stored; });
   }
 
-  // Which account is shown: the one asked for, else the first that is registered, else the default one.
+  // Whose settings are open when an exchange is shown. With accounts registered: none — the list is what one came
+  // to see, and Edit or Add opens the fields. They open by themselves only where something is to be entered: nothing
+  // is registered yet, or the account that was asked for (a command found its keys missing) is not complete.
   function pickProfile(wanted) {
     var x = currentExchange();
-    var stored = storedProfiles(x);
-    if (wanted && x.profiles.some(function (p) { return p.name === wanted; })) selected = wanted;
-    else if (wanted && wanted !== 'default' && NAME.test(wanted)) {
+    var known = wanted ? x.profiles.filter(function (p) { return p.name === wanted; })[0] : null;
+    if (known && known.stored) selected = statuses[wanted] && !statuses[wanted].ready ? wanted : null;
+    else if (known) selected = wanted;
+    else if (wanted && NAME.test(wanted)) {
       selected = NEW;
       $('new-profile').value = wanted;
-    } else selected = stored.length ? stored[0].name : 'default';
+    } else selected = storedProfiles(x).length ? null : 'default';
   }
 
   // What tells one registered account from another: a key identifier by its ends, else a plain setting it holds.
@@ -300,28 +309,45 @@ button:disabled { opacity:.55; cursor:default; }
   function renderAccounts() {
     var x = currentExchange();
     var stored = storedProfiles(x);
+    var editor = $('editor');
+    $('editor-home').appendChild(editor); // out of the list before the list is built again
     var list = $('account-list');
     list.textContent = '';
+    var open = null;
     stored.forEach(function (p) {
       var st = statuses[p.name];
-      var row = el('button', 'acct' + (selected === p.name ? ' on' : ''));
-      row.type = 'button';
-      row.setAttribute('aria-pressed', selected === p.name ? 'true' : 'false');
+      var row = el('div', 'acct' + (selected === p.name ? ' on' : ''));
       row.setAttribute('data-profile', p.name);
       row.appendChild(el('span', 'name', profileLabel(p.name)));
       row.appendChild(el('span', 'id', accountLine(x, st)));
       if (st) row.appendChild(el('span', 'st ' + (st.ready ? 'ok' : 'bad'), st.ready ? t('acct_ready') : t('acct_missing', { keys: st.missing.join(', ') })));
-      row.addEventListener('click', function () { choose(p.name); });
+      var edit = el('button', '', selected === p.name ? t('close') : t('edit'));
+      edit.type = 'button';
+      edit.setAttribute('data-act', 'edit');
+      edit.setAttribute('aria-expanded', selected === p.name ? 'true' : 'false');
+      edit.addEventListener('click', function () { choose(selected === p.name ? null : p.name); });
+      row.appendChild(edit);
+      var del = el('button', 'danger', t('delete_account'));
+      del.type = 'button';
+      del.setAttribute('data-act', 'delete');
+      del.addEventListener('click', function () { removeAccount(p.name); });
+      row.appendChild(del);
       list.appendChild(row);
+      if (selected === p.name) open = row;
     });
-    // Nothing registered yet: no list and no choice to make, only the fields of the first account.
-    $('accounts').classList.toggle('hidden', stored.length === 0 && selected !== NEW);
-    $('accounts-title').classList.toggle('hidden', stored.length === 0);
-    $('add-account').classList.toggle('on', selected === NEW);
+    // The fields of an account open right under its row; those of a new or a first account, below the list.
+    if (open) list.insertBefore(editor, open.nextSibling);
+    editor.classList.toggle('inline', !!open);
+    editor.classList.toggle('hidden', selected === null);
+    $('accounts').classList.toggle('hidden', stored.length === 0);
+    $('add-account').classList.toggle('hidden', selected === NEW);
     $('new-profile-row').classList.toggle('hidden', selected !== NEW);
     var title = $('form-title');
-    title.textContent = selected === NEW ? t('new_account_title') : profileLabel(selected);
-    title.classList.toggle('hidden', stored.length === 0 && selected !== NEW);
+    title.textContent = selected === NEW ? t('new_account_title') : selected ? profileLabel(selected) : '';
+    title.classList.toggle('hidden', !!open || selected === null || stored.length === 0);
+    // Cancel goes back to the list; a first account has no list to go back to.
+    $('cancel').classList.toggle('hidden', stored.length === 0);
+    $('finish').classList.toggle('primary', selected === null);
   }
 
   function stateText(field, st, typed) {
@@ -395,7 +421,8 @@ button:disabled { opacity:.55; cursor:default; }
     }
   }
 
-  // How to get the key of this exchange: its own pages and the steps there. Open while a required item is missing.
+  // How to get the key of this exchange: its own pages and the steps there. Open for the first account of an exchange;
+  // whoever has registered one before finds it closed, one click away.
   function renderHelp(x) {
     var help = x.help || {};
     var steps = (help.steps && (help.steps[lang] || help.steps.en)) || [];
@@ -403,7 +430,7 @@ button:disabled { opacity:.55; cursor:default; }
     var signup = help.signup && help.signup.url;
     var box = $('help');
     box.classList.toggle('hidden', !(signup || help.manage || guide || steps.length));
-    box.open = !(status && status.ready);
+    box.open = storedProfiles(x).length === 0;
     $('help-summary').textContent = t('help_summary', { name: x.name });
     var list = $('help-steps');
     list.textContent = '';
@@ -439,14 +466,18 @@ button:disabled { opacity:.55; cursor:default; }
       link.textContent = t('docs');
       link.classList.remove('hidden');
     } else link.classList.add('hidden');
-    var known = x.profiles.filter(function (p) { return p.name === selected; })[0];
-    $('remove').classList.toggle('hidden', !known || !known.stored);
   }
 
   function loadProfile() {
     var x = currentExchange();
     var profile = selected;
     status = null;
+    if (profile === null) { // the list alone: no fields, nothing typed is kept
+      inputs = {};
+      raw = {};
+      $('fields').textContent = '';
+      return Promise.resolve();
+    }
     if (profile === NEW) {
       renderFields();
       return Promise.resolve();
@@ -502,8 +533,8 @@ button:disabled { opacity:.55; cursor:default; }
   }
 
   function busy(on) {
-    ['save', 'finish', 'remove', 'exchange', 'add-account'].forEach(function (id) { $(id).disabled = on; });
-    Array.prototype.forEach.call(document.querySelectorAll('.acct'), function (row) { row.disabled = on; });
+    ['save', 'cancel', 'finish', 'exchange', 'add-account'].forEach(function (id) { $(id).disabled = on; });
+    Array.prototype.forEach.call(document.querySelectorAll('.acct button'), function (b) { b.disabled = on; });
     $('save').textContent = on ? t('saving') : t('save');
   }
 
@@ -513,6 +544,7 @@ button:disabled { opacity:.55; cursor:default; }
   }
 
   function save() {
+    if (selected === null) return;
     var x = currentExchange();
     var profile = currentProfile();
     if (selected === NEW && !NAME.test(profile)) {
@@ -548,13 +580,12 @@ button:disabled { opacity:.55; cursor:default; }
     }).catch(fail).then(function () { busy(false); });
   }
 
-  function removeAll() {
+  function removeAccount(profile) {
     var x = currentExchange();
-    var profile = selected;
-    if (profile === NEW) return;
     if (!window.confirm(t('remove_confirm', { name: x.name + ' / ' + profileLabel(profile) }))) return;
     busy(true);
     api('/api/remove', { exchange: x.id, profile: profile }).then(function () {
+      // back to the list (or, when that was the last account, to the fields of a first one)
       return reloadState(x.id).then(function () { showMessage([{ text: t('removed'), kind: 'ok' }], ''); });
     }).catch(fail).then(function () { busy(false); });
   }
@@ -588,16 +619,19 @@ button:disabled { opacity:.55; cursor:default; }
     $('tip-title').textContent = t('tip_title');
     $('tip-body').textContent = t('tip_body');
     $('save').textContent = t('save');
+    $('cancel').textContent = t('cancel');
     $('finish').textContent = t('finish');
-    $('remove').textContent = t('remove');
     fillExchanges(data.preselect && data.preselect.exchange);
     $('exchange').addEventListener('change', function () {
       showMessage([], '');
       showExchange().catch(fail);
     });
-    $('add-account').addEventListener('click', function () { choose(NEW); });
+    $('add-account').addEventListener('click', function () {
+      $('new-profile').value = '';
+      choose(NEW);
+    });
     $('save').addEventListener('click', save);
-    $('remove').addEventListener('click', removeAll);
+    $('cancel').addEventListener('click', function () { choose(null); });
     $('finish').addEventListener('click', finish);
     $('app').classList.remove('hidden');
     tick();
