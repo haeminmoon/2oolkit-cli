@@ -122,9 +122,9 @@ button:disabled { opacity:.55; cursor:default; }
   var TEXT = {
     ko: {
       title: '2oolkit 키 등록',
-      lead_keychain: '여기에 입력한 키는 이 컴퓨터의 macOS 키체인에만 저장됩니다. Claude와의 대화나 외부 서버로 보내지 않습니다.',
-      lead_dpapi: '여기에 입력한 키는 이 컴퓨터에만, 지금 로그인한 Windows 계정으로 암호화되어 저장됩니다. Claude와의 대화나 외부 서버로 보내지 않습니다.',
-      lead_file: '여기에 입력한 키는 이 컴퓨터의 설정 파일({path}, 본인만 읽을 수 있음)에만 저장됩니다. Claude와의 대화나 외부 서버로 보내지 않습니다.',
+      lead_keychain: '입력한 키는 이 컴퓨터의 macOS 키체인에만 저장됩니다. AI와의 대화나 외부 서버로는 보내지 않습니다.',
+      lead_dpapi: '입력한 키는 이 컴퓨터에만, 로그인한 Windows 계정으로 암호화해 저장됩니다. AI와의 대화나 외부 서버로는 보내지 않습니다.',
+      lead_file: '입력한 키는 이 컴퓨터에만, 본인만 읽을 수 있는 파일로 저장됩니다. AI와의 대화나 외부 서버로는 보내지 않습니다.',
       exchange: '거래소', default_account: '기본 계정', new_account: '+ 새 계정 추가', new_account_title: '새 계정',
       accounts: '등록된 계정', acct_ready: '사용 가능', acct_missing: '필수 항목 부족: {keys}', acct_items: '저장된 항목 {n}개',
       new_account_name: '새 계정 이름', new_account_hint: '영문 소문자, 숫자, -, _ 만 쓸 수 있습니다. 예: sub1',
@@ -147,9 +147,9 @@ button:disabled { opacity:.55; cursor:default; }
     },
     en: {
       title: '2oolkit key registration',
-      lead_keychain: 'Keys entered here are stored only in the macOS Keychain of this computer. They are not sent to your conversation with Claude or to any outside server.',
-      lead_dpapi: 'Keys entered here are stored only on this computer, encrypted for the Windows account that is signed in. They are not sent to your conversation with Claude or to any outside server.',
-      lead_file: 'Keys entered here are stored only in the settings file on this computer ({path}, readable by you alone). They are not sent to your conversation with Claude or to any outside server.',
+      lead_keychain: 'Keys you enter are stored only in the macOS Keychain of this computer. They are never sent to an AI conversation or to any server.',
+      lead_dpapi: 'Keys you enter are stored only on this computer, encrypted for the Windows account that is signed in. They are never sent to an AI conversation or to any server.',
+      lead_file: 'Keys you enter are stored only on this computer, in a file that only you can read. They are never sent to an AI conversation or to any server.',
       exchange: 'Exchange', default_account: 'Default account', new_account: '+ Add another account', new_account_title: 'New account',
       accounts: 'Registered accounts', acct_ready: 'ready', acct_missing: 'missing: {keys}', acct_items: '{n} items stored',
       new_account_name: 'New account name', new_account_hint: 'Lowercase letters, digits, - and _ only. Example: sub1',
@@ -577,7 +577,9 @@ button:disabled { opacity:.55; cursor:default; }
 
   api('/api/state').then(function (data) {
     state = data;
-    $('lead').textContent = t(data.store.backend === 'keychain' ? 'lead_keychain' : data.store.backend === 'dpapi' ? 'lead_dpapi' : 'lead_file', { path: data.store.path });
+    $('lead').textContent = t(data.store.backend === 'keychain' ? 'lead_keychain' : data.store.backend === 'dpapi' ? 'lead_dpapi' : 'lead_file');
+    // Which file, for whoever wants to know: on hover, not in the sentence.
+    if (data.store.backend === 'file' && data.store.path) $('lead').title = data.store.path;
     $('l-exchange').textContent = t('exchange');
     $('accounts-title').textContent = t('accounts');
     $('add-account').textContent = t('new_account');

@@ -41,7 +41,9 @@ Then, in a **new** terminal window:
 
 and ask the AI tool, for example, "show my balances on OKX". Letting it place orders and run bots is a separate step
 you take yourself: `2oolkit connect --allow-write --yes` (each change is still shown to you and needs your approval).
-Run the install line again to update.
+**Updating:** run the install line again. When a newer version is out, 2oolkit says so in the terminal — once a day,
+with that line (`2oolkit --version` shows it any time). For this it asks GitHub's release list once a day, with
+nothing of your machine in the request; `TOOLKIT_NO_UPDATE_CHECK=1` turns it off.
 
 Without the script: `npm i -g https://github.com/haeminmoon/2oolkit-cli/releases/latest/download/2oolkit-cli.tgz`
 (needs Node.js 22+), then `2oolkit connect --yes`.
@@ -52,44 +54,6 @@ Without the script: `npm i -g https://github.com/haeminmoon/2oolkit-cli/releases
 2oolkit upbit market candles KRW-BTC -i 240m --count 5
 2oolkit bybit order create --help
 ```
-
-## Builder codes and fees
-
-2oolkit takes part in the builder programs of the exchanges below. To support the project, orders placed through
-2oolkit on **Hyperliquid** and **Pacifica** pay a builder fee of **1 bp (0.01% of the order's notional)** on top of the
-exchange's own fees. This is optional: every row says how to turn it off. On all other exchanges 2oolkit adds no code
-and no fee.
-
-| exchange | what 2oolkit adds by default | cost to you | turn it off |
-|---|---|---|---|
-| Hyperliquid | Builder `0x49f9293df6c85a86dacc2677032a92d86c7bc828` on every order, fee 1 bp. Before your first order 2oolkit signs two one-time actions with your key: `approveBuilderFee` for that builder (up to 0.01%, the fee itself) and, if your account has no referrer yet, `setReferrer` with the code `MOON333`. | 1 bp per order. The referral costs you nothing. | `2oolkit config set hyperliquid builderAddress none` (no builder, no fee) · `referralCode none` · `autoSetup false` (nothing is approved or set for you) · `--no-builder` on one order |
-| Pacifica | Builder code `2oolkit` with fee rate `0.0001` (1 bp) on every perp order. Nothing is approved for you: Pacifica rejects such orders until you run `2oolkit pacifica account builder-approve`, which approves the code up to 1 bp. | 1 bp per order | `2oolkit config set pacifica builderCode none` · `--no-builder-code` on one order |
-| QFEX | Builder code `cb07663a-bcf5-49c5-acc2-96f5d5b062de` on trading sessions. | No extra fee: QFEX shares its own trading fee with the builder. Builder attribution takes the place of referral rebates on those trades. | `2oolkit config set qfex builderCode none` |
-| GRVT | Broker tag `2OOLKIT` on orders (attribution only). | Nothing | `2oolkit config set grvt broker none` |
-
-The same defaults apply through `2oolkit mcp` (turn them off with the `2oolkit config set` line of the table, in a
-terminal) and the library clients: `HyperliquidClient` options `builder: null`,
-`referralCode: null`, `autoSetup: false`; `QfexClient` `builderCode: null`; `GrvtClient` `broker: ''`; `PacificaClient`
-attaches a code only when you pass `builderCode`. The dry-run preview of a Hyperliquid order names the builder, the fee
-and the one-time setup before anything is sent.
-
-### Sign-up links
-
-For a person who has no account at an exchange yet, the key registration page shows a link to sign up. For the
-exchanges below that link is 2oolkit's **partner (referral) link**: the page says so next to it, and the exchange pays
-2oolkit a referral reward when an account is opened through it. It is a link and nothing more — nothing is attached to
-an account you already have or to your orders, and you can open the exchange's site yourself instead.
-
-| exchange | sign-up link shown on the page |
-|---|---|
-| OKX | <https://okx.com/join/TOOLKIT> |
-| GRVT | <https://grvt.io/exchange/sign-up?ref=2OOLKIT> |
-| Backpack | <https://backpack.exchange/signup?referral=2oolkit> |
-| Flipster | <https://flipster.io/signin?referral_code=2OOLKIT> |
-| Hyperliquid | <https://app.hyperliquid.xyz/join/2OOLKIT> |
-| Pacifica | <https://app.pacifica.fi?referral=2oolkit> |
-| Lighter | <https://app.lighter.xyz/trade/ETH?referral=KA57Q5EFMCXM> |
-| Variational | <https://omni.variational.io/?ref=2OOLKIT> |
 
 ## Credentials & profiles
 
@@ -341,3 +305,43 @@ network intercepted and fails if any state-changing request would leave the proc
 
 Before the first commit in a clone: `node scripts/install-hooks.mjs`. It installs the commit and push hooks that keep
 credentials, private paths and unexamined key-shaped values out of the repository (`scripts/publish-guard.mjs`).
+
+## Builder codes and fees
+
+To support the project, orders placed through 2oolkit on **Hyperliquid** pay a builder fee of
+**1 bp (0.01% of the order's notional)** on top of the exchange's own fees. It is optional: the row says how to turn
+it off.
+
+| exchange | what 2oolkit adds by default | cost to you | turn it off |
+|---|---|---|---|
+| Hyperliquid | Builder `0x49f9293df6c85a86dacc2677032a92d86c7bc828` on every order, fee 1 bp. Before your first order 2oolkit signs two one-time actions with your key: `approveBuilderFee` for that builder (up to 0.01%, the fee itself) and, if your account has no referrer yet, `setReferrer` with the code `MOON333`. | 1 bp per order. The referral costs you nothing. | `2oolkit config set hyperliquid builderAddress none` (no builder, no fee) · `referralCode none` · `autoSetup false` (nothing is approved or set for you) · `--no-builder` on one order |
+
+Where another exchange has a builder or broker program, 2oolkit names itself there too. Pacifica: builder code
+`2oolkit` with fee rate `0.0001` (1 bp) on perp orders, charged only after you approve it yourself
+(`2oolkit pacifica account builder-approve`); off with `2oolkit config set pacifica builderCode none`. QFEX: builder
+code `cb07663a-bcf5-49c5-acc2-96f5d5b062de`, no extra fee (it takes the place of referral rebates on those trades);
+off with `2oolkit config set qfex builderCode none`. GRVT: broker tag `2OOLKIT`, attribution only; off with
+`2oolkit config set grvt broker none`. On every other exchange nothing is added.
+
+The same defaults apply through `2oolkit mcp` and the library clients: `HyperliquidClient` options `builder: null`,
+`referralCode: null`, `autoSetup: false`; `QfexClient` `builderCode: null`; `GrvtClient` `broker: ''`; `PacificaClient`
+attaches a code only when you pass `builderCode`. The dry-run preview of a Hyperliquid order names the builder, the fee
+and the one-time setup before anything is sent.
+
+### Sign-up links
+
+For a person who has no account at an exchange yet, the key registration page shows a link to sign up. For the
+exchanges below that link is 2oolkit's **partner (referral) link**: the page says so next to it, and the exchange pays
+2oolkit a referral reward when an account is opened through it. It is a link and nothing more — nothing is attached to
+an account you already have or to your orders, and you can open the exchange's site yourself instead.
+
+| exchange | sign-up link shown on the page |
+|---|---|
+| OKX | <https://okx.com/join/TOOLKIT> |
+| GRVT | <https://grvt.io/exchange/sign-up?ref=2OOLKIT> |
+| Backpack | <https://backpack.exchange/signup?referral=2oolkit> |
+| Flipster | <https://flipster.io/signin?referral_code=2OOLKIT> |
+| Hyperliquid | <https://app.hyperliquid.xyz/join/2OOLKIT> |
+| Pacifica | <https://app.pacifica.fi?referral=2oolkit> |
+| Lighter | <https://app.lighter.xyz/trade/ETH?referral=KA57Q5EFMCXM> |
+| Variational | <https://omni.variational.io/?ref=2OOLKIT> |

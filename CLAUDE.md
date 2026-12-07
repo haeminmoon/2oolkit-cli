@@ -305,6 +305,13 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   never sees it (`bot install --version <x>` once printed the CLI's version). `cli-structure.test.ts` fails when any
   command reuses a flag of a command above it. A command that starts this CLI again passes each option and its value
   as one argument (`--name=value`).
+- "A newer version is out" (`core/update.ts`, called by `main` only): once a day the release list of this repository
+  is asked for the latest version and a note with the line that updates this installation is printed to stderr, once
+  a day (`2oolkit --version` shows it any time). Only for a person at the terminal — never from a script, a pipe, an
+  AI tool's child process, CI, a test or a run from source, and not with `TOOLKIT_NO_UPDATE_CHECK`; the request carries
+  nothing of the machine; only a plain `x.y.z` is believed, printed or kept; a command that ends first waits
+  `UPDATE_GRACE_MS` and drops the request, and an attempt without an answer is repeated an hour later. Nothing is
+  downloaded or run by it: updating stays the install line.
 - A release is made by pushing a version tag: the workflow builds on GitHub and publishes `2oolkit.cjs` (the whole CLI
   in one file, licenses of what is compiled in at its end), `2oolkit-cli.tgz` (the npm package) and `SHA256SUMS`. The
   tag must equal the version in `package.json`. Nobody uploads a release file by hand.
@@ -386,7 +393,9 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   charges a builder fee (Hyperliquid, Pacifica) the default is 1 bp, and the approval the CLI asks for is that fee, not
   more. Everything a default attaches, what it costs and how to turn it off is stated in the README section "Builder
   codes and fees" and in what the install scripts print; `fee-disclosure.test.ts` fails when a default is not named there.
-  Change a default, the README table and that test together.
+  Change a default, the README section and that test together. The section sits at the end of the README, with the
+  Hyperliquid row as its table and the other defaults in one paragraph (owner's decision, 2026-12-07); the install
+  scripts link to its heading, so the heading keeps its name.
 - Binance is built from the current official docs.
 - ethers is a devDependency bundled into `dist` (`tsup.config.ts` `noExternal`), so consumers never install it or its
   pinned `ws`; published types use the local EIP-712 types in `core/types.ts`. Bundled licenses: `THIRD_PARTY_NOTICES.md`

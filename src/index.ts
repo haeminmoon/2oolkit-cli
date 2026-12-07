@@ -9,6 +9,7 @@ import { keySetupOffer, registerSetupCommand } from './commands/setup';
 import { attachProfileOption, setMissingKeysHandler } from './core/cli';
 import { EXCHANGES } from './exchanges/registry';
 import { installPipeGuard, installTerminalGuard } from './core/output';
+import { startUpdateCheck, updateNote } from './core/update';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { version } = require('../package.json') as { version: string };
@@ -39,13 +40,24 @@ export function buildProgram(): Command {
 
 /** Run the CLI with the arguments after the program name. `--version` (or `-V`) alone prints the version. */
 export async function main(args: string[]): Promise<void> {
+  // "a newer version is out": asked once a day beside the command, and only for a person at the terminal
+  const update = startUpdateCheck({ version, entry: require.main?.filename ?? process.argv[1] });
+  const note = async (always = false) => {
+    const lines = await updateNote(update, always);
+    if (lines.length) console.error(['', ...lines].join('\n'));
+  };
   if (args.length === 1 && (args[0] === '--version' || args[0] === '-V')) {
     console.log(version);
+    await note(true);
     return;
   }
   // keys that are missing when a command needs them: a person at the terminal is offered the registration page
   setMissingKeysHandler(keySetupOffer(version));
-  await buildProgram().parseAsync(args, { from: 'user' });
+  try {
+    await buildProgram().parseAsync(args, { from: 'user' });
+  } finally {
+    await note();
+  }
 }
 
 if (require.main === module) {

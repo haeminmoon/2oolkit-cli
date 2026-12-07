@@ -134,7 +134,11 @@ describe.skipIf(!enabled)('key registration page in headless Chrome', () => {
     expect(await evaluate(`document.getElementById('exchange').value`)).toBe('okx');
     expect(await evaluate(`document.getElementById('exchange').options.length`)).toBe(16);
     expect(await evaluate(`[document.getElementById('f-apiKey').type, document.getElementById('f-secretKey').type, document.getElementById('f-passphrase').type]`)).toEqual(['text', 'password', 'password']);
-    expect(await evaluate(`document.getElementById('lead').textContent`)).toContain(path.join(home, 'config.json'));
+    // where the keys go, in one plain sentence; which file is a hover away, not in the text
+    expect(await evaluate(`[document.getElementById('lead').textContent, document.getElementById('lead').title]`)).toEqual([
+      'Keys you enter are stored only on this computer, in a file that only you can read. They are never sent to an AI conversation or to any server.',
+      path.join(home, 'config.json'),
+    ]);
     // Only what the usual way to use the exchange needs: no environment switch, no host, and no "advanced" part.
     expect(await evaluate(`[!!document.getElementById('f-env'), !!document.getElementById('f-baseUrl'), !!document.getElementById('advanced'), !!document.getElementById('profile')]`)).toEqual([false, false, false, false]);
     // Nothing is registered yet: no list of accounts and no choice to make.

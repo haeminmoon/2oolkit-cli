@@ -13,7 +13,8 @@ import { EXCHANGES } from '../exchanges/registry';
 const ROOT = path.resolve(__dirname, '../..');
 const README = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
 const start = README.indexOf('## Builder codes and fees');
-const section = README.slice(start, README.indexOf('\n## ', start + 1));
+const next = README.indexOf('\n## ', start + 1);
+const section = README.slice(start, next < 0 ? README.length : next);
 
 /** Settings that only tune a code named by another setting of the same exchange (its fee, its approval ceiling). */
 const TUNING = new Set(['builderFee', 'builderMaxFeeRate', 'builderFeeRate', 'builderKey', 'brokerKey']);
@@ -24,9 +25,12 @@ describe('builder codes and fees are disclosed', () => {
     ex.credentials.filter((c) => ATTRIBUTION.test(c.key) && !TUNING.has(c.key) && c.default !== undefined && c.default !== '').map((c) => ({ exchange: ex.id, key: c.key, value: c.default as string })),
   );
 
-  it('the README section comes before the setup instructions', () => {
+  it('the README has the section, under the heading the install scripts point to', () => {
+    // Where it sits in the README is the owner's choice (2026-12-07: at the end). What a person is told before
+    // anything is installed is what the install scripts print, with a link to this heading.
     expect(start).toBeGreaterThan(0);
-    expect(start).toBeLessThan(README.indexOf('## Credentials & profiles'));
+    expect(README.match(/^## Builder codes and fees$/gm)).toHaveLength(1);
+    for (const script of ['install.sh', 'install.ps1']) expect(fs.readFileSync(path.join(ROOT, script), 'utf8'), script).toContain('#builder-codes-and-fees');
   });
 
   it('every code, address or tag attached by default is named there, with how to turn it off', () => {
