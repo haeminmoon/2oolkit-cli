@@ -38,7 +38,7 @@ export interface FieldInfo {
   description: string;
   kind: FieldKind;
   required: boolean;
-  /** Shown up front; the rest sits under "advanced settings". */
+  /** Shown for every account. Any other setting is shown only where it holds a value; it is set in a terminal (`2oolkit config set`). */
   main: boolean;
   default?: string;
 }
@@ -86,19 +86,26 @@ export function fieldKind(spec: CredentialSpec): FieldKind {
 }
 
 /**
- * Optional settings that still belong up front, because the usual way to use the exchange needs them: where "one of
- * two keys" is required no single key is marked `required` (Binance HMAC secret vs. PEM key, Pacifica account key vs.
- * agent key), and a Hyperliquid API wallet needs the account address next to its key.
+ * Optional settings that still belong on the page, because the usual way to use the exchange needs them — what the
+ * steps of the exchange's `KeyHelp` tell a person to copy: where "one of two keys" is required no single key is
+ * marked `required` (Binance HMAC secret, Pacifica account key vs. agent key and the account address that goes with
+ * an agent key), a Hyperliquid API wallet needs the account address next to its key, a GRVT key belongs to one
+ * trading account, and an Arcus key comes with its public key and the wallet address.
  */
 export const MAIN_OPTIONAL: Record<string, string[]> = {
+  arcus: ['secretKey', 'apiKey', 'address'],
   binance: ['secretKey'],
+  grvt: ['subAccountId'],
   hyperliquid: ['walletAddress'],
-  pacifica: ['privateKey', 'agentPrivateKey'],
+  pacifica: ['privateKey', 'account', 'agentPrivateKey'],
 };
 
 /**
- * Up front: every required setting, the ones listed in MAIN_OPTIONAL, and — for an exchange that marks no secret as
+ * On the page: every required setting, the ones listed in MAIN_OPTIONAL, and — for an exchange that marks no secret as
  * required and is not listed there — every secret, since one of them is needed and which one is the user's choice.
+ * There is no "advanced" part (owner's decision, 2026-12-07: the page stays simple): environment switches, hosts,
+ * fee codes and alternative key formats are set in a terminal, and the page shows such a setting only once it holds
+ * a value.
  */
 export function isMainField(ex: ExchangeModule, spec: CredentialSpec): boolean {
   if (spec.required) return true;

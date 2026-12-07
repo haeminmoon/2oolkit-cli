@@ -67,8 +67,8 @@ and no fee.
 | QFEX | Builder code `cb07663a-bcf5-49c5-acc2-96f5d5b062de` on trading sessions. | No extra fee: QFEX shares its own trading fee with the builder. Builder attribution takes the place of referral rebates on those trades. | `2oolkit config set qfex builderCode none` |
 | GRVT | Broker tag `2OOLKIT` on orders (attribution only). | Nothing | `2oolkit config set grvt broker none` |
 
-The same defaults apply through `2oolkit mcp` (turn them off on the key registration page, under the exchange's
-advanced settings) and the library clients: `HyperliquidClient` options `builder: null`,
+The same defaults apply through `2oolkit mcp` (turn them off with the `2oolkit config set` line of the table, in a
+terminal) and the library clients: `HyperliquidClient` options `builder: null`,
 `referralCode: null`, `autoSetup: false`; `QfexClient` `builderCode: null`; `GrvtClient` `broker: ''`; `PacificaClient`
 attaches a code only when you pass `builderCode`. The dry-run preview of a Hyperliquid order names the builder, the fee
 and the one-time setup before anything is sent.

@@ -49,6 +49,18 @@ select:focus, input:focus, button:focus-visible, summary:focus-visible { outline
 .help a { color:var(--accent); }
 .help a.go { display:inline-block; padding:7px 12px; border:1px solid var(--accent); border-radius:8px; text-decoration:none; font-weight:600; margin:0 12px 6px 0; }
 .help-signup { margin-top:8px; padding-top:10px; border-top:1px solid var(--line); }
+.accounts { margin-top:16px; }
+.accounts-title { font-weight:600; margin-bottom:6px; }
+.acct { display:flex; gap:10px; align-items:baseline; width:100%; text-align:left; margin:0 0 6px; padding:10px 12px; }
+.acct.on { border-color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent); }
+.acct .name { font-weight:600; flex:0 0 auto; }
+.acct .id { color:var(--muted); font-size:13px; flex:1 1 auto; min-width:0; overflow-wrap:anywhere; }
+.acct .st { font-size:13px; flex:0 0 auto; }
+.acct .st.ok { color:var(--ok); }
+.acct .st.bad { color:var(--warn); }
+button.link { border:0; background:none; color:var(--accent); padding:4px 0; }
+button.link.on { font-weight:600; }
+.form-title { font-size:16px; margin:20px 0 0; }
 details { margin-top:18px; }
 summary { cursor:pointer; color:var(--muted); }
 .actions { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:20px; }
@@ -72,9 +84,11 @@ button:disabled { opacity:.55; cursor:default; }
   <p class="lead" id="lead"></p>
   <div id="app" class="hidden">
     <div class="card">
-      <div class="row">
-        <div><label for="exchange" id="l-exchange"></label><select id="exchange"></select></div>
-        <div><label for="profile" id="l-profile"></label><select id="profile"></select></div>
+      <div><label for="exchange" id="l-exchange"></label><select id="exchange"></select></div>
+      <div class="accounts hidden" id="accounts">
+        <div class="accounts-title" id="accounts-title"></div>
+        <div id="account-list"></div>
+        <button class="link" id="add-account" type="button"></button>
       </div>
       <div class="field hidden" id="new-profile-row">
         <label for="new-profile" id="l-new-profile"></label>
@@ -85,10 +99,10 @@ button:disabled { opacity:.55; cursor:default; }
         <summary id="help-summary"></summary>
         <ol id="help-steps"></ol>
         <div class="help-links"><a class="go hidden" id="help-manage" target="_blank" rel="noopener noreferrer"></a><a class="hidden" id="help-guide" target="_blank" rel="noopener noreferrer"></a></div>
-        <div class="help-signup hidden" id="help-signup-row"><span id="help-signup-q"></span> <a id="help-signup" target="_blank" rel="noopener noreferrer"></a><div class="state hidden" id="help-partner"></div></div>
+        <div class="help-signup hidden" id="help-signup-row"><span id="help-signup-q"></span> <a id="help-signup" target="_blank" rel="noopener noreferrer"></a><span class="badge hidden" id="help-partner"></span></div>
       </details>
+      <h2 class="form-title hidden" id="form-title"></h2>
       <div id="fields"></div>
-      <details id="advanced" class="hidden"><summary id="advanced-summary"></summary><div id="advanced-fields"></div></details>
       <div class="tip"><strong id="tip-title"></strong><span id="tip-body"></span> <a id="docs" target="_blank" rel="noopener noreferrer"></a></div>
       <div class="actions">
         <button class="primary" id="save" type="button"></button>
@@ -111,17 +125,17 @@ button:disabled { opacity:.55; cursor:default; }
       lead_keychain: '여기에 입력한 키는 이 컴퓨터의 macOS 키체인에만 저장됩니다. Claude와의 대화나 외부 서버로 보내지 않습니다.',
       lead_dpapi: '여기에 입력한 키는 이 컴퓨터에만, 지금 로그인한 Windows 계정으로 암호화되어 저장됩니다. Claude와의 대화나 외부 서버로 보내지 않습니다.',
       lead_file: '여기에 입력한 키는 이 컴퓨터의 설정 파일({path}, 본인만 읽을 수 있음)에만 저장됩니다. Claude와의 대화나 외부 서버로 보내지 않습니다.',
-      exchange: '거래소', account: '계정', default_account: '기본 계정', new_account: '+ 새 계정 추가',
+      exchange: '거래소', default_account: '기본 계정', new_account: '+ 새 계정 추가', new_account_title: '새 계정',
+      accounts: '등록된 계정', acct_ready: '사용 가능', acct_missing: '필수 항목 부족: {keys}', acct_items: '저장된 항목 {n}개',
       new_account_name: '새 계정 이름', new_account_hint: '영문 소문자, 숫자, -, _ 만 쓸 수 있습니다. 예: sub1',
       bad_account_name: '계정 이름은 영문 소문자나 숫자로 시작하고, 영문 소문자·숫자·-·_ 로 32자까지 쓸 수 있습니다.',
       required: '필수', stored: '저장됨', stored_replace: '저장됨 · 새로 입력하면 교체됩니다', not_set: '아직 없음',
       from_env: '환경변수 값이 우선 적용되고 있습니다', default_value: '기본값: {v}', current_id: '현재 저장된 키: {v}',
       chars: '{n}자', lines: '여러 줄 키 {n}줄',
-      advanced: '고급 설정 (대부분 비워둬도 됩니다)',
       tip_title: 'API 키를 만들 때', tip_body: '조회와 주문 권한만 켜고 출금 권한은 끄세요. 가능하면 IP 제한도 거세요.', docs: '개발자용 API 문서',
       help_summary: '{name} 키가 아직 없나요? 만드는 방법', help_manage: '{name}에서 키 만들기', help_guide: '{name} 공식 안내 보기',
       help_signup_q: '{name} 계정이 없다면', help_signup: '{name} 가입하기',
-      help_partner: '2oolkit 파트너 링크입니다. 이 링크로 가입하면 2oolkit이 추천 보상을 받습니다.',
+      help_partner: '파트너 링크',
       save: '저장', saving: '저장 중…', saved_ok: '저장했습니다: {keys}', cleared_ok: '지웠습니다: {keys}', nothing: '입력한 값이 없습니다.',
       ready: '필수 항목이 모두 등록됐습니다. 아래 완료를 누른 뒤, 하던 곳(Claude 또는 터미널)으로 돌아가세요.', missing: '아직 없는 필수 항목: {keys}',
       failed: '저장하지 못했습니다 — {key}: {message}',
@@ -136,17 +150,17 @@ button:disabled { opacity:.55; cursor:default; }
       lead_keychain: 'Keys entered here are stored only in the macOS Keychain of this computer. They are not sent to your conversation with Claude or to any outside server.',
       lead_dpapi: 'Keys entered here are stored only on this computer, encrypted for the Windows account that is signed in. They are not sent to your conversation with Claude or to any outside server.',
       lead_file: 'Keys entered here are stored only in the settings file on this computer ({path}, readable by you alone). They are not sent to your conversation with Claude or to any outside server.',
-      exchange: 'Exchange', account: 'Account', default_account: 'Default account', new_account: '+ Add another account',
+      exchange: 'Exchange', default_account: 'Default account', new_account: '+ Add another account', new_account_title: 'New account',
+      accounts: 'Registered accounts', acct_ready: 'ready', acct_missing: 'missing: {keys}', acct_items: '{n} items stored',
       new_account_name: 'New account name', new_account_hint: 'Lowercase letters, digits, - and _ only. Example: sub1',
       bad_account_name: 'An account name starts with a lowercase letter or digit and may use lowercase letters, digits, - and _ (up to 32 characters).',
       required: 'required', stored: 'Stored', stored_replace: 'Stored · typing a new value replaces it', not_set: 'Not set yet',
       from_env: 'An environment variable currently overrides this', default_value: 'Default: {v}', current_id: 'Currently stored key: {v}',
       chars: '{n} characters', lines: 'multi-line key, {n} lines',
-      advanced: 'Advanced settings (usually left empty)',
       tip_title: 'When you create the API key', tip_body: 'Enable reading and trading only, and leave withdrawals off. Add an IP restriction if you can.', docs: 'API documentation (for developers)',
       help_summary: 'No {name} key yet? How to get one', help_manage: 'Create the key at {name}', help_guide: 'Read the guide by {name}',
       help_signup_q: 'No {name} account?', help_signup: 'Sign up at {name}',
-      help_partner: 'This is a 2oolkit partner link: 2oolkit earns a referral reward when you sign up through it.',
+      help_partner: 'partner link',
       save: 'Save', saving: 'Saving…', saved_ok: 'Saved: {keys}', cleared_ok: 'Cleared: {keys}', nothing: 'Nothing was entered.',
       ready: 'Every required item is registered. Press Done below, then go back to where you were (Claude or the terminal).', missing: 'Required items still missing: {keys}',
       failed: 'Could not save — {key}: {message}',
@@ -185,6 +199,9 @@ button:disabled { opacity:.55; cursor:default; }
 
   var state = null;      // answer of /api/state
   var status = null;     // answer of /api/profile for the selection
+  var selected = 'default'; // the account whose settings are shown: a profile name, or NEW
+  var statuses = {};     // profile name -> answer of /api/profile, for the registered accounts of the exchange shown
+  var turns = 0;         // a later choice of exchange makes the answers to an earlier one stale
   var inputs = {};       // key -> { input, field, kind }
   var raw = {};          // key -> pasted multi-line value, kept exactly
   var expiresAt = 0;
@@ -232,8 +249,7 @@ button:disabled { opacity:.55; cursor:default; }
     return state.exchanges.filter(function (x) { return x.id === $('exchange').value; })[0];
   }
   function currentProfile() {
-    var v = $('profile').value;
-    return v === NEW ? $('new-profile').value.trim() : v;
+    return selected === NEW ? $('new-profile').value.trim() : selected;
   }
   function profileLabel(name) { return name === 'default' ? t('default_account') : name; }
 
@@ -249,24 +265,63 @@ button:disabled { opacity:.55; cursor:default; }
     if (selected && state.exchanges.some(function (x) { return x.id === selected; })) sel.value = selected;
   }
 
-  function fillProfiles(selected) {
+  function storedProfiles(x) {
+    return x.profiles.filter(function (p) { return p.stored; });
+  }
+
+  // Which account is shown: the one asked for, else the first that is registered, else the default one.
+  function pickProfile(wanted) {
     var x = currentExchange();
-    var sel = $('profile');
-    sel.textContent = '';
-    x.profiles.forEach(function (p) {
-      var o = el('option', '', profileLabel(p.name) + (p.stored ? '  ✓' : ''));
-      o.value = p.name;
-      sel.appendChild(o);
+    var stored = storedProfiles(x);
+    if (wanted && x.profiles.some(function (p) { return p.name === wanted; })) selected = wanted;
+    else if (wanted && wanted !== 'default' && NAME.test(wanted)) {
+      selected = NEW;
+      $('new-profile').value = wanted;
+    } else selected = stored.length ? stored[0].name : 'default';
+  }
+
+  // What tells one registered account from another: a key identifier by its ends, else a plain setting it holds.
+  function accountLine(x, st) {
+    if (!st) return '';
+    var ids = [];
+    var plain = [];
+    var held = 0;
+    x.fields.forEach(function (field) {
+      var f = st.fields[field.key];
+      if (!f) return;
+      if (f.source === 'config' || f.source === 'keychain' || f.source === 'dpapi') held += 1;
+      if (f.shown === undefined || field.kind === 'secret') return;
+      if (field.kind === 'id') ids.push(field.key + ' ' + f.shown);
+      else if (field.main && f.source === 'config') plain.push(field.key + ' ' + f.shown);
     });
-    var add = el('option', '', t('new_account'));
-    add.value = NEW;
-    sel.appendChild(add);
-    if (selected && x.profiles.some(function (p) { return p.name === selected; })) sel.value = selected;
-    else if (selected && selected !== 'default' && NAME.test(selected)) {
-      sel.value = NEW;
-      $('new-profile').value = selected;
-    }
-    $('new-profile-row').classList.toggle('hidden', sel.value !== NEW);
+    return ids[0] || plain[0] || t('acct_items', { n: held });
+  }
+
+  function renderAccounts() {
+    var x = currentExchange();
+    var stored = storedProfiles(x);
+    var list = $('account-list');
+    list.textContent = '';
+    stored.forEach(function (p) {
+      var st = statuses[p.name];
+      var row = el('button', 'acct' + (selected === p.name ? ' on' : ''));
+      row.type = 'button';
+      row.setAttribute('aria-pressed', selected === p.name ? 'true' : 'false');
+      row.setAttribute('data-profile', p.name);
+      row.appendChild(el('span', 'name', profileLabel(p.name)));
+      row.appendChild(el('span', 'id', accountLine(x, st)));
+      if (st) row.appendChild(el('span', 'st ' + (st.ready ? 'ok' : 'bad'), st.ready ? t('acct_ready') : t('acct_missing', { keys: st.missing.join(', ') })));
+      row.addEventListener('click', function () { choose(p.name); });
+      list.appendChild(row);
+    });
+    // Nothing registered yet: no list and no choice to make, only the fields of the first account.
+    $('accounts').classList.toggle('hidden', stored.length === 0 && selected !== NEW);
+    $('accounts-title').classList.toggle('hidden', stored.length === 0);
+    $('add-account').classList.toggle('on', selected === NEW);
+    $('new-profile-row').classList.toggle('hidden', selected !== NEW);
+    var title = $('form-title');
+    title.textContent = selected === NEW ? t('new_account_title') : profileLabel(selected);
+    title.classList.toggle('hidden', stored.length === 0 && selected !== NEW);
   }
 
   function stateText(field, st, typed) {
@@ -369,23 +424,14 @@ button:disabled { opacity:.55; cursor:default; }
     inputs = {};
     raw = {};
     var main = $('fields');
-    var extra = $('advanced-fields');
     main.textContent = '';
-    extra.textContent = '';
-    var extras = 0;
-    var opened = false;    // something is stored under "advanced": show it rather than hide it
     x.fields.forEach(function (field) {
       var st = status && status.fields[field.key];
-      var node = renderField(field);
-      if (field.main) main.appendChild(node);
-      else {
-        extra.appendChild(node);
-        extras += 1;
-        if (st && (st.source === 'config' || st.source === 'keychain' || st.source === 'dpapi')) opened = true;
-      }
+      // Up front: what the usual way to use the exchange needs. Any other setting appears only when it holds a value
+      // (stored, or overridden by an environment variable), so that nothing in effect is out of sight.
+      var held = !!st && (st.source === 'config' || st.source === 'keychain' || st.source === 'dpapi' || st.source === 'env');
+      if (field.main || held) main.appendChild(renderField(field));
     });
-    $('advanced').classList.toggle('hidden', extras === 0);
-    $('advanced').open = opened;
     renderHelp(x);
     var link = $('docs');
     if (x.docs && x.docs[0] && /^https:\/\//.test(x.docs[0])) {
@@ -393,22 +439,51 @@ button:disabled { opacity:.55; cursor:default; }
       link.textContent = t('docs');
       link.classList.remove('hidden');
     } else link.classList.add('hidden');
-    var name = $('profile').value;
-    var known = x.profiles.filter(function (p) { return p.name === name; })[0];
+    var known = x.profiles.filter(function (p) { return p.name === selected; })[0];
     $('remove').classList.toggle('hidden', !known || !known.stored);
   }
 
   function loadProfile() {
     var x = currentExchange();
-    var profile = $('profile').value;
+    var profile = selected;
     status = null;
     if (profile === NEW) {
       renderFields();
       return Promise.resolve();
     }
+    if (statuses[profile]) {
+      status = statuses[profile];
+      renderFields();
+      return Promise.resolve();
+    }
     return api('/api/profile?exchange=' + encodeURIComponent(x.id) + '&profile=' + encodeURIComponent(profile)).then(function (data) {
+      if (currentExchange().id !== x.id || selected !== profile) return; // another choice was made meanwhile
       status = data.status;
       renderFields();
+    });
+  }
+
+  function choose(name) {
+    showMessage([], '');
+    selected = name;
+    renderAccounts();
+    loadProfile().catch(fail);
+    if (name === NEW) $('new-profile').focus();
+  }
+
+  // The registered accounts of the exchange that is selected, then the settings of one of them.
+  function showExchange(wanted) {
+    var x = currentExchange();
+    var turn = ++turns;
+    var found = {};
+    return Promise.all(storedProfiles(x).map(function (p) {
+      return api('/api/profile?exchange=' + encodeURIComponent(x.id) + '&profile=' + encodeURIComponent(p.name)).then(function (data) { found[p.name] = data.status; });
+    })).then(function () {
+      if (turn !== turns) return;
+      statuses = found;
+      pickProfile(wanted);
+      renderAccounts();
+      return loadProfile();
     });
   }
 
@@ -416,8 +491,7 @@ button:disabled { opacity:.55; cursor:default; }
     return api('/api/state').then(function (data) {
       state = data;
       fillExchanges(exchange);
-      fillProfiles(profile);
-      return loadProfile();
+      return showExchange(profile);
     });
   }
 
@@ -428,7 +502,8 @@ button:disabled { opacity:.55; cursor:default; }
   }
 
   function busy(on) {
-    ['save', 'finish', 'remove', 'exchange', 'profile'].forEach(function (id) { $(id).disabled = on; });
+    ['save', 'finish', 'remove', 'exchange', 'add-account'].forEach(function (id) { $(id).disabled = on; });
+    Array.prototype.forEach.call(document.querySelectorAll('.acct'), function (row) { row.disabled = on; });
     $('save').textContent = on ? t('saving') : t('save');
   }
 
@@ -440,7 +515,7 @@ button:disabled { opacity:.55; cursor:default; }
   function save() {
     var x = currentExchange();
     var profile = currentProfile();
-    if ($('profile').value === NEW && !NAME.test(profile)) {
+    if (selected === NEW && !NAME.test(profile)) {
       showMessage([{ text: t('bad_account_name') }], 'bad');
       $('new-profile').focus();
       return;
@@ -475,12 +550,12 @@ button:disabled { opacity:.55; cursor:default; }
 
   function removeAll() {
     var x = currentExchange();
-    var profile = $('profile').value;
+    var profile = selected;
     if (profile === NEW) return;
     if (!window.confirm(t('remove_confirm', { name: x.name + ' / ' + profileLabel(profile) }))) return;
     busy(true);
     api('/api/remove', { exchange: x.id, profile: profile }).then(function () {
-      return reloadState(x.id, 'default').then(function () { showMessage([{ text: t('removed'), kind: 'ok' }], ''); });
+      return reloadState(x.id).then(function () { showMessage([{ text: t('removed'), kind: 'ok' }], ''); });
     }).catch(fail).then(function () { busy(false); });
   }
 
@@ -504,35 +579,28 @@ button:disabled { opacity:.55; cursor:default; }
     state = data;
     $('lead').textContent = t(data.store.backend === 'keychain' ? 'lead_keychain' : data.store.backend === 'dpapi' ? 'lead_dpapi' : 'lead_file', { path: data.store.path });
     $('l-exchange').textContent = t('exchange');
-    $('l-profile').textContent = t('account');
+    $('accounts-title').textContent = t('accounts');
+    $('add-account').textContent = t('new_account');
     $('l-new-profile').textContent = t('new_account_name');
     $('new-profile-hint').textContent = t('new_account_hint');
-    $('advanced-summary').textContent = t('advanced');
     $('tip-title').textContent = t('tip_title');
     $('tip-body').textContent = t('tip_body');
     $('save').textContent = t('save');
     $('finish').textContent = t('finish');
     $('remove').textContent = t('remove');
     fillExchanges(data.preselect && data.preselect.exchange);
-    fillProfiles(data.preselect && data.preselect.profile);
     $('exchange').addEventListener('change', function () {
       showMessage([], '');
-      fillProfiles('default');
-      loadProfile().catch(fail);
+      showExchange().catch(fail);
     });
-    $('profile').addEventListener('change', function () {
-      showMessage([], '');
-      $('new-profile-row').classList.toggle('hidden', $('profile').value !== NEW);
-      loadProfile().catch(fail);
-      if ($('profile').value === NEW) $('new-profile').focus();
-    });
+    $('add-account').addEventListener('click', function () { choose(NEW); });
     $('save').addEventListener('click', save);
     $('remove').addEventListener('click', removeAll);
     $('finish').addEventListener('click', finish);
     $('app').classList.remove('hidden');
     tick();
     setInterval(tick, 15000);
-    return loadProfile();
+    return showExchange(data.preselect && data.preselect.profile);
   }).catch(fail);
 })();
 </script>

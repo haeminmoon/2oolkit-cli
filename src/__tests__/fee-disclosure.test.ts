@@ -48,8 +48,9 @@ describe('builder codes and fees are disclosed', () => {
     expect(section).toMatch(/partner \(referral\) link.*referral reward/s);
     // next to the link, in both languages
     const page = fs.readFileSync(path.join(ROOT, 'src/setup/page.ts'), 'utf8');
-    expect(page).toContain('help_partner: \'2oolkit 파트너 링크입니다. 이 링크로 가입하면 2oolkit이 추천 보상을 받습니다.\'');
-    expect(page).toContain('help_partner: \'This is a 2oolkit partner link: 2oolkit earns a referral reward when you sign up through it.\'');
+    // on the page a short tag next to the link; what it means is said here, in the README
+    expect(page).toContain('help_partner: \'파트너 링크\'');
+    expect(page).toContain('help_partner: \'partner link\'');
     expect(page).toMatch(/partner\.classList\.toggle\('hidden', !\(help\.signup && help\.signup\.partner\)\)/);
   });
 

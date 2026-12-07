@@ -164,8 +164,9 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   `page.ts`): the exchange's own key page and guide, the steps, and where to sign up — open while a required item is
   missing. Addresses reach the page only as plain `https` (`pageHelp`), must be on the exchange's own hosts
   (`key-help.test.ts`) and were read on the exchange's site, not written from memory; a step that could not be
-  confirmed there stays general. A sign-up link that is 2oolkit's partner link carries `partner: true`: the page says
-  so next to it and the README lists it (`fee-disclosure.test.ts`).
+  confirmed there stays general. A sign-up link that is 2oolkit's partner link carries `partner: true`: the page puts
+  a short tag next to it ("partner link" — the owner wanted no sentence there) and the README says what that means
+  and lists the links (`fee-disclosure.test.ts`).
 - Keys that are missing when a command needs them (`MissingCredentialsError`): a person at a terminal is asked and
   shown this page on that exchange and account, and the command they typed then goes on (`keySetupOffer`, set by the
   CLI entry only; never for `--json`, a pipe, an AI tool's child process, CI or a test); an AI tool is told to offer
@@ -178,8 +179,16 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   `requireCredentials` for a fixed list, `missingCredentials` (`core/config.ts`) where the requirement is one of two
   keys or depends on the login method, and the error itself, without a profile, in a client that finds out only when
   an operation signs (Arcus, Pacifica) — `action` fills in the account in use.
-- Which fields are shown up front is `isMainField` in `forms.ts`: required ones, plus `MAIN_OPTIONAL` for exchanges
-  where "one of two keys" is needed. A new exchange with such a choice gets an entry there.
+- The page stays simple (owner's decision, 2026-12-07). Which settings it offers is `isMainField` in `forms.ts`:
+  required ones, plus `MAIN_OPTIONAL` — what the steps of the exchange's `KeyHelp` tell a person to copy (one of two
+  keys, the account address or id that goes with a key). There is no "advanced" part: environment switches, hosts,
+  fee codes and alternative key formats are set in a terminal, and the page shows such a setting only where it holds
+  a value (stored, or overridden by an environment variable), so nothing in effect is out of sight. A new exchange
+  whose steps name an optional setting gets an entry in `MAIN_OPTIONAL`.
+- For the exchange that is selected the page lists its registered accounts (`renderAccounts`): the account's name,
+  what tells it from the others (a key identifier by its ends through `maskId`, else a plain setting — never a
+  secret), and whether a required item is missing; a click shows that account. With nothing registered there is no
+  list and no choice: the fields are those of the default account.
 
 ### Bots (`src/bot/`, `commands/bot.ts`)
 - The strategies are not in this repository. They are in the bot runtime: one executable per platform that contains

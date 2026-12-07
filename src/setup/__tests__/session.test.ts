@@ -127,13 +127,15 @@ describe('key registration session', () => {
     expect(okx.fields.slice(0, 4).map((f: { key: string; kind: string; required: boolean }) => `${f.key}:${f.kind}:${f.required}`)).toEqual(['apiKey:id:true', 'secretKey:secret:true', 'passphrase:secret:true', 'env:setting:false']);
     expect(state.expiresAt).toBeGreaterThan(Date.now());
 
-    // What is shown up front: required settings, plus the key a "one of two" exchange is normally used with.
+    // What is on the page: required settings, plus what the usual way to use the exchange needs. Nothing else is offered.
     const main = (id: string) => state.exchanges.find((x: { id: string }) => x.id === id).fields.filter((f: { main: boolean }) => f.main).map((f: { key: string }) => f.key);
     expect(main('okx')).toEqual(['apiKey', 'secretKey', 'passphrase']);
     expect(main('binance')).toEqual(['apiKey', 'secretKey']);
     expect(main('hyperliquid')).toEqual(['privateKey', 'walletAddress']);
-    expect(main('pacifica')).toEqual(['privateKey', 'agentPrivateKey']);
-    expect(main('arcus')).toEqual(['secretKey', 'walletPrivateKey']); // nothing required, not listed: every secret
+    expect(main('pacifica')).toEqual(['privateKey', 'account', 'agentPrivateKey']); // an agent key signs for an account address
+    expect(main('arcus')).toEqual(['secretKey', 'apiKey', 'address']); // what the key page of the exchange hands out
+    expect(main('grvt')).toEqual(['apiKey', 'apiSecret', 'subAccountId']); // a key belongs to one trading account
+    expect(main('variational')).toEqual(['apiSecret']);
     expect(main('lighter')).toEqual(['apiPrivateKey', 'accountIndex', 'apiKeyIndex']);
     for (const x of state.exchanges) expect(main(x.id).length, x.id).toBeGreaterThan(0);
     for (const [id, keys] of Object.entries(MAIN_OPTIONAL)) for (const key of keys) expect(findExchange(id)!.credentials.some((c) => c.key === key), `${id}.${key}`).toBe(true);
