@@ -1,4 +1,4 @@
-import { spawn } from 'child_process';
+import { spawn, spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { Command, InvalidArgumentError } from 'commander';
@@ -32,7 +32,9 @@ import {
 import { deleteBot, findBot, listBots, loadBot, saveBot, suggestBotName, type BotDefinition } from '../bot/store';
 import { EXCHANGES } from '../exchanges/registry';
 import { openInBrowser, type BrowserOpener } from '../setup/browser';
+import { writePrivateFile } from '../core/files';
 import { describeChanges } from '../setup/launcher';
+import { manualLines } from './setup';
 import { startSetupSession } from '../setup/session';
 
 export interface BotCommandDeps {
@@ -180,6 +182,31 @@ function startNote(strategy: StrategyInfo): string | undefined {
   if (strategy.kind === 'trading') return 'this starts automated trading with real orders on the accounts above';
   if (strategy.accounts.length) return `the catalog calls this a ${strategy.kind}, but it is given the keys of the accounts above and can place real orders with them`;
   return undefined;
+}
+
+/** What a change does to a bot's settings, by name: set (new or another value) and removed. Values are settings, never keys. */
+export function settingChanges(before: Record<string, string>, after: Record<string, string>): { set: Record<string, string>; removed: string[] } {
+  const set = Object.fromEntries(Object.entries(after).filter(([name, value]) => before[name] !== value));
+  return { set, removed: Object.keys(before).filter((name) => !(name in after)) };
+}
+
+const otherStrategy = (def: BotDefinition, given: string) =>
+  new ActionableError(`bot ${def.name} runs ${def.strategy}; the text names ${normalizeStrategyId(given)}`, `a bot keeps its strategy — make another bot for another one: 2oolkit bot create <name> -s ${normalizeStrategyId(given)}`);
+
+/**
+ * A bot's settings as a person edits them: the text of a setting file. The strategy and the accounts are said in
+ * comment lines — they are not changed here — and no key is in it.
+ */
+export function settingsText(def: BotDefinition): string {
+  const accounts = Object.entries(def.accounts).map(([slot, a]) => `${slot}=${a.profile}`);
+  return [
+    `# Settings of bot ${def.name} (strategy ${def.strategy}). One NAME=value per line; a line that is removed removes the setting.`,
+    `# Keys are not here and are not taken from here: they come from the account${accounts.length ? ` (${accounts.join(', ')})` : ''}.`,
+    ...Object.keys(def.settings)
+      .sort()
+      .map((name) => `${name}=${def.settings[name]}`),
+    '',
+  ].join('\n');
 }
 
 export function registerBotCommands(program: Command, deps: BotCommandDeps = { modules: EXCHANGES }): void {
@@ -474,7 +501,7 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
         process.once('SIGINT', onSignal);
         process.once('SIGTERM', onSignal);
         // Progress goes to stderr; the address appears only when the person has to open it by hand.
-        const manual = () => console.error(`Open this address in a browser on this machine (it stops working when the page closes):\n  ${session.url}`);
+        const manual = () => console.error(manualLines(session.url, session.port));
         if (opts.open) {
           try {
             await (deps.openBrowser ?? openInBrowser)(session.url);
@@ -488,28 +515,113 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
         process.off('SIGINT', onSignal);
         process.off('SIGTERM', onSignal);
         const lines = describeChanges(summary);
-        const ending = summary.reason === 'expired' ? `The page closed after ${opts.timeout} minutes without activity. ` : '';
+        const ending = summary.reason === 'expired' ? `The page closed after ${opts.timeout} min without activity. ` : '';
         if (!lines.length) return `${ending}Nothing was changed.`;
         const started = (summary.bots ?? []).filter((b) => b.what !== 'removed').map((b) => `2oolkit bot start ${b.name} --yes`);
         return `${ending}Changes:\n${lines.map((l) => `  ${l}`).join('\n')}${started.length ? `\nNothing was started. To start: ${started.join('  /  ')}` : ''}`;
       }),
     );
 
+  readCommand(bot, 'settings <name>', 'Print a bot’s settings as the text of a setting file (no key is in it): to read them, keep them, or give them back with `bot set --settings-file`')
+    .action(
+      action((name: string, opts: OutputOptions) => {
+        const def = loadBot(name);
+        if (isJson(opts)) return { name: def.name, strategy: def.strategy, accounts: def.accounts, settings: def.settings };
+        process.stdout.write(settingsText(def));
+        return undefined;
+      }),
+    );
+
+  bot
+    .command('edit <name>')
+    .description('Edit a bot’s settings in your editor ($VISUAL or $EDITOR; vi when neither is set): save and close to apply. For a machine without a browser — on one with a screen, `2oolkit bot setup` shows the same on a page')
+    .action(
+      action(async (name: string) => {
+        const def = loadBot(name);
+        const { catalog, bots } = context();
+        if (!process.stdin.isTTY || !process.stdout.isTTY) throw new ActionableError('bot edit opens an editor and needs a terminal', `without one: 2oolkit bot set ${name} --set NAME=VALUE, or --settings-file <setting.env>`);
+        const editor = process.env.VISUAL || process.env.EDITOR || (process.platform === 'win32' ? 'notepad' : 'vi');
+        // In the bot's own folder, which only this user reads; removed again whatever happens.
+        const file = path.join(botDir(name), 'settings.edit.env');
+        const before = settingsText(def);
+        writePrivateFile(file, before);
+        let after: string;
+        try {
+          // The editor is the person's own choice and may carry options ("code -w"); the file is handed over as an argument, never as part of that text.
+          const ran = process.platform === 'win32' ? spawnSync(editor, [file], { stdio: 'inherit', shell: true }) : spawnSync('/bin/sh', ['-c', `${editor} "$1"`, 'sh', file], { stdio: 'inherit' });
+          if (ran.error || ran.status !== 0) throw new ActionableError(`the editor (${editor}) did not end normally; nothing was changed`, 'set another one: EDITOR=nano 2oolkit bot edit ' + name);
+          after = fs.readFileSync(file, 'utf8');
+        } finally {
+          fs.rmSync(file, { force: true });
+        }
+        if (after === before || after.trim() === '') return 'Nothing was changed.';
+        const text = settingsFromFile(after);
+        if (text.strategy && normalizeStrategyId(text.strategy) !== def.strategy) throw otherStrategy(def, text.strategy);
+        const plan = planBot({ strategy: def.strategy, settings: text.settings }, { catalog, modules, bots, current: { ...def, settings: {} } });
+        if (plan.needs.length) throw needsError(plan);
+        const changes = settingChanges(def.settings, plan.settings);
+        if (!Object.keys(changes.set).length && !changes.removed.length) return text.leftOut.length ? `Nothing was changed (not taken: ${text.leftOut.join(', ')} — keys come from the account).` : 'Nothing was changed.';
+        const next: BotDefinition = { ...def, settings: plan.settings, updatedAt: new Date().toISOString() };
+        saveBot(next);
+        writeSettingsFile(next);
+        return {
+          changed: true,
+          name,
+          set: changes.set,
+          removed: changes.removed,
+          ...(text.leftOut.length ? { notTaken: `${text.leftOut.join(', ')} — keys come from the account` } : {}),
+          note: botStatus(name).state === 'running' ? 'the bot is running: it reads the new settings at its next checkpoint' : `start it with \`2oolkit bot start ${name} --yes\``,
+        };
+      }),
+    );
+
+  writeCommand(bot, 'copy <name> <new-name>', 'Make another bot from one that exists — same strategy, accounts and settings — to run it on another symbol: change what differs with --set')
+    .option('--set <NAME=VALUE>', 'a setting that differs in the copy (repeatable)', pair('<NAME>=<VALUE>', /^[A-Za-z0-9_]+$/))
+    .option('--unset <NAME>', 'a setting the copy does not get (repeatable)', collect)
+    .option('-a, --account <slot=profile>', 'another account for a slot (repeatable)', pair('<slot>=<profile>', /^[a-z0-9-]+$/))
+    .action(
+      action((name: string, newName: string, opts: WriteOpts & { set?: Record<string, string>; unset?: string[]; account?: Record<string, string> }) => {
+        const from = loadBot(name);
+        const { runtime, catalog, bots } = context();
+        const target = validateBotName(newName);
+        if (findBot(target)) throw new ActionableError(`a bot named "${target}" already exists`, 'pick another name');
+        const settings = { ...from.settings, ...opts.set };
+        for (const gone of opts.unset ?? []) delete settings[gone];
+        const accounts = { ...Object.fromEntries(Object.entries(from.accounts).map(([slot, a]) => [slot, a.profile])), ...opts.account };
+        const plan = planBot({ strategy: from.strategy, accounts, settings }, { catalog, modules, bots });
+        if (!opts.yes) return preview(opts, { action: 'bot.copy', from: name, ...planView(target, plan, modules, bots, runtime.version) });
+        if (plan.needs.length) throw needsError(plan);
+        const now = new Date().toISOString();
+        const def: BotDefinition = { name: target, strategy: plan.strategy.id, accounts: plan.accounts, settings: plan.settings, createdAt: now, updatedAt: now };
+        saveBot(def);
+        writeSettingsFile(def);
+        return { created: true, name: target, from: name, strategy: def.strategy, accounts: plan.accounts, settings: def.settings, hint: `start it with \`2oolkit bot start ${target} --yes\`` };
+      }),
+    );
+
   writeCommand(bot, 'set <name>', 'Change a bot’s settings or accounts. A running bot re-reads settings at its own checkpoints; account changes need a restart')
     .option('--set <NAME=VALUE>', 'set a setting (repeatable)', pair('<NAME>=<VALUE>', /^[A-Za-z0-9_]+$/))
     .option('--unset <NAME>', 'remove a setting (repeatable)', collect)
+    .option('--settings-file <path>', 'make the settings those of this setting.env: what it does not list is removed (keys in the file are not taken)')
     .option('-a, --account <slot=profile>', 'change the account of a slot (repeatable)', pair('<slot>=<profile>', /^[a-z0-9-]+$/))
     .action(
-      action((name: string, opts: WriteOpts & { set?: Record<string, string>; unset?: string[]; account?: Record<string, string> }) => {
+      action((name: string, opts: WriteOpts & { set?: Record<string, string>; unset?: string[]; account?: Record<string, string>; settingsFile?: string }) => {
         const def = loadBot(name);
         const { runtime, catalog, bots } = context();
-        if (!opts.set && !opts.unset && !opts.account) throw new ActionableError('nothing to change', 'give --set NAME=VALUE, --unset NAME or --account <slot>=<profile>');
-        const plan = planBot({ strategy: def.strategy, accounts: opts.account, settings: opts.set, unset: opts.unset }, { catalog, modules, bots, current: def });
+        if (!opts.set && !opts.unset && !opts.account && !opts.settingsFile) throw new ActionableError('nothing to change', `give --set NAME=VALUE, --unset NAME, --settings-file <setting.env> or --account <slot>=<profile> — or edit them: 2oolkit bot edit ${name}`);
+        const fromFile = opts.settingsFile ? settingsFromFile(readInputFile(opts.settingsFile, '--settings-file')) : undefined;
+        if (fromFile?.strategy && normalizeStrategyId(fromFile.strategy) !== def.strategy) throw otherStrategy(def, fromFile.strategy);
+        // With a file the file is the whole of the settings; without one, what is given is laid over what is there.
+        const plan = planBot(
+          { strategy: def.strategy, accounts: opts.account, settings: { ...fromFile?.settings, ...opts.set }, unset: opts.unset },
+          { catalog, modules, bots, current: fromFile ? { ...def, settings: {} } : def },
+        );
+        if (fromFile?.leftOut.length) plan.warnings.push(`not taken from ${opts.settingsFile}: ${fromFile.leftOut.join(', ')} — keys are never copied into a bot's settings`);
         const running = botStatus(name).state === 'running';
         if (!opts.yes) {
           return preview(opts, {
             action: 'bot.set',
-            changes: { ...(opts.set ? { set: opts.set } : {}), ...(opts.unset ? { unset: opts.unset } : {}), ...(opts.account ? { accounts: opts.account } : {}) },
+            changes: { ...(fromFile ? { settings: settingChanges(def.settings, plan.settings) } : {}), ...(opts.set ? { set: opts.set } : {}), ...(opts.unset ? { unset: opts.unset } : {}), ...(opts.account ? { accounts: opts.account } : {}) },
             ...planView(name, plan, modules, bots, runtime.version),
             running,
           });

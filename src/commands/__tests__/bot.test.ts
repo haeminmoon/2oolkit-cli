@@ -3,15 +3,17 @@ import * as path from 'path';
 import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addOkxProfile, fakeReleaseServer, KEYS, tempHome, TEST_REPO, writeCatalogFile } from '../../bot/__tests__/fixture';
-import { botStatus, stopBot } from '../../bot/launch';
+import { botStatus, settingsFile, stopBot } from '../../bot/launch';
 import { botDir } from '../../bot/paths';
 import { setConfigValue } from '../../core/config';
 import { currentRuntime, readDownloadState, runtimePinned } from '../../bot/runtime';
-import { listBots } from '../../bot/store';
+import { findBot, listBots } from '../../bot/store';
 import { EXCHANGES } from '../../exchanges/registry';
 import { buildProgram } from '../../index';
 import { SetupInputError, removeProfile } from '../../setup/forms';
-import { registerBotCommands, settingsFromFile, type BotCommandDeps } from '../bot';
+import { tunnelCommand } from '../../setup/browser';
+import { registerBotCommands, settingChanges, settingsFromFile, type BotCommandDeps } from '../bot';
+import { manualLines } from '../setup';
 
 /** `2oolkit bot …` end to end: a stand-in release server and runtime, real processes, made-up keys. */
 const ALL_SECRETS = [...Object.values(KEYS.main), ...Object.values(KEYS.sub1)];
@@ -445,6 +447,77 @@ describe('2oolkit bot: a runtime without a catalog', () => {
 });
 
 /** Several bots at once: each is its own process, in its own folder, with its own settings file, port and log. */
+describe('2oolkit bot: reading and changing settings without a browser', () => {
+  const BYBIT = { apiKey: 'made-up-bybit-key-term-01', secretKey: 'made-up-bybit-secret-term-02' };
+  beforeEach(async () => {
+    server = fakeReleaseServer(); // the program alone, as it is published
+    setConfigValue('bybit', 'apiKey', BYBIT.apiKey, { profile: 'main', secret: true });
+    setConfigValue('bybit', 'secretKey', BYBIT.secretKey, { profile: 'main', secret: true });
+    await install();
+    await bot('create', 'grid-btc', '-s', 'DEMO_GRID', '-a', 'bybit=main', '--set', 'COIN=BTC', '--set', 'TRADING_MARGIN=100', '--yes', '--json');
+  });
+
+  it('prints the settings as the text of a setting file, takes that text back as the whole, and never a key', async () => {
+    const written: string[] = [];
+    const spy = vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => (written.push(String(chunk)), true));
+    await bot('settings', 'grid-btc');
+    spy.mockRestore();
+    expect(written.join('')).toBe(
+      ['# Settings of bot grid-btc (strategy DEMO_GRID). One NAME=value per line; a line that is removed removes the setting.', '# Keys are not here and are not taken from here: they come from the account (bybit=main).', 'COIN=BTC', 'TRADING_MARGIN=100', ''].join('\n'),
+    );
+    expect((await bot('settings', 'grid-btc', '--json')).json()).toMatchObject({ strategy: 'DEMO_GRID', settings: { COIN: 'BTC', TRADING_MARGIN: '100' } });
+
+    // the edited text comes back: what it lists is the whole — a line that is gone removes the setting; a key line is not taken
+    const file = path.join(home, 'grid.env');
+    fs.writeFileSync(file, `${written.join('')}`.replace('TRADING_MARGIN=100', 'LEVERAGE=5') + 'BYBIT_SECRET_KEY=made-up-secret-in-a-file-03\n');
+    const preview = (await bot('set', 'grid-btc', '--settings-file', file, '--json')).json();
+    expect(preview).toMatchObject({ dryRun: true, changes: { settings: { set: { LEVERAGE: '5' }, removed: ['TRADING_MARGIN'] } } });
+    expect(JSON.stringify(preview)).toMatch(/not taken from .*BYBIT_SECRET_KEY/);
+    expect(findBot('grid-btc')!.settings).toEqual({ COIN: 'BTC', TRADING_MARGIN: '100' }); // a preview changes nothing
+    await bot('set', 'grid-btc', '--settings-file', file, '--yes', '--json');
+    expect(findBot('grid-btc')!.settings).toEqual({ COIN: 'BTC', LEVERAGE: '5' });
+    // --set on top of the file wins; a file of another strategy is refused
+    await bot('set', 'grid-btc', '--settings-file', file, '--set', 'LEVERAGE=9', '--yes', '--json');
+    expect(findBot('grid-btc')!.settings).toEqual({ COIN: 'BTC', LEVERAGE: '9' });
+    fs.writeFileSync(file, 'TRADING_TYPE=DEMO_OTHER\nCOIN=ETH\n');
+    expect((await bot('set', 'grid-btc', '--settings-file', file, '--yes', '--json')).err).toMatch(/bot grid-btc runs DEMO_GRID; the text names DEMO_OTHER/);
+    expect(findBot('grid-btc')!.settings).toEqual({ COIN: 'BTC', LEVERAGE: '9' });
+    for (const stored of [fs.readFileSync(settingsFile('grid-btc'), 'utf8'), JSON.stringify(findBot('grid-btc'))]) expect(stored).not.toMatch(/made-up-secret-in-a-file|made-up-bybit/);
+  });
+
+  it('copies a bot for another symbol, and edits nothing where there is no terminal', async () => {
+    const preview = (await bot('copy', 'grid-btc', 'grid-eth', '--set', 'COIN=ETH', '--json')).json();
+    expect(preview).toMatchObject({ dryRun: true, action: 'bot.copy', from: 'grid-btc' });
+    expect(findBot('grid-eth')).toBeUndefined();
+    const made = (await bot('copy', 'grid-btc', 'grid-eth', '--set', 'COIN=ETH', '--unset', 'TRADING_MARGIN', '--yes', '--json')).json();
+    expect(made).toMatchObject({ created: true, name: 'grid-eth', from: 'grid-btc', strategy: 'DEMO_GRID', settings: { COIN: 'ETH' } });
+    expect(findBot('grid-eth')).toMatchObject({ accounts: { bybit: { exchange: 'bybit', profile: 'main' } }, settings: { COIN: 'ETH' } });
+    expect(findBot('grid-btc')!.settings).toEqual({ COIN: 'BTC', TRADING_MARGIN: '100' }); // the original is as it was
+    expect((await bot('copy', 'grid-btc', 'grid-eth', '--yes', '--json')).err).toMatch(/already exists/);
+    expect((await bot('copy', 'grid-btc', 'Bad Name', '--yes', '--json')).err).toMatch(/bot name|not a bot name|name/i);
+    // `bot edit` opens an editor: in a test there is no terminal, and it says what to use instead
+    expect((await bot('edit', 'grid-btc')).err).toMatch(/needs a terminal[\s\S]*bot set grid-btc --set NAME=VALUE, or --settings-file/);
+    expect(fs.existsSync(path.join(home, 'bots', 'instances', 'grid-btc', 'settings.edit.env'))).toBe(false);
+  });
+
+  it('says what changes, by name', () => {
+    expect(settingChanges({ A: '1', B: '2', C: '3' }, { A: '1', B: '5', D: '4' })).toEqual({ set: { B: '5', D: '4' }, removed: ['C'] });
+    expect(settingChanges({}, {})).toEqual({ set: {}, removed: [] });
+  });
+
+  it('a page that has to be opened by hand comes with the command that reaches it from one’s own computer', () => {
+    // inside an SSH session: the address and port that session came in on
+    expect(tunnelCommand(8765, 'trader', { SSH_CONNECTION: '203.0.113.7 51000 198.51.100.20 22' })).toBe('ssh -L 8765:127.0.0.1:8765 trader@198.51.100.20');
+    expect(tunnelCommand(8765, 'trader', { SSH_CONNECTION: '203.0.113.7 51000 198.51.100.20 2222' })).toBe('ssh -L 8765:127.0.0.1:8765 -p 2222 trader@198.51.100.20');
+    expect(tunnelCommand(8765, 'trader', { SSH_CONNECTION: '2001:db8::7 51000 2001:db8::20 22' })).toBe('ssh -L 8765:127.0.0.1:8765 trader@2001:db8::20');
+    // elsewhere, or with something odd in the environment: placeholders, never that text
+    expect(tunnelCommand(8765, 'trader', {})).toBe('ssh -L 8765:127.0.0.1:8765 trader@<this server>');
+    expect(tunnelCommand(8765, 'x; rm -rf ~', { SSH_CONNECTION: '1.2.3.4 1 $(reboot) 22' })).toBe('ssh -L 8765:127.0.0.1:8765 <user>@<this server>');
+    const lines = manualLines('http://127.0.0.1:8765/#made-up-token', 8765, { SSH_CONNECTION: '203.0.113.7 51000 198.51.100.20 22' });
+    expect(lines).toMatch(/^Open this address in a browser on this machine[\s\S]*http:\/\/127\.0\.0\.1:8765\/#made-up-token\nNo browser on this machine \(a server\)\? Run this on your own computer, then open the same address there:\n  ssh -L 8765:127\.0\.0\.1:8765 \S+@198\.51\.100\.20$/);
+  });
+});
+
 describe('2oolkit bot: several bots side by side', () => {
   beforeEach(async () => {
     await install();

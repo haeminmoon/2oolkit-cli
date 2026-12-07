@@ -20,7 +20,7 @@ src/
 ├── commands/config.ts     `2oolkit config set|unset|list|path` (`--profile`), `2oolkit exchanges`
 ├── commands/profiles.ts   `2oolkit profiles list|import <.env>|secure|rename|remove`
 ├── commands/setup.ts      `2oolkit setup [exchange]`: key registration page in the browser
-├── commands/bot.ts        `2oolkit bot install|runtime|strategies|create|set|start|stop|remove|list|status|logs`
+├── commands/bot.ts        `2oolkit bot install|runtime|strategies|create|setup|settings|edit|copy|set|start|stop|remove|list|status|logs`
 ├── commands/mcp.ts        `2oolkit mcp [--allow-write] [--trust-client-approval]`: wires the MCP server to the registry, runner, audit log and key setup
 ├── commands/connect.ts    `2oolkit connect [claude|codex] [--allow-write] [--trust-client-approval] [--remove]`: registers the MCP server with AI tools
 ├── commands/update.ts     `2oolkit update [--check]`: replaces this program with the latest release, checked and tried first
@@ -289,6 +289,14 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   (`bot-page-live.test.ts` records every request body). A change sends the bot's whole accounts and settings, so what
   is no longer listed is removed. The page is free-form (name = value) because the published bot program has no list
   of its strategies; a catalog, when there is one, still decides what `planBot` accepts.
+- Without a browser the same reading and writing is done in the terminal (owner, 2026-12-07: it has to be as smooth
+  on a server): `bot settings <name>` prints the settings as the text of a setting file, `bot edit <name>` opens that
+  text in `$VISUAL` / `$EDITOR` and applies it on close (a terminal is required; the file is in the bot's own folder
+  and removed afterwards; the file path is an argument of the editor, never part of the command text),
+  `bot set --settings-file` takes such a text as the whole of the settings, `bot copy` makes a second bot. All of
+  them go through `planBot`; none takes a key from the text. A page that has to be opened by hand is printed with
+  the `ssh -L` line that reaches it (`tunnelCommand`: host and port from `SSH_CONNECTION` when they are plain, else
+  placeholders).
 - Tests use a stand-in runtime and release server (`bot/__tests__/fixture.ts`): real downloads through an injected
   `fetch`, real detached processes, made-up keys. After changing `launch.ts` also try the real runtime with a strategy
   that needs no account, in a scratch `TOOLKIT_HOME`.

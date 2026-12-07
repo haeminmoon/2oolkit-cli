@@ -220,6 +220,9 @@ downloads it, binds a strategy to accounts by profile name, and starts, watches 
 2oolkit bot strategies grid -e okx                 # with a strategy list: what is in it, accounts and settings of one
 2oolkit bot list | status my-grid | logs my-grid   # state, settings, what it printed (keys masked)
 2oolkit bot set my-grid --set LEVERAGE=3           # change settings (a running bot re-reads them at its checkpoints)
+2oolkit bot settings my-grid                       # its settings as the text of a setting file (no key is in it)
+2oolkit bot edit my-grid                           # edit them in your editor ($EDITOR): save and close to apply
+2oolkit bot copy my-grid grid-eth --set COIN=ETH   # the same bot for another symbol
 2oolkit bot stop my-grid --yes                     # open orders and positions stay as they are: check them
 ```
 
@@ -230,6 +233,11 @@ downloads it, binds a strategy to accounts by profile name, and starts, watches 
   keys are dropped in the page and never sent anywhere. Copy a bot to run the same strategy on another symbol. The
   settings of a running bot can be changed too: it reads them at its next checkpoint. The page only saves; a bot is
   started and stopped with `2oolkit bot start|stop` or through the AI tool, where you approve it.
+- **Without a browser** (a server you reach over SSH): `2oolkit bot edit <name>` opens the settings in your editor;
+  `2oolkit bot settings <name> > grid.env` writes them out and `2oolkit bot set <name> --settings-file grid.env` takes
+  the file back as the whole of the settings; `bot copy` makes the next bot. Or use the page from your own computer:
+  `2oolkit bot setup --no-open --port 8765` prints the page's address and the `ssh -L …` line that brings it to your
+  browser (the same for `2oolkit setup`, the key page).
 - **Download**: the release file for this platform, kept only if its size and SHA-256 are the ones the release
   lists (`TOOLKIT_BOT_REPO=<owner>/<repo>` selects another release repository). The program is all that is needed.
 - **Which bot**: you say it — the strategy name (what `TRADING_TYPE` is set to) and its settings, as options or as the

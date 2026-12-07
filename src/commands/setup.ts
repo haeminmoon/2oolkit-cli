@@ -5,7 +5,8 @@ import { action, parseInteger, type MissingKeysHandler } from '../core/cli';
 import { DEFAULT_PROFILE, validateProfileName } from '../core/config';
 import { ActionableError } from '../core/errors';
 import { EXCHANGES, findExchange } from '../exchanges/registry';
-import { openInBrowser, type BrowserOpener } from '../setup/browser';
+import * as os from 'os';
+import { openInBrowser, tunnelCommand, type BrowserOpener } from '../setup/browser';
 import { storeInfo } from '../setup/forms';
 import { describeChanges } from '../setup/launcher';
 import { DEFAULT_IDLE_MS, startSetupSession } from '../setup/session';
@@ -106,6 +107,25 @@ export function keySetupOffer(version: string, deps: KeySetupOfferDeps = {}): Mi
   };
 }
 
+/**
+ * What is said when the page has to be opened by hand: its address, and — for a machine without a screen — the
+ * command that brings the page to the browser of one's own computer.
+ */
+export function manualLines(url: string, port: number, env: NodeJS.ProcessEnv = process.env): string {
+  let user = '';
+  try {
+    user = os.userInfo().username;
+  } catch {
+    // no name: the line says <user>
+  }
+  return [
+    'Open this address in a browser on this machine (it stops working when the page closes):',
+    `  ${url}`,
+    'No browser on this machine (a server)? Run this on your own computer, then open the same address there:',
+    `  ${tunnelCommand(port, user, env)}`,
+  ].join('\n');
+}
+
 interface SetupOptions {
   profile?: string;
   open: boolean;
@@ -139,7 +159,7 @@ export function registerSetupCommand(program: Command, version: string, openBrow
         process.once('SIGTERM', onSignal);
 
         // Progress goes to stderr; the address appears only when the user has to open it by hand.
-        const manual = () => console.error(`Open this address in a browser on this machine (it stops working when the page closes):\n  ${session.url}`);
+        const manual = () => console.error(manualLines(session.url, session.port));
         if (opts.open) {
           try {
             await openBrowser(session.url);
@@ -157,7 +177,7 @@ export function registerSetupCommand(program: Command, version: string, openBrow
         const store = storeInfo();
         const where = store.backend === 'file' ? store.path : secretStoreName(store.backend);
         const lines = describeChanges(summary);
-        const ending = summary.reason === 'expired' ? `The page closed after ${opts.timeout} minutes without activity. ` : '';
+        const ending = summary.reason === 'expired' ? `The page closed after ${opts.timeout} min without activity. ` : '';
         return lines.length ? `${ending}Changes (secret store: ${where}):\n${lines.map((l) => `  ${l}`).join('\n')}` : `${ending}Nothing was changed.`;
       }),
     );

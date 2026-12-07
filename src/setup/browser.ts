@@ -39,6 +39,19 @@ function run(command: string, args: string[], stdin?: string): Promise<void> {
  *
  * Tests never open a browser (VITEST), and `TOOLKIT_NO_BROWSER=1` turns it off for a machine without a screen.
  */
+/**
+ * For a page that runs on a machine without a screen: the command to run on one's own computer so that its browser
+ * reaches the page (an SSH tunnel to the same port — the page checks that it is asked for under its own address).
+ * Inside an SSH session the server's address and port are the ones that session came in on.
+ */
+export function tunnelCommand(port: number, user: string, env: NodeJS.ProcessEnv = process.env): string {
+  const [, , host, sshPort] = (env.SSH_CONNECTION ?? '').split(' ');
+  const known = !!host && /^[0-9A-Fa-f:.]{2,45}$/.test(host);
+  const via = known && /^\d{1,5}$/.test(sshPort ?? '') && sshPort !== '22' ? ` -p ${sshPort}` : '';
+  const name = /^[A-Za-z0-9._-]{1,64}$/.test(user) ? user : '<user>';
+  return `ssh -L ${port}:127.0.0.1:${port}${via} ${name}@${known ? host : '<this server>'}`;
+}
+
 export const openInBrowser: BrowserOpener = async (url) => {
   if (!SAFE_URL.test(url)) throw new Error('refusing to open an address that is not a local setup page');
   if (process.env.VITEST || process.env.TOOLKIT_NO_BROWSER) throw new Error('opening a browser is turned off here');
