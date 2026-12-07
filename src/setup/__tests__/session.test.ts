@@ -136,7 +136,10 @@ describe('key registration session', () => {
     expect(main('arcus')).toEqual(['secretKey', 'apiKey', 'address']); // what the key page of the exchange hands out
     expect(main('grvt')).toEqual(['apiKey', 'apiSecret', 'subAccountId']); // a key belongs to one trading account
     expect(main('variational')).toEqual(['apiSecret']);
-    expect(main('lighter')).toEqual(['apiPrivateKey', 'accountIndex', 'apiKeyIndex']);
+    expect(main('lighter')).toEqual(['apiPrivateKey', 'apiKeyIndex', 'accountIndex']); // the order its steps name them in, not the module's
+    // where the exchange's own page has another word for a setting, the page gets that word
+    const label = (id: string, key: string) => state.exchanges.find((x: { id: string }) => x.id === id).fields.find((f: { key: string }) => f.key === key).label;
+    expect([label('arcus', 'secretKey'), label('pacifica', 'privateKey'), label('qfex', 'apiKey'), label('okx', 'apiKey')]).toEqual(['API Signing Key', 'Wallet Private Key', 'Public Key', undefined]);
     for (const x of state.exchanges) expect(main(x.id).length, x.id).toBeGreaterThan(0);
     for (const [id, keys] of Object.entries(MAIN_OPTIONAL)) for (const key of keys) expect(findExchange(id)!.credentials.some((c) => c.key === key), `${id}.${key}`).toBe(true);
 
@@ -154,8 +157,11 @@ describe('key registration session', () => {
       expect(refused.json.message, JSON.stringify(values)).toMatch(/that is how a stored value is shown, not a key/);
     }
     expect((await call(s, 'GET', '/api/profile?exchange=okx&profile=default')).json.status.missing).toEqual(['apiKey', 'secretKey', 'passphrase']);
-    // a plain setting may hold such characters; it is not a key
-    expect((await call(s, 'POST', '/api/save', { body: { exchange: 'okx', profile: 'default', values: { env: 'demo' } } })).status).toBe(200);
+    // what the terminal prints for a secret, and for a setting that has none, are not keys either
+    for (const values of [{ secretKey: '********' }, { apiKey: '(not set)' }]) expect((await call(s, 'POST', '/api/save', { body: { exchange: 'okx', profile: 'default', values } })).status, JSON.stringify(values)).toBe(400);
+    // a plain setting may hold such characters (it is not a key), and so may a key hold dots and stars among others
+    expect((await call(s, 'POST', '/api/save', { body: { exchange: 'grvt', profile: 'default', values: { broker: 'TAG•…' } } })).status).toBe(200);
+    expect((await call(s, 'POST', '/api/save', { body: { exchange: 'okx', profile: 'default', values: { passphrase: 'made-up...pass*word·1' } } })).status).toBe(200);
   });
 
   it('stores what was typed and never sends a stored value back', async () => {

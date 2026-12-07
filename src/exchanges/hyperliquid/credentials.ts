@@ -4,6 +4,7 @@ import { DEFAULT_BUILDER_ADDRESS, DEFAULT_BUILDER_FEE, DEFAULT_BUILDER_MAX_FEE_R
 export const HYPERLIQUID_CREDENTIALS: CredentialSpec[] = [
   {
     key: 'privateKey',
+    label: 'API Wallet Private Key',
     env: 'HYPERLIQUID_WALLET_PRIVATE_KEY',
     description: 'Private key of the account or of an approved API (agent) wallet — signs every exchange action',
     secret: true,
@@ -11,6 +12,7 @@ export const HYPERLIQUID_CREDENTIALS: CredentialSpec[] = [
   },
   {
     key: 'walletAddress',
+    label: 'Main Wallet Address',
     env: 'HYPERLIQUID_WALLET_ADDRESS',
     description: 'Account address (required when privateKey is an API wallet; otherwise derived from the key)',
   },

@@ -5,6 +5,7 @@ export const GRVT_CREDENTIALS: CredentialSpec[] = [
   { key: 'apiKey', env: 'GRVT_API_KEY', description: 'API key (login → session cookie; not needed with login=wallet)', required: true, secret: true },
   {
     key: 'apiSecret',
+    label: 'Secret Private Key',
     env: 'GRVT_SECRET_KEY',
     description: "Private key of the API key's signer (EIP-712 order/transfer signing)",
     required: true,

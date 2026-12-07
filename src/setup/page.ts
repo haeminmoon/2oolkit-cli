@@ -39,11 +39,12 @@ select:focus, input:focus, button:focus-visible, summary:focus-visible { outline
 input::placeholder { color:var(--muted); opacity:.8; }
 .badge { display:inline-block; font-size:11px; font-weight:600; padding:1px 7px; border-radius:999px; border:1px solid var(--line); color:var(--muted); margin-left:6px; vertical-align:middle; }
 .head { display:flex; justify-content:space-between; align-items:baseline; gap:12px; margin-bottom:4px; }
-.head label { margin:0; }
+.head label { margin:0; white-space:nowrap; }
 .signup { font-size:13px; color:var(--muted); text-align:right; }
 .signup a { color:var(--accent); }
 .signup .badge { margin-left:4px; }
 .help { border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin:14px 0 0; background:var(--field); font-size:14px; }
+.editor.known .help { margin-top:12px; }
 .help summary { cursor:pointer; font-weight:600; color:var(--text); }
 .help ol { margin:10px 0 12px; padding-left:22px; }
 .help li { margin:3px 0; }
@@ -65,12 +66,6 @@ input::placeholder { color:var(--muted); opacity:.8; }
 .acct .st.bad { color:var(--warn); }
 .acct button { flex:0 0 auto; padding:4px 10px; font-size:13px; }
 button.link { border:0; background:none; color:var(--accent); padding:4px 0; }
-.editor { display:flex; flex-direction:column; }
-.editor > * { order:2; }
-.editor > .help { order:1; }
-/* where an account is registered already, the fields come first and the how-to is the quiet line under them */
-.editor.known > .help { order:3; }
-.editor > .actions { order:4; }
 .editor.inline, .editor.boxed { border:1px solid var(--accent); border-radius:8px; padding:2px 14px 16px; }
 .editor.inline { margin:-2px 0 10px; }
 .editor.boxed { margin-top:10px; }
@@ -182,7 +177,7 @@ button:disabled { opacity:.55; cursor:default; }
       from_env: 'An environment variable currently overrides this',
       chars: '{n} characters', lines: 'multi-line key, {n} lines',
       docs: 'API docs ↗',
-      help_summary: 'How to get a {name} key', help_manage: 'Create the key at {name} ↗', help_guide: 'Official guide ↗',
+      help_summary: '{name}: how to get a key', help_manage: 'Create the key at {name} ↗', help_guide: 'Official guide ↗',
       help_signup_q: 'No account yet?', help_signup: 'Sign up at {name} ↗',
       help_partner: 'partner link',
       save: 'Save', saving: 'Saving…', saved_ok: 'Saved: {keys}', cleared_ok: 'Cleared: {keys}', nothing: 'Nothing was entered.',
@@ -212,7 +207,13 @@ button:disabled { opacity:.55; cursor:default; }
       return UPPER[lower] || lower.charAt(0).toUpperCase() + lower.slice(1);
     }).join(' ');
   }
-  function namesOf(keys) { return keys.map(nameOf).join(', '); }
+  // ... unless the exchange's own page calls it something else, which the module then says (its label).
+  function labelOf(key) {
+    var x = state && currentExchange();
+    var field = x ? x.fields.filter(function (f) { return f.key === key; })[0] : null;
+    return (field && field.label) || nameOf(key);
+  }
+  function namesOf(keys) { return keys.map(labelOf).join(', '); }
   function el(tag, cls, text) {
     var e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -230,6 +231,10 @@ button:disabled { opacity:.55; cursor:default; }
   } else {
     try { token = sessionStorage.getItem('2oolkit-setup') || ''; } catch (e) { /* storage disabled */ }
   }
+
+  window.addEventListener('hashchange', function () {
+    try { history.replaceState(null, '', location.pathname); } catch (e) { /* stays until the tab closes */ }
+  });
 
   var state = null;      // answer of /api/state
   var status = null;     // answer of /api/profile for the selection
@@ -331,8 +336,8 @@ button:disabled { opacity:.55; cursor:default; }
       if (!f) return;
       if (f.source === 'config' || f.source === 'keychain' || f.source === 'dpapi') held += 1;
       if (f.shown === undefined || field.kind === 'secret') return;
-      if (field.kind === 'id') ids.push(nameOf(field.key) + ' ' + f.shown);
-      else if (field.main && f.source === 'config') plain.push(nameOf(field.key) + ' ' + f.shown);
+      if (field.kind === 'id') ids.push(labelOf(field.key) + ' ' + f.shown);
+      else if (field.main && f.source === 'config') plain.push(labelOf(field.key) + ' ' + f.shown);
     });
     return ids[0] || plain[0] || t('acct_items', { n: held });
   }
@@ -397,7 +402,7 @@ button:disabled { opacity:.55; cursor:default; }
   function renderField(field) {
     var st = status && status.fields[field.key];
     var wrap = el('div', 'field');
-    var label = el('label', '', nameOf(field.key));
+    var label = el('label', '', labelOf(field.key));
     label.htmlFor = 'f-' + field.key;
     // what the setting is in the program's own words, for whoever wants it: on hover, not on the page
     label.title = field.key + (field.description ? ' — ' + field.description : '');
@@ -409,6 +414,11 @@ button:disabled { opacity:.55; cursor:default; }
     input.spellcheck = false;
     input.setAttribute('autocapitalize', 'none');
     input.setAttribute('autocorrect', 'off');
+    if (field.required) input.setAttribute('aria-required', 'true');
+    // A key field counts as filled in only once an input or a paste was seen in it. A value that got there in
+    // silence (a fill-in tool) shows as dots just like the picture of a stored secret, with no line under it — it
+    // must not replace the key that is stored.
+    var item = { input: input, field: field, entered: field.kind === 'setting' };
     var picture = storedPicture(field, st);
     function picture_on(on) { // at rest the picture of what is stored; while the field is in use, what typing does
       if (!picture) return;
@@ -441,13 +451,18 @@ button:disabled { opacity:.55; cursor:default; }
       if (text && /[\r\n]/.test(text.trim())) {
         e.preventDefault();
         raw[field.key] = text;
+        item.entered = true;
         input.value = text.trim().replace(/\s+/g, ' ');
         refresh();
       }
     });
-    input.addEventListener('input', function () { delete raw[field.key]; refresh(); });
+    input.addEventListener('input', function () {
+      delete raw[field.key];
+      item.entered = true;
+      refresh();
+    });
     refresh();
-    inputs[field.key] = { input: input, field: field };
+    inputs[field.key] = item;
     return wrap;
   }
 
@@ -485,6 +500,10 @@ button:disabled { opacity:.55; cursor:default; }
     var box = $('help');
     box.classList.toggle('hidden', !(help.manage || guide || steps.length || (x.docs && x.docs[0])));
     box.open = first;
+    // First for a first account; under the fields, as one quiet line, where an account is registered already. Moved
+    // in the page itself, not by style: the keyboard goes through the page in the order it is written.
+    var fields = $('fields');
+    fields.parentNode.insertBefore(box, first ? fields : fields.nextSibling);
     $('editor').classList.toggle('known', !first);
     $('help-summary').textContent = t('help_summary', { name: x.name });
     var list = $('help-steps');
@@ -531,6 +550,11 @@ button:disabled { opacity:.55; cursor:default; }
       renderFields();
       return Promise.resolve();
     }
+    // until the answer is there: the how-to of this exchange, and no field of another
+    inputs = {};
+    raw = {};
+    $('fields').textContent = '';
+    renderHelp(x);
     return api('/api/profile?exchange=' + encodeURIComponent(x.id) + '&profile=' + encodeURIComponent(profile)).then(function (data) {
       if (currentExchange().id !== x.id || selected !== profile) return; // another choice was made meanwhile
       status = data.status;
@@ -623,7 +647,7 @@ button:disabled { opacity:.55; cursor:default; }
         if (value.trim() === before) return;
         if (value.trim() === '') clear.push(key);
         else values[key] = value;
-      } else if (value.trim() !== '') values[key] = value;
+      } else if (item.entered && value.trim() !== '') values[key] = value;
     });
     if (!Object.keys(values).length && !clear.length) {
       showMessage([{ text: t('nothing') }].concat(readinessLines(status)), '');
@@ -634,7 +658,7 @@ button:disabled { opacity:.55; cursor:default; }
       var lines = [];
       if (res.saved.length) lines.push({ text: t('saved_ok', { keys: namesOf(res.saved) }), kind: 'ok' });
       if (res.cleared.length) lines.push({ text: t('cleared_ok', { keys: namesOf(res.cleared) }), kind: 'ok' });
-      res.failed.forEach(function (f) { lines.push({ text: t('failed', { key: nameOf(f.key), message: f.message + (f.hint ? ' (' + f.hint + ')' : '') }), kind: 'bad' }); });
+      res.failed.forEach(function (f) { lines.push({ text: t('failed', { key: labelOf(f.key), message: f.message + (f.hint ? ' (' + f.hint + ')' : '') }), kind: 'bad' }); });
       lines = lines.concat(readinessLines(res.status));
       showMessage(lines, '');
       // a complete account goes back into the list; one that still lacks something, or failed in part, stays open

@@ -4,6 +4,7 @@ export const BACKPACK_CREDENTIALS: CredentialSpec[] = [
   { key: 'apiKey', env: 'BACKPACK_API_KEY', description: 'API key: base64 Ed25519 public (verifying) key', required: true },
   {
     key: 'secretKey',
+    label: 'API Secret',
     env: 'BACKPACK_SECRET_KEY',
     description: 'API secret: base64 Ed25519 private key seed (32 bytes)',
     required: true,

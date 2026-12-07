@@ -9,6 +9,12 @@ export interface CredentialSpec {
   /** Environment variable that overrides the stored value, e.g. `UPBIT_ACCESS_KEY`. */
   env: string;
   description: string;
+  /**
+   * What the exchange's own key page calls it, where that is not simply this setting's name read aloud
+   * (`secretKey` is "Secret Key" by itself; Arcus calls its secret "API Signing Key"). The key registration page
+   * labels the field with it, and the steps of the module's `KeyHelp` use the same words.
+   */
+  label?: string;
   /** Masked in `config list` / `config get`. */
   secret?: boolean;
   /** Needed for private (account/order) commands. Public market data never requires credentials. */

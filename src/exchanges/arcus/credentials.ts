@@ -9,6 +9,7 @@ import { DEFAULT_KEY_LABEL } from './constants';
 export const ARCUS_CREDENTIALS: CredentialSpec[] = [
   {
     key: 'secretKey',
+    label: 'API Signing Key',
     env: 'ARCUS_SECRET_KEY',
     description: 'Ed25519 API secret (64-hex seed). Optional when walletPrivateKey is set (a key is derived from it)',
     secret: true,
@@ -26,6 +27,7 @@ export const ARCUS_CREDENTIALS: CredentialSpec[] = [
   },
   {
     key: 'address',
+    label: 'Wallet Address',
     env: 'ARCUS_ADDRESS',
     description: 'Master Ethereum address (derived from walletPrivateKey when unset; enough for read-only use)',
   },

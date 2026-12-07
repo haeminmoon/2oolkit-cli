@@ -70,7 +70,7 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
 |---|---|
 | `index.ts` | exports `exchange: ExchangeModule` plus the client class(es) and public types |
 | `client.ts` | API client. **No commander, no console, no process.env** — bots import it as a library |
-| `credentials.ts` | `CredentialSpec[]` (env vars named `<EXCHANGE>_<KEY>`) |
+| `credentials.ts` | `CredentialSpec[]` (env vars named `<EXCHANGE>_<KEY>`; `label` where the exchange's own key page has another word for the setting) |
 | `key-help.ts` | `KEY_HELP: KeyHelp` — where a person signs up, where the key is made, the exchange's own guide, and the steps there (Korean and English) |
 | `commands.ts` | CLI groups built with `readCommand` / `writeCommand` / `action` |
 | `signing.ts`, `types.ts`, `constants.ts` | as needed |
@@ -201,15 +201,21 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
 - One thing is said once on the page, each in its place (owner, 2026-12-07: compact, clean, nothing twice):
   where to sign up sits next to the exchange picker and only while no account is registered there; the how-to box
   holds the steps, one button to the exchange's key page and its guide and the developer documentation as small
-  links — open and first for a first account, one quiet line under the fields otherwise; a field is the setting's
-  name as exchanges write it (`nameOf`: "API Key", "Sub Account ID" — the program's name and description are the
-  label's tooltip) and the input, with no badge and no advice line. After a change look at every state in both
-  themes, not only at the tests: drive headless Chrome over DevTools (`Emulation.setEmulatedMedia`,
-  `Page.captureScreenshot`) against `2oolkit setup <exchange> --no-open`.
+  links — open and first for a first account, one quiet line under the fields otherwise (moved in the page itself,
+  not by CSS `order`: the keyboard follows the page as written); a field is the word the exchange's own key page
+  uses and the input, with no badge and no advice line. That word is the `label` of the `CredentialSpec` where the
+  module gives one (Arcus "API Signing Key", Pacifica "Wallet Private Key"), else the setting's name read aloud
+  (`nameOf`: "API Key", "Sub Account ID"); the program's name and description are the label's tooltip. The steps of
+  the module's `KeyHelp` name the fields by the same words, in the order the page shows them (`pageOrder`:
+  `FIELD_ORDER`, required, `MAIN_OPTIONAL`) — a new exchange gets labels and order checked against its steps. After a
+  change look at every state in both themes, not only at the tests: drive headless Chrome over DevTools
+  (`Emulation.setEmulatedMedia`, `Page.captureScreenshot`) against `2oolkit setup <exchange> --no-open`.
 - An account that is opened looks loaded (`storedPicture`): a key identifier by its ends, a secret as dots. It is a
-  picture in the input's placeholder — never in its value, so what is sent is only ever what was typed — and the
-  page still gets no stored secret (owner asked for the keys to be loaded for editing; the stored values are not
-  read back, by the rule above). `applySave` refuses a value made of those picture characters as well.
+  picture in the input's placeholder — never in its value — and the page still gets no stored secret (owner asked
+  for the keys to be loaded for editing; the stored values are not read back, by the rule above). A key field is
+  sent only once an input or a paste was seen in it (`entered`): a value a fill-in tool put there in silence looks
+  like the picture beside it and must not replace the stored key. `applySave` refuses, before anything is written, a
+  key made of the picture's characters or of what the terminal prints for a masked value.
 
 ### Bots (`src/bot/`, `commands/bot.ts`)
 - The strategies are not in this repository. They are in the bot runtime: one executable per platform that contains

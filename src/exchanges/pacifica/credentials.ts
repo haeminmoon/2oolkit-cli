@@ -8,12 +8,14 @@ import { DEFAULT_BUILDER_CODE, DEFAULT_BUILDER_MAX_FEE_RATE } from './constants'
 export const PACIFICA_CREDENTIALS: CredentialSpec[] = [
   {
     key: 'privateKey',
+    label: 'Wallet Private Key',
     env: 'PACIFICA_WALLET_PRIVATE_KEY',
     description: 'Base58 Solana secret key of the account (signs requests; needed for agent binding, subaccounts, deposits)',
     secret: true,
   },
   {
     key: 'account',
+    label: 'Account Address',
     env: 'PACIFICA_WALLET_ADDRESS',
     description: 'Account address (main or subaccount); derived from privateKey when unset',
   },

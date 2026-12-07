@@ -35,6 +35,8 @@ export type FieldKind = 'secret' | 'id' | 'setting';
 
 export interface FieldInfo {
   key: string;
+  /** What the exchange's own key page calls the setting, where the module says so; the page derives a name otherwise. */
+  label?: string;
   description: string;
   kind: FieldKind;
   required: boolean;
@@ -100,13 +102,21 @@ export const MAIN_OPTIONAL: Record<string, string[]> = {
   pacifica: ['agentPrivateKey', 'account', 'privateKey'],
 };
 
+/** Exchanges whose steps name the required settings in another order than the module lists them. */
+export const FIELD_ORDER: Record<string, string[]> = {
+  lighter: ['apiPrivateKey', 'apiKeyIndex', 'accountIndex'],
+};
+
 /**
- * The order of the settings on the page: the required ones as the exchange module lists them, then the ones of
- * MAIN_OPTIONAL in the order written there (the order the exchange's steps name them in), then the rest.
+ * The order of the settings on the page — the order the exchange's steps name them in: the required ones (as
+ * FIELD_ORDER says, else as the module lists them), then the ones of MAIN_OPTIONAL in the order written there, then
+ * the rest.
  */
 function pageOrder(ex: ExchangeModule): CredentialSpec[] {
+  const first = FIELD_ORDER[ex.id] ?? [];
   const listed = MAIN_OPTIONAL[ex.id] ?? [];
-  const rank = (spec: CredentialSpec): number => (spec.required ? 0 : listed.includes(spec.key) ? 1 + listed.indexOf(spec.key) : 1_000);
+  const rank = (spec: CredentialSpec): number =>
+    first.includes(spec.key) ? first.indexOf(spec.key) : spec.required ? 100 : listed.includes(spec.key) ? 200 + listed.indexOf(spec.key) : 1_000;
   return ex.credentials.map((spec, i) => ({ spec, i })).sort((a, b) => rank(a.spec) - rank(b.spec) || a.i - b.i).map((x) => x.spec);
 }
 
@@ -145,6 +155,7 @@ export function describeExchanges(modules: ExchangeModule[]): ExchangeInfo[] {
       profiles: [DEFAULT_PROFILE, ...named].map((name) => ({ name, stored: hasAny(name) })),
       fields: pageOrder(ex).map((spec) => ({
         key: spec.key,
+        ...(spec.label ? { label: spec.label } : {}),
         description: spec.description,
         kind: fieldKind(spec),
         required: !!spec.required,
@@ -221,7 +232,7 @@ export function applySave(ex: ExchangeModule, profile: string, values: unknown, 
     if (markStore(value)) throw new SetupInputError(`${key}: "${value}" cannot be stored as a value`);
     // The page shows a stored key as a picture (dots, or an identifier by its ends). Whatever the page does, a
     // picture never becomes the key.
-    if (isSensitiveSpec(spec) && (/[•…]/.test(value) || value === '****')) throw new SetupInputError(`${key}: that is how a stored value is shown, not a key — type the key itself`);
+    if (isSensitiveSpec(spec) && (/[•…]/.test(value) || /^\*+$/.test(value) || value === '(not set)')) throw new SetupInputError(`${key}: that is how a stored value is shown, not a key — type the key itself`);
     try {
       checkEndpoint(ex.id, spec, value);
     } catch (err) {

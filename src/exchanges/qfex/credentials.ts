@@ -2,7 +2,7 @@ import type { CredentialSpec } from '../../core/types';
 import { QFEX_DEFAULT_BUILDER_CODE } from './constants';
 
 export const QFEX_CREDENTIALS: CredentialSpec[] = [
-  { key: 'apiKey', env: 'QFEX_API_KEY', description: 'Public API key (qfex_pub_…) from Developer Settings', required: true },
+  { key: 'apiKey', label: 'Public Key', env: 'QFEX_API_KEY', description: 'Public API key (qfex_pub_…) from Developer Settings', required: true },
   { key: 'secretKey', env: 'QFEX_SECRET_KEY', description: 'Secret API key', required: true, secret: true },
   {
     key: 'accountId',

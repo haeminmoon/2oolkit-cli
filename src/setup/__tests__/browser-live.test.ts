@@ -184,13 +184,15 @@ describe.skipIf(!enabled)('key registration page in headless Chrome', () => {
       // where to sign up sits next to the exchange, with its two-word tag; the box is about the key only
       signup: { href: okx.signup!.url, text: 'Sign up at OKX ↗' },
       partner: 'partner link',
-      summary: 'How to get a OKX key',
+      summary: 'OKX: how to get a key',
       // one button to the exchange's key page; its guide and the developer documentation are small links beside it
       docs: { text: 'API docs ↗', target: '_blank', rel: 'noopener noreferrer' },
     });
     // a field is named the way the exchange writes it; its name in the program and what it is are a hover away
     expect(await evaluate(`Array.prototype.map.call(document.querySelectorAll('#fields label'), function (l) { return [l.textContent, l.title.split(' — ')[0]]; })`)).toEqual([['API Key', 'apiKey'], ['Secret Key', 'secretKey'], ['Passphrase', 'passphrase']]);
     expect(await evaluate(`document.querySelectorAll('#fields .badge, #fields .desc, #help .safety').length`)).toBe(0);
+    // for a first account the how-to comes before the fields — in the page itself, so the keyboard goes the way the eye does
+    expect(await evaluate(`document.getElementById('help').nextElementSibling === document.getElementById('fields')`)).toBe(true);
     expect(await evaluate(`[!!document.querySelector('.tip'), document.getElementById('signup-row').parentElement.className, document.getElementById('help').contains(document.getElementById('help-signup'))]`)).toEqual([false, 'head', false]);
     // an exchange whose sign-up link is its own: no partner note
     const upbit = EXCHANGES.find((ex) => ex.id === 'upbit')!.keyHelp!;
@@ -226,10 +228,14 @@ describe.skipIf(!enabled)('key registration page in headless Chrome', () => {
     // a field in use says what typing does; left again, the picture is back
     expect(await evaluate(`(function () { var e = document.getElementById('f-secretKey'); e.dispatchEvent(new Event('focus')); var during = [e.placeholder, e.classList.contains('stored')]; e.dispatchEvent(new Event('blur')); return [during, [e.placeholder, e.classList.contains('stored')]]; })()`)).toEqual([['Type a new value to replace it', false], [dots, true]]);
     // the how-to is one quiet line under the fields now, and nobody who has an account is asked to sign up
-    expect(await evaluate(`[document.getElementById('help').open, document.getElementById('editor').classList.contains('known'), getComputedStyle(document.getElementById('help')).order, document.getElementById('signup-row').classList.contains('hidden')]`)).toEqual([false, true, '3', true]);
+    expect(await evaluate(`[document.getElementById('help').open, document.getElementById('editor').classList.contains('known'), document.getElementById('fields').nextElementSibling === document.getElementById('help'), document.getElementById('signup-row').classList.contains('hidden')]`)).toEqual([false, true, true, true]);
     // Saving with nothing typed changes nothing and says so.
     await evaluate(`document.getElementById('save').click()`);
     expect(await evaluate(`document.querySelector('#msg p').textContent`)).toBe('Nothing was entered.');
+    // A value that got into a key field in silence (a fill-in tool) looks like the picture next to it: it is not sent.
+    await evaluate(`(function () { document.getElementById('f-passphrase').value = 'made-up-filled-in-0000'; document.getElementById('save').click(); })()`);
+    expect(await evaluate(`document.querySelector('#msg p').textContent`)).toBe('Nothing was entered.');
+    await evaluate(`(function () { document.getElementById('f-passphrase').value = ''; })()`);
     const after = resolveCredentials('okx', findExchange('okx')!.credentials, 'default');
     expect([after.apiKey, after.secretKey, after.passphrase]).toEqual([API_KEY, SECRET, PASSPHRASE]);
     // one field typed in replaces that one alone
@@ -349,6 +355,14 @@ describe.skipIf(!enabled)('key registration page in headless Chrome', () => {
     expect(((await evaluate('window.__sent')) as string[]).filter((address) => /\/api\/(save|remove)/.test(address))).toEqual([]);
     await evaluate(`(function () { ${SET} window.__held = []; pick('exchange', 'binance'); window.__held.forEach(function (go) { go(); }); })()`);
     await waitFor(`document.getElementById('exchange').value === 'binance' && (document.querySelector('.acct[data-profile="sub1"] .id') || {}).textContent === 'API Key made…6789'`, 'the Binance account again');
+    // An exchange with no account opens the fields of a first one at once: until its answer is there the box says how
+    // to get this exchange's key, not the one before, and no field of another exchange is on the screen.
+    await evaluate(`(function () { ${SET} window.__held = []; pick('exchange', 'upbit'); })()`);
+    expect([await editor(), await evaluate(`document.getElementById('help-summary').textContent`), await evaluate(`document.getElementById('fields').children.length`)]).toEqual(['below the list', 'Upbit: how to get a key', 0]);
+    await evaluate(`(function () { window.__held.forEach(function (go) { go(); }); window.__held = []; })()`);
+    await waitFor(`document.getElementById('f-accessKey')`, 'the Upbit fields');
+    await evaluate(`(function () { ${SET} pick('exchange', 'binance'); window.__held.forEach(function (go) { go(); }); window.__held = []; })()`);
+    await waitFor(`document.getElementById('exchange').value === 'binance' && (document.querySelector('.acct[data-profile="sub1"] .id') || {}).textContent === 'API Key made…6789'`, 'the Binance account once more');
     await evaluate(`(function () { window.fetch = window.__realFetch; })()`); // the page talks to its server directly again
   });
 

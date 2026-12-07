@@ -7,6 +7,7 @@ import type { CredentialSpec } from '../../core/types';
 export const VARIATIONAL_CREDENTIALS: CredentialSpec[] = [
   {
     key: 'apiSecret',
+    label: 'Private Key',
     env: 'VARIATIONAL_API_SECRET',
     description: 'Omni API private key (32-byte Ed25519 seed, hex)',
     required: true,
