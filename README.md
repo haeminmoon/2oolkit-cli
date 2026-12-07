@@ -28,11 +28,16 @@ The script (read it first: [install.sh](install.sh), [install.ps1](install.ps1))
 3. creates the `2oolkit` command (in `~/.2oolkit/bin`, added to your PATH);
 4. connects 2oolkit to **Claude Code** and **Codex** when they are installed — read-only.
 
-Then, in a new terminal window:
+Then, in a **new** terminal window:
 
 ```bash
 2oolkit setup            # register your exchange keys on a page in your browser; they stay on this computer
 ```
+
+> **`command not found: 2oolkit`?** Nothing went wrong: the window you ran the install line in was open before the
+> command existed, and a script cannot change a window that is already open. Open a new terminal window (Windows: a
+> new PowerShell window) — or stay in the same one and paste `export PATH="$HOME/.2oolkit/bin:$PATH"`. The command
+> also always works by its full path: `~/.2oolkit/bin/2oolkit setup`.
 
 and ask the AI tool, for example, "show my balances on OKX". Letting it place orders and run bots is a separate step
 you take yourself: `2oolkit connect --allow-write --yes` (each change is still shown to you and needs your approval).
