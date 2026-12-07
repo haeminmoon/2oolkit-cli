@@ -214,9 +214,21 @@ main() {
 
   say ""
   say "Next:"
-  say "  1. open a new terminal window"
-  say "  2. register your exchange keys:  2oolkit setup"
-  say "  3. start Claude Code or Codex and ask, for example: \"show my balances\""
+  if [ "$on_path" = "yes" ]; then
+    say "  1. register your exchange keys:  2oolkit setup"
+    say "  2. start Claude Code or Codex and ask, for example: \"show my balances\""
+  else
+    # This script cannot change the window it was started from: the command is known to windows opened after it.
+    if [ -z "${TOOLKIT_NO_PATH:-}" ]; then
+      say "  1. open a NEW terminal window - this window does not know the 2oolkit command yet"
+      say "     (\"command not found: 2oolkit\" means exactly that). To go on in this window instead, paste:"
+      say "       export PATH=\"$bin:\$PATH\""
+    else
+      say "  1. your PATH was left alone: the command is $bin/2oolkit"
+    fi
+    say "  2. register your exchange keys:  2oolkit setup"
+    say "  3. start Claude Code or Codex and ask, for example: \"show my balances\""
+  fi
   say ""
   say "Good to know: orders placed through 2oolkit on Hyperliquid and Pacifica pay a builder fee of 1 bp (0.01%)"
   say "that supports the project. It can be turned off: see \"Builder codes and fees\" in the README,"

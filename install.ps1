@@ -158,7 +158,7 @@ function Install-2oolkit {
 
     Say ''
     Say 'Next:'
-    Say '  1. open a new PowerShell window'
+    Say '  1. open a new PowerShell window (a window that was already open does not know the 2oolkit command yet)'
     Say '  2. register your exchange keys:  2oolkit setup'
     Say '  3. start Claude Code or Codex and ask, for example: "show my balances"'
     Say ''
