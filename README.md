@@ -145,10 +145,12 @@ network; what you type goes straight to the secret store. On Linux it answers on
 a browser use `config set`, or `2oolkit setup --no-open --port 8765` through an SSH tunnel (`ssh -L 8765:127.0.0.1:8765`).
 
 You do not have to run it first. When a command needs keys that are not registered yet, 2oolkit asks whether to open
-the page — in a terminal (`No keys are registered for okx yet. Open the key registration page …? [Y/n]`), and the
-command you typed goes on once you press Done; through an AI tool, the AI offers to open it. For the exchange you
-pick, the page says how to get the key: a button to the exchange's own key page, its own guide, the steps there, and
-where to sign up if you have no account (see [Sign-up links](#sign-up-links)).
+the page — in a terminal (`okx needs keys that are not registered yet (apiKey, …). Open the key registration page …?
+[Y/n]`), and the command you typed goes on once you press Done there; through an AI tool, the AI offers to open it.
+Only Done counts: after Ctrl-C, or a page left alone until it closes, nothing more is run. And a command that would
+send something (`--yes`) is never sent on its own afterwards — the keys are in, you run it again. For the exchange
+you pick, the page says how to get the key: a button to the exchange's own key page, its own guide, the steps there,
+and where to sign up if you have no account (see [Sign-up links](#sign-up-links)).
 
 What the secret store buys: no plaintext keys on disk (backups, synced folders, an accidentally committed file, a
 copied profile folder), and on macOS no access while the keychain is locked. What it does not: a program already

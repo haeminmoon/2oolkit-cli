@@ -121,21 +121,25 @@ export function describeForPerson(question: string, preview: Record<string, unkn
   return lines.join('\n');
 }
 
-/** What a failed CLI run printed, as data: the JSON error of `--json` mode when there is one, else the text. */
 /**
  * Keys are missing and this server can show the key registration page: say that, instead of the terminal commands the
  * CLI suggests. The page itself tells the person where the key is made (and where to sign up).
  */
 function withKeySetup(parsed: Record<string, unknown>): Record<string, unknown> {
-  if (parsed.code !== 'missing_credentials' || typeof parsed.exchange !== 'string' || !/^[a-z0-9-]{1,32}$/.test(parsed.exchange)) return parsed;
+  // Only this program's own "keys are missing" error: an exchange's error carries the exchange's own `code`, which
+  // could be spelled the same, under another `error` name and without the list of settings.
+  if (parsed.error !== 'ActionableError' || parsed.code !== 'missing_credentials' || !Array.isArray(parsed.missing)) return parsed;
+  if (typeof parsed.exchange !== 'string' || !/^[a-z0-9-]{1,32}$/.test(parsed.exchange)) return parsed;
   const profile = typeof parsed.profile === 'string' && /^[A-Za-z0-9_-]{1,32}$/.test(parsed.profile) && parsed.profile !== 'default' ? parsed.profile : undefined;
+  const names = parsed.missing.filter((name): name is string => typeof name === 'string' && /^[A-Za-z0-9]{1,40}$/.test(name)).slice(0, 12);
   const { hint: _terminalHint, ...rest } = parsed;
   return {
     ...rest,
-    next: `No keys are registered for ${parsed.exchange}${profile ? ` account "${profile}"` : ''}. Tell the user and ask whether to open the key registration page; when they agree, call open_key_setup with exchange "${parsed.exchange}"${profile ? ` and profile "${profile}"` : ''}. The page shows them how to get the key at the exchange and where to sign up. When they say they are done, run this request again.`,
+    next: `${parsed.exchange}${profile ? ` account "${profile}"` : ''} needs keys that are not registered yet${names.length ? ` (${names.join(', ')})` : ''}. Tell the user and ask whether to open the key registration page; when they agree, call open_key_setup with exchange "${parsed.exchange}"${profile ? ` and profile "${profile}"` : ''}. The page shows them how to get the key at the exchange and where to sign up. When they say they are done, run this request again.`,
   };
 }
 
+/** What a failed CLI run printed, as data: the JSON error of `--json` mode when there is one, else the text. */
 function errorOf(r: RunResult, timeoutMs: number, canOpenKeySetup = false): ToolResult {
   if (r.aborted) return fail('cancelled');
   if (r.timedOut) return fail(`timed out after ${Math.round(timeoutMs / 1000)}s`);

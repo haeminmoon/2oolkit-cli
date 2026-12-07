@@ -12,25 +12,45 @@ import { DEFAULT_IDLE_MS, startSetupSession } from '../setup/session';
 
 /**
  * Whether a person is at this terminal. A question is never put to a script, a pipe, an AI tool's child process
- * (`TOOLKIT_NO_FILE_INPUT`), a CI job or a test.
+ * (`TOOLKIT_NO_FILE_INPUT`), a CI job, a test, or where opening a browser is turned off (`TOOLKIT_NO_BROWSER`, any
+ * value — the same reading as `openInBrowser`).
  */
 export function atTerminal(env: NodeJS.ProcessEnv = process.env, stdin: { isTTY?: boolean } = process.stdin, stderr: { isTTY?: boolean } = process.stderr): boolean {
-  return !!stdin.isTTY && !!stderr.isTTY && !env.CI && !env.VITEST && env.TOOLKIT_NO_BROWSER !== '1' && !env.TOOLKIT_NO_FILE_INPUT;
+  return !!stdin.isTTY && !!stderr.isTTY && !env.CI && !env.VITEST && !env.TOOLKIT_NO_BROWSER && !env.TOOLKIT_NO_FILE_INPUT;
 }
 
-function askAtTerminal(question: string): Promise<string> {
-  const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
-  return new Promise((resolve) =>
-    rl.question(question, (answer) => {
+/** How long a question waits: what only looks like a terminal (a session nobody watches) must not hold a command forever. */
+export const ASK_TIMEOUT_MS = 120_000;
+
+/**
+ * One line typed at the terminal; `undefined` when none came — the input ended (Ctrl-D) or nobody answered in time.
+ * No answer is never taken for a yes.
+ *
+ * Plain line input (`terminal: false`): readline's cursor control would go through the terminal guard, which shows
+ * control sequences as text, and Ctrl-C stays the terminal's own interrupt — the program ends as it does anywhere
+ * else, not silently with exit code 0.
+ */
+export function askLine(question: string, input: NodeJS.ReadableStream = process.stdin, output: NodeJS.WritableStream = process.stderr, timeoutMs: number = ASK_TIMEOUT_MS): Promise<string | undefined> {
+  const rl = readline.createInterface({ input, output, terminal: false });
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (answer: string | undefined) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (answer === undefined) output.write('\n'); // the question's line was never ended by an Enter
       rl.close();
       resolve(answer);
-    }),
-  );
+    };
+    const timer = setTimeout(() => finish(undefined), timeoutMs);
+    rl.once('close', () => finish(undefined));
+    rl.question(question, (answer) => finish(answer));
+  });
 }
 
 export interface KeySetupOfferDeps {
   interactive?: () => boolean;
-  ask?: (question: string) => Promise<string>;
+  ask?: (question: string) => Promise<string | undefined>;
   openBrowser?: BrowserOpener;
   start?: typeof startSetupSession;
   say?: (line: string) => void;
@@ -38,32 +58,51 @@ export interface KeySetupOfferDeps {
 
 /**
  * When a command stops because keys are missing and a person is at the terminal: ask, show the key registration page
- * with that exchange and account selected, and wait until they are done — the command they typed then goes on.
+ * with that exchange and account selected, and wait for Done there. Only Done counts as "the keys are in": a page that
+ * was cancelled here (Ctrl-C) or left alone until it closed must not let the command go on.
  */
 export function keySetupOffer(version: string, deps: KeySetupOfferDeps = {}): MissingKeysHandler {
-  return async (missing) => {
-    if (!(deps.interactive ?? atTerminal)()) return false;
+  return async (missing, context) => {
+    if (!(deps.interactive ?? atTerminal)()) return 'declined';
     const say = deps.say ?? ((line: string) => console.error(line));
-    const who = missing.profile === DEFAULT_PROFILE ? missing.exchange : `${missing.exchange} (account ${missing.profile})`;
-    const answer = (await (deps.ask ?? askAtTerminal)(`No keys are registered for ${who} yet. Open the key registration page in your browser now? (키 등록 페이지를 열까요?) [Y/n] `)).trim().toLowerCase();
-    if (answer !== '' && answer !== 'y' && answer !== 'yes') return false;
-    const session = await (deps.start ?? startSetupSession)({ modules: EXCHANGES, version, exchange: missing.exchange, profile: missing.profile, idleMs: DEFAULT_IDLE_MS });
+    const profile = missing.profile ?? DEFAULT_PROFILE;
+    const who = profile === DEFAULT_PROFILE ? missing.exchange : `${missing.exchange} (account ${profile})`;
+    const answer = await (deps.ask ?? askLine)(`${who} needs keys that are not registered yet (${missing.missing.join(', ')}). Open the key registration page in your browser now? (키 등록 페이지를 열까요?) [Y/n] `);
+    const said = answer?.trim().toLowerCase();
+    if (said !== '' && said !== 'y' && said !== 'yes') return 'declined';
+    const session = await (deps.start ?? startSetupSession)({ modules: EXCHANGES, version, exchange: missing.exchange, profile, idleMs: DEFAULT_IDLE_MS });
     try {
       await (deps.openBrowser ?? openInBrowser)(session.url);
     } catch (err) {
       session.close();
-      say(`Could not open a browser (${err instanceof Error ? err.message : String(err)}).`);
-      return false;
+      say(
+        `Could not open a browser (${err instanceof Error ? err.message : String(err)}). On a machine without a screen, type the key in the terminal instead (2oolkit config set ${missing.exchange} <key>, typed hidden), or reach the page through an SSH tunnel (2oolkit setup ${missing.exchange} --no-open --port <n>).`,
+      );
+      return 'declined';
     }
-    say('The key registration page is open in your browser: it shows how to get the key. Press Done there when the keys are in — this command then goes on.');
-    const onSignal = () => session.close();
+    say(
+      context.continues
+        ? 'The key registration page is open in your browser: it shows how to get the key. Press Done there when the keys are in — this command then goes on (Ctrl-C here cancels).'
+        : 'The key registration page is open in your browser: it shows how to get the key. Press Done there when the keys are in, then run this command again — a request that changes something is not sent on its own (Ctrl-C here cancels).',
+    );
+    const onSignal = () => {
+      say(''); // the terminal has just echoed ^C on this line
+      session.close();
+    };
     process.once('SIGINT', onSignal);
+    let reason: string;
     try {
-      await session.done;
+      reason = (await session.done).reason;
     } finally {
       process.off('SIGINT', onSignal);
     }
-    return true;
+    if (reason === 'finished') return 'registered';
+    say(
+      reason === 'expired'
+        ? 'The key registration page closed after a while without activity. The command was not run: run it again when the keys are in.'
+        : 'The key registration page was closed before Done. The command was not run.',
+    );
+    return 'stopped';
   };
 }
 

@@ -68,6 +68,25 @@ describe('how to get a key, per exchange', () => {
     }
   });
 
+  it('no other address can carry one: an address that is not a marked partner link has no query, and nothing of a partner link in it', () => {
+    const partnerLinks = EXCHANGES.map((ex) => ex.keyHelp!.signup!).filter((signup) => signup.partner).map((signup) => new URL(signup.url));
+    expect(partnerLinks.length).toBeGreaterThan(0);
+    // what makes a partner link one: its query values, or the last part of its path when it has no query
+    const codes = partnerLinks.flatMap((url) => (url.search ? [...url.searchParams.values()] : [url.pathname.split('/').filter(Boolean).pop() ?? ''])).map((code) => code.toLowerCase());
+    for (const code of codes) expect(code.length, code).toBeGreaterThanOrEqual(6);
+    for (const ex of EXCHANGES) {
+      const help = ex.keyHelp!;
+      const unmarked = [help.signup?.partner ? undefined : help.signup?.url, help.manage, help.guide?.ko, help.guide?.en].filter((a): a is string => typeof a === 'string');
+      for (const address of unmarked) {
+        const url = new URL(address);
+        expect(url.search, `${ex.id}: ${address}`).toBe('');
+        expect(url.hash, `${ex.id}: ${address}`).not.toMatch(/=/);
+        expect(address.toLowerCase(), `${ex.id}: ${address}`).not.toMatch(/2oolkit|\/(join|referral|invite)\//);
+        for (const code of codes) expect(address.toLowerCase(), `${ex.id}: ${address}`).not.toContain(code);
+      }
+    }
+  });
+
   it('the page gets all of it, and only plain https addresses', () => {
     for (const info of describeExchanges(EXCHANGES)) expect(info.help, info.id).toEqual(EXCHANGES.find((ex) => ex.id === info.id)!.keyHelp);
     const odd: KeyHelp = { signup: { url: 'javascript:alert(1)', partner: true }, manage: 'http://example.com/keys', guide: { ko: 'https://example.com/a b', en: 'https://example.com/guide' }, steps: { ko: ['하나'], en: ['one'] } };

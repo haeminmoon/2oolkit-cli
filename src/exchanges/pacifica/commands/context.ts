@@ -1,6 +1,6 @@
 import { Command, InvalidArgumentError } from 'commander';
 import { oneOf, parseDecimal, parseInteger, parseTime, readCommand, readInputFile } from '../../../core/cli';
-import { resolveCredentials } from '../../../core/config';
+import { missingCredentials, resolveCredentials } from '../../../core/config';
 import { ActionableError, ExchangeError } from '../../../core/errors';
 import { isJson, type OutputOptions } from '../../../core/output';
 import Decimal from 'decimal.js';
@@ -101,7 +101,9 @@ export function readAccount(opts: { account?: string }): string {
   }
   const account = configuredClient().account;
   if (!account) {
-    throw new ActionableError(
+    throw missingCredentials(
+      ID,
+      ['privateKey'],
       `${ID}: no account configured`,
       `pass --account <address>, or 2oolkit config set ${ID} account <address>  /  2oolkit config set ${ID} privateKey`,
     );
@@ -113,7 +115,9 @@ export function readAccount(opts: { account?: string }): string {
 export function signingClient(): PacificaClient {
   const s = settings();
   if (!s.privateKey && !s.agentPrivateKey) {
-    throw new ActionableError(
+    throw missingCredentials(
+      ID,
+      ['privateKey'],
       `${ID}: signing needs privateKey (env PACIFICA_WALLET_PRIVATE_KEY) or agentPrivateKey (env PACIFICA_AGENT_PRIVATE_KEY)`,
       `2oolkit config set ${ID} privateKey   or   2oolkit config set ${ID} agentPrivateKey + account <address>`,
     );

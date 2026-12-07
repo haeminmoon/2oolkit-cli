@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type { Command } from 'commander';
 import { parseInteger, parseList, parseTime } from '../../../core/cli';
-import { getConfigDir, requireCredentials, resolveCredentials, type ResolvedCredentials } from '../../../core/config';
+import { getConfigDir, missingCredentials, requireCredentials, resolveCredentials, type ResolvedCredentials } from '../../../core/config';
 import { ActionableError } from '../../../core/errors';
 import { isJson, type OutputOptions } from '../../../core/output';
 import { checkOrderLimits, resolveTimeInForce, resolveTriggerBy, resolveTriggerType, toNanos, type OrderContext } from '../builders';
@@ -81,7 +81,7 @@ export function publicClient(): GrvtClient {
 export function privateClient(extra: Partial<GrvtClientOptions> = {}): GrvtClient {
   const s = settings();
   if (loginMethod(s) === 'wallet') {
-    if (!s.apiSecret) throw new ActionableError(`${ID}: login=wallet needs apiSecret (env GRVT_SECRET_KEY)`, `2oolkit config set ${ID} apiSecret`);
+    if (!s.apiSecret) throw missingCredentials(ID, ['apiSecret'], `${ID}: login=wallet needs apiSecret (env GRVT_SECRET_KEY)`, `2oolkit config set ${ID} apiSecret`);
     return new GrvtClient({ apiSecret: s.apiSecret, subAccountId: s.subAccountId }, clientOptions(s, extra));
   }
   const c = requireCredentials(ID, GRVT_CREDENTIALS);

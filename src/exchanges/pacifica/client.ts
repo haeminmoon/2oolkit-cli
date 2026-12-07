@@ -1,5 +1,5 @@
 import { buildQuery, compact, HttpError, requestRaw, type QueryParams } from '../../core/http';
-import { ExchangeError } from '../../core/errors';
+import { ExchangeError, MissingCredentialsError } from '../../core/errors';
 import {
   CANDLE_MAX_BARS,
   DEFAULT_EXPIRY_WINDOW,
@@ -934,7 +934,13 @@ export class PacificaClient {
       const signer = this.mainSigner();
       this.ctx = { signer, account: c.account ?? signer.publicKey };
     } else {
-      throw new ExchangeError('pacifica', undefined, 'a private key or agent wallet key is required for signed requests');
+      throw new MissingCredentialsError(
+        'pacifica: a private key or agent wallet key is required for signed requests',
+        '2oolkit config set pacifica privateKey  /  2oolkit config set pacifica agentPrivateKey',
+        'pacifica',
+        undefined,
+        ['privateKey'],
+      );
     }
     return this.ctx;
   }
@@ -943,7 +949,15 @@ export class PacificaClient {
     if (this.mainSignerCache) return this.mainSignerCache;
     if (this.creds.privateKey) this.mainSignerCache = createKeypairSigner(this.creds.privateKey);
     else if (this.creds.signer && !this.creds.agentWallet) this.mainSignerCache = this.creds.signer;
-    else throw new ExchangeError('pacifica', undefined, 'this operation needs the account private key (agent wallets cannot sign it)');
+    else {
+      throw new MissingCredentialsError(
+        'pacifica: this operation needs the account private key (agent wallets cannot sign it)',
+        '2oolkit config set pacifica privateKey',
+        'pacifica',
+        undefined,
+        ['privateKey'],
+      );
+    }
     return this.mainSignerCache;
   }
 

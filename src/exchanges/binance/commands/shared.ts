@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import { Command, InvalidArgumentError, Option } from 'commander';
 import { action, confirmWrite, parseDecimal, parseInteger, parseJson, parseList, parseTime, readCommand, writeCommand } from '../../../core/cli';
-import { resolveCredentials } from '../../../core/config';
+import { missingCredentials, resolveCredentials } from '../../../core/config';
 import { ActionableError } from '../../../core/errors';
 import type { BinanceClientOptions, BinanceCredentials } from '../base';
 import { BINANCE_ENVS, type BinanceEnv } from '../constants';
@@ -271,7 +271,7 @@ export function scopedCredentials(c: Record<string, string | undefined>, scope: 
 export function loadCredentials(level: AuthLevel, scope: KeyScope = 'spot'): BinanceCredentials {
   const c = scopedCredentials(resolveCredentials(ID, BINANCE_CREDENTIALS), scope);
   if (level === 'none') return { apiKey: c.apiKey };
-  if (!c.apiKey) throw new ActionableError('binance: missing credentials: apiKey (env BINANCE_API_KEY)', '2oolkit config set binance apiKey');
+  if (!c.apiKey) throw missingCredentials(ID, ['apiKey'], 'binance: missing credentials: apiKey (env BINANCE_API_KEY)', '2oolkit config set binance apiKey');
   if (level === 'key') return { apiKey: c.apiKey };
   let privateKey = c.privateKey;
   if (!privateKey && c.privateKeyPath) {
@@ -283,7 +283,9 @@ export function loadCredentials(level: AuthLevel, scope: KeyScope = 'spot'): Bin
     }
   }
   if (!privateKey && !c.secretKey) {
-    throw new ActionableError(
+    throw missingCredentials(
+      ID,
+      ['secretKey'],
       'binance: signed endpoints need secretKey (HMAC) or a private key (RSA/Ed25519)',
       '2oolkit config set binance secretKey  /  2oolkit config set binance privateKeyPath ~/.binance/ed25519.pem',
     );

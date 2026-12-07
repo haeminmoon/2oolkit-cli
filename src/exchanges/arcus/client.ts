@@ -1,5 +1,5 @@
 import { HttpError, request, type HttpMethod, type QueryParams } from '../../core/http';
-import { ActionableError, ExchangeError } from '../../core/errors';
+import { ActionableError, ExchangeError, MissingCredentialsError } from '../../core/errors';
 import {
   ARCUS_BRIDGE_VAULT,
   ARCUS_CHAIN_ID,
@@ -207,7 +207,7 @@ export class ArcusClient {
       return derived;
     }
     if (address) return normalizeAddress(address);
-    throw new ActionableError('Arcus address is not set', '2oolkit config set arcus address <0x…> (or set walletPrivateKey)');
+    throw new MissingCredentialsError('Arcus address is not set', '2oolkit config set arcus address <0x…> (or set walletPrivateKey)', 'arcus', undefined, ['address']);
   }
 
   hasAddress(): boolean {
@@ -220,9 +220,12 @@ export class ArcusClient {
     let seed = this.creds.secretKey;
     if (!seed && this.creds.walletPrivateKey) seed = deriveApiKeyPair(this.creds.walletPrivateKey, this.creds.keyLabel ?? DEFAULT_KEY_LABEL).secretKey;
     if (!seed) {
-      throw new ActionableError(
+      throw new MissingCredentialsError(
         'Arcus API secret key is not set',
         '2oolkit config set arcus secretKey  (or set walletPrivateKey to derive one, then `2oolkit arcus apikey create`)',
+        'arcus',
+        undefined,
+        ['secretKey'],
       );
     }
     const key = ed25519PrivateKey(seed);
@@ -247,7 +250,7 @@ export class ArcusClient {
 
   private wallet(): string {
     if (!this.creds.walletPrivateKey) {
-      throw new ActionableError('this operation is signed by the wallet: walletPrivateKey is not set', '2oolkit config set arcus walletPrivateKey');
+      throw new MissingCredentialsError('this operation is signed by the wallet: walletPrivateKey is not set', '2oolkit config set arcus walletPrivateKey', 'arcus', undefined, ['walletPrivateKey']);
     }
     return this.creds.walletPrivateKey;
   }

@@ -1,6 +1,6 @@
 import { InvalidArgumentError, type Command } from 'commander';
 import { confirmWrite, oneOf, parseDecimal, parseInteger, parseTime } from '../../../core/cli';
-import { requireCredentials, resolveCredentials, type ResolvedCredentials } from '../../../core/config';
+import { missingCredentials, requireCredentials, resolveCredentials, type ResolvedCredentials } from '../../../core/config';
 import { ActionableError, ExchangeError } from '../../../core/errors';
 import { allStatusesFailed, builderWire, buildOrderWire, MAX_BUILDER_FEE, orderAction, statusErrors } from '../actions';
 import { HyperliquidClient } from '../client';
@@ -109,7 +109,9 @@ export function readUser(client: HyperliquidClient, opts: { user?: string }, mas
   if (opts.user) return normalizeAddress(opts.user, '--user');
   const u = master ? client.address : client.tradingAddress;
   if (!u) {
-    throw new ActionableError(
+    throw missingCredentials(
+      ID,
+      ['walletAddress'],
       'no account address configured',
       `2oolkit config set ${ID} walletAddress <address> (or privateKey); read commands also accept --user <address>`,
     );

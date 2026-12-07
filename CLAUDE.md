@@ -169,7 +169,15 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
 - Keys that are missing when a command needs them (`MissingCredentialsError`): a person at a terminal is asked and
   shown this page on that exchange and account, and the command they typed then goes on (`keySetupOffer`, set by the
   CLI entry only; never for `--json`, a pipe, an AI tool's child process, CI or a test); an AI tool is told to offer
-  `open_key_setup` (`withKeySetup` in `mcp/tools.ts`).
+  `open_key_setup` (`withKeySetup` in `mcp/tools.ts`, for this program's own error only). What keeps that from
+  sending anything nobody is looking at (`action` in `core/cli.ts`, each with a test): only Done on the page lets a
+  command go on — not Ctrl-C, not a page that closed by itself; a command with `--yes` is never run again, it says
+  the keys are in and exits 1; no answer to the question (input ended, two minutes of silence) is a no. The question
+  is plain line input (`askLine`): readline's cursor control would be printed as text by the terminal guard.
+- Every exchange reports missing keys with that error (`missing-keys.test.ts` runs one account read per exchange):
+  `requireCredentials` for a fixed list, `missingCredentials` (`core/config.ts`) where the requirement is one of two
+  keys or depends on the login method, and the error itself, without a profile, in a client that finds out only when
+  an operation signs (Arcus, Pacifica) — `action` fills in the account in use.
 - Which fields are shown up front is `isMainField` in `forms.ts`: required ones, plus `MAIN_OPTIONAL` for exchanges
   where "one of two keys" is needed. A new exchange with such a choice gets an entry there.
 

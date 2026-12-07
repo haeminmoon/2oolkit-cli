@@ -121,9 +121,20 @@ export function withWrite(cmd: Command): Command {
 
 type Handler = (...args: any[]) => Promise<unknown> | unknown;
 
-/** Wrap a commander action: print the returned value, report errors, never throw. */
-/** Asked when a command stops because keys are missing. Resolves to true when the person registered them meanwhile. */
-export type MissingKeysHandler = (missing: MissingCredentialsError) => Promise<boolean>;
+/**
+ * How the question about missing keys ended: the person registered them and said so (`registered`), did not want to
+ * or could not be asked (`declined` — the error is reported as it is), or began and broke off (`stopped` — the
+ * handler has said why, nothing more is run).
+ */
+export type MissingKeysOutcome = 'registered' | 'declined' | 'stopped';
+
+export interface MissingKeysContext {
+  /** Whether the command is run again once the keys are in. Not when it would send something (`--yes`). */
+  continues: boolean;
+}
+
+/** Asked when a command stops because keys are missing. */
+export type MissingKeysHandler = (missing: MissingCredentialsError, context: MissingKeysContext) => Promise<MissingKeysOutcome>;
 let missingKeysHandler: MissingKeysHandler | undefined;
 
 /**
@@ -134,6 +145,7 @@ export function setMissingKeysHandler(handler: MissingKeysHandler | undefined): 
   missingKeysHandler = handler;
 }
 
+/** Wrap a commander action: print the returned value, report errors, never throw. */
 export function action(fn: Handler): (...args: any[]) => Promise<void> {
   return async (...args: any[]) => {
     // commander passes (...positional, options, command)
@@ -145,22 +157,35 @@ export function action(fn: Handler): (...args: any[]) => Promise<void> {
     try {
       await run();
     } catch (err) {
-      // Keys are missing: once, a person may register them on the spot, and the command they typed then goes on.
-      // Never for machine-readable output — whoever reads that cannot answer a question.
-      if (err instanceof MissingCredentialsError && missingKeysHandler && !isJson(opts)) {
-        let registered = false;
-        try {
-          registered = await missingKeysHandler(err);
-        } catch {
-          registered = false;
-        }
-        if (registered) {
+      if (err instanceof MissingCredentialsError) {
+        // A client does not know which account its keys came from; whoever reads the error (a person, an AI tool) must.
+        if (err.profile === undefined) err.profile = activeProfile(err.exchange);
+        // Keys are missing: once, a person may register them on the spot, and the command they typed then goes on.
+        // Never for machine-readable output — whoever reads that cannot answer a question.
+        if (missingKeysHandler && !isJson(opts)) {
+          // Only a command that changes nothing is run again. A request that was to be sent (`--yes`) is not: by the
+          // time the keys are in, minutes have passed since it was typed and nobody may be looking at this terminal.
+          const continues = (opts as { yes?: boolean }).yes !== true;
+          let outcome: MissingKeysOutcome;
           try {
-            await run();
-          } catch (again) {
-            handleError(again, { json: isJson(opts) });
+            outcome = await missingKeysHandler(err, { continues });
+          } catch {
+            outcome = 'declined';
           }
-          return;
+          if (outcome === 'registered' && continues) {
+            try {
+              await run();
+            } catch (again) {
+              handleError(again, { json: isJson(opts) });
+            }
+            return;
+          }
+          if (outcome !== 'declined') {
+            // The command did not do what was asked: a script that goes on after it must see that.
+            process.exitCode = 1;
+            if (outcome === 'registered') console.error('The keys are registered. Nothing was sent — run the command again to send it.');
+            return;
+          }
         }
       }
       handleError(err, { json: isJson(opts) });

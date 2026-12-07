@@ -21,6 +21,17 @@ describe('key registration page', () => {
     expect(page).not.toContain('${');
   });
 
+  it('a link that leaves the page opens a new tab that gets neither the page (opener) nor where it came from (referrer)', () => {
+    const anchors = page.match(/<a\b[^>]*>/g) ?? [];
+    for (const id of ['help-manage', 'help-guide', 'help-signup']) expect(anchors.filter((a) => a.includes('id="' + id + '"')), id).toHaveLength(1);
+    for (const a of anchors.filter((a) => /id="help-/.test(a))) {
+      expect(a).toContain('target="_blank"');
+      expect(a).toContain('rel="noopener noreferrer"');
+      expect(a).not.toContain('href='); // the address is set by the script, after its own https check
+    }
+    expect(page).toMatch(/<meta name="referrer" content="no-referrer">/);
+  });
+
   it('loads nothing from outside and has no inline handlers (the policy would block them)', () => {
     expect(page).not.toMatch(/\b(src|href|action)\s*=\s*["']?(https?:)?\/\//i);
     expect(page).not.toMatch(/<(link|img|iframe|object|embed|form)\b/i);

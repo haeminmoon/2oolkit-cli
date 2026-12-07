@@ -1,6 +1,6 @@
 import { InvalidArgumentError, type Command } from 'commander';
 import { confirmWrite, parseInteger, parseTime } from '../../../core/cli';
-import { requireCredentials, resolveCredentials } from '../../../core/config';
+import { missingCredentials, requireCredentials, resolveCredentials } from '../../../core/config';
 import { ActionableError } from '../../../core/errors';
 import { LighterClient, type LighterClientOptions } from '../client';
 import { LIGHTER_CREDENTIALS } from '../credentials';
@@ -40,10 +40,12 @@ export function publicClient(): LighterClient {
 export function readClient(): LighterClient {
   const s = settings();
   if (!s.accountIndex) {
-    throw new ActionableError('lighter: missing accountIndex (env LIGHTER_ACCOUNT_INDEX)', '2oolkit config set lighter accountIndex <index>');
+    throw missingCredentials(ID, ['accountIndex'], 'lighter: missing accountIndex (env LIGHTER_ACCOUNT_INDEX)', '2oolkit config set lighter accountIndex <index>');
   }
   if (!s.authToken && !(s.apiPrivateKey && s.apiKeyIndex)) {
-    throw new ActionableError(
+    throw missingCredentials(
+      ID,
+      ['apiPrivateKey'],
       'lighter: private reads need an auth token: a read-only token or the API key',
       '2oolkit config set lighter authToken  /  2oolkit config set lighter apiPrivateKey',
     );
@@ -79,7 +81,7 @@ export function signerClient(): LighterClient {
 export function walletClient(): LighterClient {
   const s = settings();
   if (!s.ethPrivateKey) {
-    throw new ActionableError('lighter: this action needs the L1 wallet key (env LIGHTER_ETH_PRIVATE_KEY)', '2oolkit config set lighter ethPrivateKey');
+    throw missingCredentials(ID, ['ethPrivateKey'], 'lighter: this action needs the L1 wallet key (env LIGHTER_ETH_PRIVATE_KEY)', '2oolkit config set lighter ethPrivateKey');
   }
   return new LighterClient(
     {

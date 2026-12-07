@@ -15,13 +15,17 @@ export class ActionableError extends Error {
 /**
  * Required settings of an account have no value. The one error that is fixed on the spot: a person at a terminal is
  * offered the key registration page (`setMissingKeysHandler` in `cli.ts`), an AI tool is told to offer it.
+ *
+ * Thrown by `requireCredentials`, by a module whose requirement is "one of these keys" (`missingCredentials` in
+ * `config.ts`), and by a client that finds out only when an operation signs. A client does not know which account
+ * its keys came from: it leaves `profile` out and the CLI fills it in (`action` in `cli.ts`).
  */
 export class MissingCredentialsError extends ActionableError {
   constructor(
     message: string,
     hint: string,
     public readonly exchange: string,
-    public readonly profile: string,
+    public profile: string | undefined,
     /** Names of the settings that have no value. */
     public readonly missing: string[],
   ) {

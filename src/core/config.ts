@@ -337,6 +337,15 @@ export function requireCredentials(exchange: string, specs: CredentialSpec[], pr
   return creds as Record<string, string>;
 }
 
+/**
+ * The same typed error for a requirement that is not one fixed list (one of two keys, a key per login method), so
+ * that the offer to register keys follows as it does after `requireCredentials`. `hint` names the settings.
+ */
+export function missingCredentials(exchange: string, keys: string[], message: string, hint: string, profile: string = activeProfile(exchange)): MissingCredentialsError {
+  const named = profile !== DEFAULT_PROFILE;
+  return new MissingCredentialsError(message, `2oolkit setup ${exchange}${named ? ` --profile ${profile}` : ''} (a page in your browser)  /  ${hint}`, exchange, profile, keys);
+}
+
 /** Where a credential's effective value comes from. Never reads a secret out of the keychain. */
 export function credentialSource(
   exchange: string,

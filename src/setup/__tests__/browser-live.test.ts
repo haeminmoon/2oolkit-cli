@@ -173,7 +173,7 @@ describe.skipIf(!enabled)('key registration page in headless Chrome', () => {
     await saved();
     const creds = resolveCredentials('okx', findExchange('okx')!.credentials, 'default');
     expect([creds.apiKey, creds.secretKey, creds.passphrase]).toEqual([API_KEY, SECRET, PASSPHRASE]);
-    expect(await evaluate(`Array.prototype.map.call(document.querySelectorAll('#msg p'), function (p) { return p.textContent; })`)).toEqual(['Saved: apiKey, secretKey, passphrase', 'Every required item is registered. Go back to Claude to continue.']);
+    expect(await evaluate(`Array.prototype.map.call(document.querySelectorAll('#msg p'), function (p) { return p.textContent; })`)).toEqual(['Saved: apiKey, secretKey, passphrase', 'Every required item is registered. Press Done below, then go back to where you were (Claude or the terminal).']);
     expect(await evaluate(`[document.getElementById('f-apiKey').value, document.getElementById('f-secretKey').value]`)).toEqual(['', '']);
     expect(await evaluate(`document.querySelector('#f-apiKey + .state').textContent`)).toBe('Currently stored key: made…6789 · Stored · typing a new value replaces it');
     expect(await evaluate(`document.querySelector('#f-secretKey + .state').textContent`)).toBe('Stored · typing a new value replaces it');

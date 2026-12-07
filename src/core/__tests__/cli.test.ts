@@ -177,7 +177,8 @@ describe('action()', () => {
 
     it('the person is asked once; when they registered the keys, the command they typed goes on', async () => {
       const asked: MissingCredentialsError[] = [];
-      setMissingKeysHandler(async (e) => (asked.push(e), true));
+      const contexts: unknown[] = [];
+      setMissingKeysHandler(async (e, context) => (asked.push(e), contexts.push(context), 'registered'));
       let runs = 0;
       await action(async () => {
         if (++runs === 1) throw missing();
@@ -185,6 +186,7 @@ describe('action()', () => {
       })({}, {});
       expect(asked).toHaveLength(1);
       expect(asked[0]).toMatchObject({ exchange: 'ex', profile: 'default', missing: ['apiKey'] });
+      expect(contexts).toEqual([{ continues: true }]);
       expect(runs).toBe(2);
       expect(process.exitCode ?? 0).toBe(0);
       expect(errs).toEqual([]);
@@ -192,7 +194,7 @@ describe('action()', () => {
 
     it('declined, or still missing afterwards: the error as it always was — and it is asked once, not in a loop', async () => {
       let asked = 0;
-      setMissingKeysHandler(async () => (asked++, false));
+      setMissingKeysHandler(async () => (asked++, 'declined'));
       await action(async () => {
         throw missing();
       })({}, {});
@@ -200,7 +202,7 @@ describe('action()', () => {
       expect(process.exitCode).toBe(1);
 
       errs.length = 0;
-      setMissingKeysHandler(async () => (asked++, true));
+      setMissingKeysHandler(async () => (asked++, 'registered'));
       let runs = 0;
       await action(async () => {
         runs++;
@@ -213,7 +215,7 @@ describe('action()', () => {
 
     it('nobody is asked for machine-readable output, without a handler (a library user), or for another error', async () => {
       let asked = 0;
-      setMissingKeysHandler(async () => (asked++, true));
+      setMissingKeysHandler(async () => (asked++, 'registered'));
       await action(async () => {
         throw missing();
       })({ json: true }, {});
@@ -226,6 +228,55 @@ describe('action()', () => {
         throw missing();
       })({}, {});
       expect(process.exitCode).toBe(1);
+    });
+
+    it('a command that would send something (--yes) is never run again: the keys are in, the person sends it themselves', async () => {
+      const contexts: unknown[] = [];
+      setMissingKeysHandler(async (_e, context) => (contexts.push(context), 'registered'));
+      let runs = 0;
+      let sent = 0;
+      await action(async () => {
+        if (++runs === 1) throw missing();
+        sent++;
+        return { orderId: '1' };
+      })({ yes: true }, {});
+      expect(contexts).toEqual([{ continues: false }]); // the handler is told, so that it does not promise "goes on"
+      expect([runs, sent]).toEqual([1, 0]);
+      expect(errs).toEqual(['The keys are registered. Nothing was sent — run the command again to send it.']);
+      expect(logs).toEqual([]);
+      expect(process.exitCode).toBe(1); // a script that goes on after it must see that nothing was sent
+    });
+
+    it('a page that was cancelled or left alone (stopped) runs nothing more, and the exit code says so', async () => {
+      for (const opts of [{}, { yes: true }]) {
+        errs.length = 0;
+        process.exitCode = 0;
+        setMissingKeysHandler(async () => 'stopped');
+        let runs = 0;
+        await action(async () => {
+          if (++runs === 1) throw missing();
+          return 'must not be reached';
+        })(opts, {});
+        expect(runs).toBe(1);
+        expect(logs).toEqual([]);
+        expect(errs).toEqual([]); // the handler has said why
+        expect(process.exitCode).toBe(1);
+      }
+    });
+
+    it('an error from a client names no account: the account in use is filled in, for the person and for --json', async () => {
+      const fromClient = () => new MissingCredentialsError('ex: no key', '2oolkit config set ex apiKey', 'ex', undefined, ['apiKey']);
+      const asked: MissingCredentialsError[] = [];
+      setMissingKeysHandler(async (e) => (asked.push(e), 'declined'));
+      await action(async () => {
+        throw fromClient();
+      })({}, {});
+      expect(asked[0].profile).toBe('default');
+      errs.length = 0;
+      await action(async () => {
+        throw fromClient();
+      })({ json: true }, {});
+      expect(JSON.parse(errs.join('\n'))).toMatchObject({ error: 'ActionableError', code: 'missing_credentials', exchange: 'ex', profile: 'default', missing: ['apiKey'] });
     });
 
     it('a handler that fails does not hide the error', async () => {
