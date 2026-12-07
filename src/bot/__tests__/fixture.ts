@@ -158,8 +158,9 @@ function buildWindowsRuntime(describe: Describe): Buffer {
       `using System; using System.Diagnostics; using System.Threading.Tasks;
 class Runtime {
   static int Main(string[] args) {
-    // what this program was started with goes on to the script (a plain flag here: no quoting needed)
-    var start = new ProcessStartInfo(@"${process.execPath}", "-e \\"eval(Buffer.from(process.env.FAKE_RUNTIME_JS,'base64').toString())\\" " + string.Join(" ", args));
+    // what this program was started with goes on to the script, after -- (else node takes --describe-strategies as
+    // an option of its own and stops); a plain flag here: no quoting needed
+    var start = new ProcessStartInfo(@"${process.execPath}", "-e \\"eval(Buffer.from(process.env.FAKE_RUNTIME_JS,'base64').toString())\\" -- " + string.Join(" ", args));
     start.UseShellExecute = false;
     start.CreateNoWindow = true;
     // The launcher hands this process a log file as its output. A child does not get those handles by itself when
