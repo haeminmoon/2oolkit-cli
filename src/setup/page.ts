@@ -34,21 +34,26 @@ label { display:block; font-weight:600; margin-bottom:4px; }
 select, input[type=text], input[type=password] { width:100%; padding:9px 10px; border:1px solid var(--line); border-radius:8px; background:var(--field); color:var(--text); font:inherit; }
 select:focus, input:focus, button:focus-visible, summary:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 .field { margin-top:12px; }
-.field label .desc { font-weight:400; color:var(--muted); font-size:13px; margin-left:8px; overflow-wrap:anywhere; }
 .field .state { font-size:13px; margin-top:4px; color:var(--muted); overflow-wrap:anywhere; }
 .field .state:empty { display:none; }
 input::placeholder { color:var(--muted); opacity:.8; }
 .badge { display:inline-block; font-size:11px; font-weight:600; padding:1px 7px; border-radius:999px; border:1px solid var(--line); color:var(--muted); margin-left:6px; vertical-align:middle; }
-.badge.req { color:var(--warn); border-color:var(--warn); }
-.help { border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin:14px 0 6px; background:var(--field); font-size:14px; }
-.help summary { cursor:pointer; font-weight:600; }
+.head { display:flex; justify-content:space-between; align-items:baseline; gap:12px; margin-bottom:4px; }
+.head label { margin:0; }
+.signup { font-size:13px; color:var(--muted); text-align:right; }
+.signup a { color:var(--accent); }
+.signup .badge { margin-left:4px; }
+.help { border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin:14px 0 0; background:var(--field); font-size:14px; }
+.help summary { cursor:pointer; font-weight:600; color:var(--text); }
 .help ol { margin:10px 0 12px; padding-left:22px; }
 .help li { margin:3px 0; }
-.help .safety { color:var(--muted); font-size:13px; margin:0 0 10px; }
-.help-links a { margin-right:12px; }
 .help a { color:var(--accent); }
-.help a.go { display:inline-block; padding:6px 12px; border:1px solid var(--accent); border-radius:8px; text-decoration:none; font-weight:600; margin:0 12px 6px 0; }
-.help-signup { margin-top:8px; padding-top:10px; border-top:1px solid var(--line); }
+.help-links { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; }
+.help a.go { display:inline-block; padding:6px 12px; border:1px solid var(--accent); border-radius:8px; text-decoration:none; font-weight:600; }
+.help-links .more { margin-left:auto; display:flex; gap:14px; font-size:13px; }
+/* closed, it is one quiet line: the how-to is a click away, not a box in the way */
+.help:not([open]) { border:0; background:none; padding:0; }
+.help:not([open]) summary { font-weight:400; font-size:13px; color:var(--muted); }
 .accounts { margin-top:16px; }
 .accounts-title { font-weight:600; margin-bottom:6px; }
 .acct { display:flex; gap:6px 10px; flex-wrap:wrap; align-items:center; margin:0 0 6px; padding:8px 10px 8px 12px; border:1px solid var(--line); border-radius:8px; }
@@ -60,9 +65,17 @@ input::placeholder { color:var(--muted); opacity:.8; }
 .acct .st.bad { color:var(--warn); }
 .acct button { flex:0 0 auto; padding:4px 10px; font-size:13px; }
 button.link { border:0; background:none; color:var(--accent); padding:4px 0; }
-.editor.inline, .editor.boxed { border:1px solid var(--accent); border-radius:8px; padding:0 14px 16px; }
+.editor { display:flex; flex-direction:column; }
+.editor > * { order:2; }
+.editor > .help { order:1; }
+/* where an account is registered already, the fields come first and the how-to is the quiet line under them */
+.editor.known > .help { order:3; }
+.editor > .actions { order:4; }
+.editor.inline, .editor.boxed { border:1px solid var(--accent); border-radius:8px; padding:2px 14px 16px; }
 .editor.inline { margin:-2px 0 10px; }
 .editor.boxed { margin-top:10px; }
+/* the picture of a stored value reads like a value, not like a hint */
+input.stored::placeholder { color:var(--text); opacity:1; }
 .form-title { font-size:16px; margin:20px 0 0; }
 details { margin-top:18px; }
 summary { cursor:pointer; color:var(--muted); }
@@ -87,7 +100,13 @@ button:disabled { opacity:.55; cursor:default; }
   <p class="lead" id="lead"></p>
   <div id="app" class="hidden">
     <div class="card">
-      <div><label for="exchange" id="l-exchange"></label><select id="exchange"></select></div>
+      <div>
+        <div class="head">
+          <label for="exchange" id="l-exchange"></label>
+          <span class="signup hidden" id="signup-row"><span id="help-signup-q"></span> <a id="help-signup" target="_blank" rel="noopener noreferrer"></a><span class="badge hidden" id="help-partner"></span></span>
+        </div>
+        <select id="exchange"></select>
+      </div>
       <div class="accounts hidden" id="accounts">
         <div class="accounts-title" id="accounts-title"></div>
         <div id="account-list"></div>
@@ -103,9 +122,7 @@ button:disabled { opacity:.55; cursor:default; }
           <details class="help hidden" id="help">
             <summary id="help-summary"></summary>
             <ol id="help-steps"></ol>
-            <p class="safety hidden" id="help-safety"></p>
-            <div class="help-links"><a class="go hidden" id="help-manage" target="_blank" rel="noopener noreferrer"></a><a class="hidden" id="help-guide" target="_blank" rel="noopener noreferrer"></a><a class="hidden" id="docs" target="_blank" rel="noopener noreferrer"></a></div>
-            <div class="help-signup hidden" id="help-signup-row"><span id="help-signup-q"></span> <a id="help-signup" target="_blank" rel="noopener noreferrer"></a><span class="badge hidden" id="help-partner"></span></div>
+            <div class="help-links"><a class="go hidden" id="help-manage" target="_blank" rel="noopener noreferrer"></a><span class="more"><a class="hidden" id="help-guide" target="_blank" rel="noopener noreferrer"></a><a class="hidden" id="docs" target="_blank" rel="noopener noreferrer"></a></span></div>
           </details>
           <div id="fields"></div>
           <div class="actions">
@@ -135,12 +152,12 @@ button:disabled { opacity:.55; cursor:default; }
       edit: '수정', close: '닫기', delete_account: '삭제', cancel: '취소',
       new_account_name: '새 계정 이름', new_account_hint: '예: sub1 (영문 소문자, 숫자, -, _)',
       bad_account_name: '계정 이름은 영문 소문자나 숫자로 시작하고, 영문 소문자·숫자·-·_ 로 32자까지 쓸 수 있습니다.',
-      required: '필수', stored_replace: '저장됨 · 새로 입력하면 교체됩니다',
+      stored_replace: '새 값을 입력하면 교체됩니다',
       from_env: '환경변수 값이 우선 적용되고 있습니다',
       chars: '{n}자', lines: '여러 줄 키 {n}줄',
-      help_safety: '키를 만들 때 출금 권한은 끄고, 가능하면 IP 제한도 거세요.', docs: '개발자용 API 문서',
-      help_summary: '{name} 키가 아직 없나요? 만드는 방법', help_manage: '{name}에서 키 만들기', help_guide: '{name} 공식 안내 보기',
-      help_signup_q: '{name} 계정이 없다면', help_signup: '{name} 가입하기',
+      docs: 'API 문서 ↗',
+      help_summary: '{name} 키 만드는 방법', help_manage: '{name}에서 키 만들기 ↗', help_guide: '공식 안내 ↗',
+      help_signup_q: '계정이 없다면', help_signup: '{name} 가입하기 ↗',
       help_partner: '파트너 링크',
       save: '저장', saving: '저장 중…', saved_ok: '저장했습니다: {keys}', cleared_ok: '지웠습니다: {keys}', nothing: '입력한 값이 없습니다.',
       ready: '필수 항목이 모두 등록됐습니다. 아래 완료를 누른 뒤, 하던 곳(Claude 또는 터미널)으로 돌아가세요.', missing: '아직 없는 필수 항목: {keys}',
@@ -161,19 +178,19 @@ button:disabled { opacity:.55; cursor:default; }
       edit: 'Edit', close: 'Close', delete_account: 'Delete', cancel: 'Cancel',
       new_account_name: 'New account name', new_account_hint: 'e.g. sub1 (lowercase letters, digits, - and _)',
       bad_account_name: 'An account name starts with a lowercase letter or digit and may use lowercase letters, digits, - and _ (up to 32 characters).',
-      required: 'required', stored_replace: 'Stored · typing a new value replaces it',
+      stored_replace: 'Type a new value to replace it',
       from_env: 'An environment variable currently overrides this',
       chars: '{n} characters', lines: 'multi-line key, {n} lines',
-      help_safety: 'When you create the key, leave withdrawals off, and add an IP restriction if you can.', docs: 'API documentation (for developers)',
-      help_summary: 'No {name} key yet? How to get one', help_manage: 'Create the key at {name}', help_guide: 'Read the guide by {name}',
-      help_signup_q: 'No {name} account?', help_signup: 'Sign up at {name}',
+      docs: 'API docs ↗',
+      help_summary: 'How to get a {name} key', help_manage: 'Create the key at {name} ↗', help_guide: 'Official guide ↗',
+      help_signup_q: 'No account yet?', help_signup: 'Sign up at {name} ↗',
       help_partner: 'partner link',
       save: 'Save', saving: 'Saving…', saved_ok: 'Saved: {keys}', cleared_ok: 'Cleared: {keys}', nothing: 'Nothing was entered.',
       ready: 'Every required item is registered. Press Done below, then go back to where you were (Claude or the terminal).', missing: 'Required items still missing: {keys}',
       failed: 'Could not save — {key}: {message}',
       remove_confirm: 'Delete every stored key of {name}? This cannot be undone.', removed: 'Deleted.',
       finish: 'Done', finished: 'Done. You can close this window.',
-      expires: 'This page expires in about {n} minutes.',
+      expires: 'This page closes in about {n} min.',
       expired: 'This page has expired or was already closed. Ask Claude to "register keys" again, or run 2oolkit setup in a terminal.',
       error: 'Something went wrong: {message}'
     }
@@ -186,6 +203,16 @@ button:disabled { opacity:.55; cursor:default; }
     return s;
   }
   function $(id) { return document.getElementById(id); }
+  // A setting as a person reads it: "apiKey" is "API Key", "subAccountId" is "Sub Account ID" — the words an
+  // exchange's own page uses. The name in the program stays in the tooltip, for the command line.
+  var UPPER = { api: 'API', id: 'ID', url: 'URL', rpc: 'RPC', ip: 'IP', pem: 'PEM', eth: 'ETH', ws: 'WS', l1: 'L1' };
+  function nameOf(key) {
+    return String(key).replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(/[\s_-]+/).map(function (word) {
+      var lower = word.toLowerCase();
+      return UPPER[lower] || lower.charAt(0).toUpperCase() + lower.slice(1);
+    }).join(' ');
+  }
+  function namesOf(keys) { return keys.map(nameOf).join(', '); }
   function el(tag, cls, text) {
     var e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -304,8 +331,8 @@ button:disabled { opacity:.55; cursor:default; }
       if (!f) return;
       if (f.source === 'config' || f.source === 'keychain' || f.source === 'dpapi') held += 1;
       if (f.shown === undefined || field.kind === 'secret') return;
-      if (field.kind === 'id') ids.push(field.key + ' ' + f.shown);
-      else if (field.main && f.source === 'config') plain.push(field.key + ' ' + f.shown);
+      if (field.kind === 'id') ids.push(nameOf(field.key) + ' ' + f.shown);
+      else if (field.main && f.source === 'config') plain.push(nameOf(field.key) + ' ' + f.shown);
     });
     return ids[0] || plain[0] || t('acct_items', { n: held });
   }
@@ -324,7 +351,7 @@ button:disabled { opacity:.55; cursor:default; }
       row.setAttribute('data-profile', p.name);
       row.appendChild(el('span', 'name', profileLabel(p.name)));
       row.appendChild(el('span', 'id', accountLine(x, st)));
-      if (st) row.appendChild(el('span', 'st ' + (st.ready ? 'ok' : 'bad'), st.ready ? t('acct_ready') : t('acct_missing', { keys: st.missing.join(', ') })));
+      if (st) row.appendChild(el('span', 'st ' + (st.ready ? 'ok' : 'bad'), st.ready ? t('acct_ready') : t('acct_missing', { keys: namesOf(st.missing) })));
       var edit = el('button', '', selected === p.name ? t('close') : t('edit'));
       edit.type = 'button';
       edit.setAttribute('data-act', 'edit');
@@ -345,6 +372,7 @@ button:disabled { opacity:.55; cursor:default; }
     editor.classList.toggle('boxed', !open && stored.length > 0); // next to a list, the fields are a box of their own
     editor.classList.toggle('hidden', selected === null);
     $('accounts').classList.toggle('hidden', stored.length === 0);
+    renderSignup(x);
     $('add-account').classList.toggle('hidden', selected === NEW);
     $('new-profile-row').classList.toggle('hidden', selected !== NEW);
     var title = $('form-title');
@@ -356,20 +384,23 @@ button:disabled { opacity:.55; cursor:default; }
     $('finish').classList.toggle('primary', selected === null);
   }
 
-  // What an empty input says about the value that is stored: nothing of a secret, a key identifier by its ends.
-  function storedHint(field, st) {
+  // What a field shows of a value that is stored, so that an account that is opened looks loaded: a key identifier
+  // by its ends, a secret as dots. It is a picture, not the value — the page never gets a stored secret — and it
+  // lives in the input's placeholder, never in its value: what is sent is only ever what was typed.
+  var DOTS = '••••••••••••';
+  function storedPicture(field, st) {
     if (!st || field.kind === 'setting') return '';
     if (st.source !== 'config' && st.source !== 'keychain' && st.source !== 'dpapi') return '';
-    return (field.kind === 'id' && st.shown ? st.shown + ' · ' : '') + t('stored_replace');
+    return field.kind === 'id' && st.shown ? st.shown : DOTS;
   }
 
   function renderField(field) {
     var st = status && status.fields[field.key];
     var wrap = el('div', 'field');
-    var label = el('label', '', field.key);
+    var label = el('label', '', nameOf(field.key));
     label.htmlFor = 'f-' + field.key;
-    if (field.required) label.appendChild(el('span', 'badge req', t('required')));
-    if (field.description) label.appendChild(el('span', 'desc', field.description));
+    // what the setting is in the program's own words, for whoever wants it: on hover, not on the page
+    label.title = field.key + (field.description ? ' — ' + field.description : '');
     wrap.appendChild(label);
     var input = el('input');
     input.id = 'f-' + field.key;
@@ -378,10 +409,16 @@ button:disabled { opacity:.55; cursor:default; }
     input.spellcheck = false;
     input.setAttribute('autocapitalize', 'none');
     input.setAttribute('autocorrect', 'off');
+    var picture = storedPicture(field, st);
+    function picture_on(on) { // at rest the picture of what is stored; while the field is in use, what typing does
+      if (!picture) return;
+      input.placeholder = on ? picture : t('stored_replace');
+      input.classList.toggle('stored', on);
+    }
     if (field.kind === 'setting') {
       if (st && st.source === 'config' && st.shown !== undefined) input.value = st.shown;
       if (field.default !== undefined) input.placeholder = field.default;
-    } else input.placeholder = storedHint(field, st);
+    } else picture_on(true);
     wrap.appendChild(input);
     var note = el('div', 'state');
     wrap.appendChild(note);
@@ -395,6 +432,8 @@ button:disabled { opacity:.55; cursor:default; }
       // a line under the input only where there is something to say: what was typed, or that the environment overrides it
       note.textContent = typed || (st && st.source === 'env' ? t('from_env') : '');
     }
+    input.addEventListener('focus', function () { picture_on(false); });
+    input.addEventListener('blur', function () { picture_on(true); });
     input.addEventListener('paste', function (e) {
       var data = e.clipboardData || window.clipboardData;
       var text = data ? data.getData('text') : '';
@@ -423,33 +462,38 @@ button:disabled { opacity:.55; cursor:default; }
     }
   }
 
-  // How to get the key of this exchange: its own pages and the steps there. Open for the first account of an exchange;
-  // whoever has registered one before finds it closed, one click away.
+  // Where to sign up, next to the exchange: for somebody who has no account there — so not once an account is registered.
+  function renderSignup(x) {
+    var help = x.help || {};
+    var signup = help.signup && help.signup.url;
+    $('signup-row').classList.toggle('hidden', !signup || storedProfiles(x).length > 0);
+    $('help-signup-q').textContent = t('help_signup_q');
+    setLink($('help-signup'), signup, t('help_signup', { name: x.name }));
+    var partner = $('help-partner');
+    partner.textContent = t('help_partner');
+    partner.classList.toggle('hidden', !(help.signup && help.signup.partner));
+  }
+
+  // How to get the key of this exchange: the steps, one button to the exchange's key page, and its guide and the
+  // developer documentation as small links. Open and first for the first account of an exchange; whoever has
+  // registered one before finds it as one quiet line under the fields.
   function renderHelp(x) {
     var help = x.help || {};
     var steps = (help.steps && (help.steps[lang] || help.steps.en)) || [];
     var guide = help.guide && (help.guide[lang] || help.guide.en || help.guide.ko);
-    var signup = help.signup && help.signup.url;
+    var first = storedProfiles(x).length === 0;
     var box = $('help');
-    box.classList.toggle('hidden', !(signup || help.manage || guide || steps.length || (x.docs && x.docs[0])));
-    box.open = storedProfiles(x).length === 0;
+    box.classList.toggle('hidden', !(help.manage || guide || steps.length || (x.docs && x.docs[0])));
+    box.open = first;
+    $('editor').classList.toggle('known', !first);
     $('help-summary').textContent = t('help_summary', { name: x.name });
     var list = $('help-steps');
     list.textContent = '';
     steps.forEach(function (step) { list.appendChild(el('li', '', step)); });
     list.classList.toggle('hidden', steps.length === 0);
     setLink($('help-manage'), help.manage, t('help_manage', { name: x.name }));
-    setLink($('help-guide'), guide, t('help_guide', { name: x.name }));
+    setLink($('help-guide'), guide, t('help_guide'));
     setLink($('docs'), x.docs && x.docs[0], t('docs'));
-    var safety = $('help-safety');
-    safety.textContent = t('help_safety');
-    safety.classList.toggle('hidden', steps.length === 0 || /출금|withdraw/i.test(steps.join(' ')));
-    $('help-signup-row').classList.toggle('hidden', !signup);
-    $('help-signup-q').textContent = t('help_signup_q', { name: x.name });
-    setLink($('help-signup'), signup, t('help_signup', { name: x.name }));
-    var partner = $('help-partner');
-    partner.textContent = t('help_partner');
-    partner.classList.toggle('hidden', !(help.signup && help.signup.partner));
   }
 
   function renderFields() {
@@ -519,6 +563,7 @@ button:disabled { opacity:.55; cursor:default; }
     $('accounts').classList.add('hidden');
     $('account-list').textContent = '';
     $('fields').textContent = '';
+    $('signup-row').classList.add('hidden');
     return Promise.all(storedProfiles(x).map(function (p) {
       return api('/api/profile?exchange=' + encodeURIComponent(x.id) + '&profile=' + encodeURIComponent(p.name)).then(function (data) { found[p.name] = data.status; });
     })).then(function () {
@@ -541,7 +586,7 @@ button:disabled { opacity:.55; cursor:default; }
 
   function readinessLines(st) {
     if (!st) return [];
-    if (st.missing.length) return [{ text: t('missing', { keys: st.missing.join(', ') }), kind: 'bad' }];
+    if (st.missing.length) return [{ text: t('missing', { keys: namesOf(st.missing) }), kind: 'bad' }];
     return [{ text: t('ready'), kind: 'ok' }];
   }
 
@@ -587,9 +632,9 @@ button:disabled { opacity:.55; cursor:default; }
     busy(true);
     api('/api/save', { exchange: x.id, profile: profile, values: values, clear: clear }).then(function (res) {
       var lines = [];
-      if (res.saved.length) lines.push({ text: t('saved_ok', { keys: res.saved.join(', ') }), kind: 'ok' });
-      if (res.cleared.length) lines.push({ text: t('cleared_ok', { keys: res.cleared.join(', ') }), kind: 'ok' });
-      res.failed.forEach(function (f) { lines.push({ text: t('failed', { key: f.key, message: f.message + (f.hint ? ' (' + f.hint + ')' : '') }), kind: 'bad' }); });
+      if (res.saved.length) lines.push({ text: t('saved_ok', { keys: namesOf(res.saved) }), kind: 'ok' });
+      if (res.cleared.length) lines.push({ text: t('cleared_ok', { keys: namesOf(res.cleared) }), kind: 'ok' });
+      res.failed.forEach(function (f) { lines.push({ text: t('failed', { key: nameOf(f.key), message: f.message + (f.hint ? ' (' + f.hint + ')' : '') }), kind: 'bad' }); });
       lines = lines.concat(readinessLines(res.status));
       showMessage(lines, '');
       // a complete account goes back into the list; one that still lacks something, or failed in part, stays open

@@ -132,7 +132,7 @@ describe('key registration session', () => {
     expect(main('okx')).toEqual(['apiKey', 'secretKey', 'passphrase']);
     expect(main('binance')).toEqual(['apiKey', 'secretKey']);
     expect(main('hyperliquid')).toEqual(['privateKey', 'walletAddress']);
-    expect(main('pacifica')).toEqual(['privateKey', 'account', 'agentPrivateKey']); // an agent key signs for an account address
+    expect(main('pacifica')).toEqual(['agentPrivateKey', 'account', 'privateKey']); // in the order the exchange's steps name them: an agent key, the account it signs for
     expect(main('arcus')).toEqual(['secretKey', 'apiKey', 'address']); // what the key page of the exchange hands out
     expect(main('grvt')).toEqual(['apiKey', 'apiSecret', 'subAccountId']); // a key belongs to one trading account
     expect(main('variational')).toEqual(['apiSecret']);
@@ -142,6 +142,20 @@ describe('key registration session', () => {
 
     const odd = await start({ exchange: 'no-such-exchange', profile: 'Not A Name' });
     expect((await call(odd, 'GET', '/api/state')).json.preselect).toEqual({});
+  });
+
+  it('never stores the picture of a stored value as the value', async () => {
+    // The page shows what is stored as dots or as a key identifier by its ends. Whatever a page sends, such a
+    // picture does not become the key — and nothing else of that request is stored either.
+    const s = await start();
+    for (const values of [{ secretKey: '••••••••••••' }, { apiKey: 'made…6789' }, { apiKey: '****' }, { apiKey: API_KEY, passphrase: '••••' }]) {
+      const refused = await call(s, 'POST', '/api/save', { body: { exchange: 'okx', profile: 'default', values } });
+      expect(refused.status, JSON.stringify(values)).toBe(400);
+      expect(refused.json.message, JSON.stringify(values)).toMatch(/that is how a stored value is shown, not a key/);
+    }
+    expect((await call(s, 'GET', '/api/profile?exchange=okx&profile=default')).json.status.missing).toEqual(['apiKey', 'secretKey', 'passphrase']);
+    // a plain setting may hold such characters; it is not a key
+    expect((await call(s, 'POST', '/api/save', { body: { exchange: 'okx', profile: 'default', values: { env: 'demo' } } })).status).toBe(200);
   });
 
   it('stores what was typed and never sends a stored value back', async () => {

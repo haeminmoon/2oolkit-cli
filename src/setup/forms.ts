@@ -97,8 +97,18 @@ export const MAIN_OPTIONAL: Record<string, string[]> = {
   binance: ['secretKey'],
   grvt: ['subAccountId'],
   hyperliquid: ['walletAddress'],
-  pacifica: ['privateKey', 'account', 'agentPrivateKey'],
+  pacifica: ['agentPrivateKey', 'account', 'privateKey'],
 };
+
+/**
+ * The order of the settings on the page: the required ones as the exchange module lists them, then the ones of
+ * MAIN_OPTIONAL in the order written there (the order the exchange's steps name them in), then the rest.
+ */
+function pageOrder(ex: ExchangeModule): CredentialSpec[] {
+  const listed = MAIN_OPTIONAL[ex.id] ?? [];
+  const rank = (spec: CredentialSpec): number => (spec.required ? 0 : listed.includes(spec.key) ? 1 + listed.indexOf(spec.key) : 1_000);
+  return ex.credentials.map((spec, i) => ({ spec, i })).sort((a, b) => rank(a.spec) - rank(b.spec) || a.i - b.i).map((x) => x.spec);
+}
 
 /**
  * On the page: every required setting, the ones listed in MAIN_OPTIONAL, and — for an exchange that marks no secret as
@@ -133,7 +143,7 @@ export function describeExchanges(modules: ExchangeModule[]): ExchangeInfo[] {
       docs: ex.docs,
       ...(pageHelp(ex.keyHelp) ? { help: pageHelp(ex.keyHelp) } : {}),
       profiles: [DEFAULT_PROFILE, ...named].map((name) => ({ name, stored: hasAny(name) })),
-      fields: ex.credentials.map((spec) => ({
+      fields: pageOrder(ex).map((spec) => ({
         key: spec.key,
         description: spec.description,
         kind: fieldKind(spec),
@@ -209,6 +219,9 @@ export function applySave(ex: ExchangeModule, profile: string, values: unknown, 
     if (value === '') continue; // an empty field means "leave it as it is"
     if (value.length > MAX_VALUE_LENGTH) throw new SetupInputError(`${key}: the value is too long (${value.length} characters)`);
     if (markStore(value)) throw new SetupInputError(`${key}: "${value}" cannot be stored as a value`);
+    // The page shows a stored key as a picture (dots, or an identifier by its ends). Whatever the page does, a
+    // picture never becomes the key.
+    if (isSensitiveSpec(spec) && (/[•…]/.test(value) || value === '****')) throw new SetupInputError(`${key}: that is how a stored value is shown, not a key — type the key itself`);
     try {
       checkEndpoint(ex.id, spec, value);
     } catch (err) {

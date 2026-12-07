@@ -198,12 +198,18 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   taken away until its answer is there, and Save and each row's Delete refuse to act for any exchange but the one
   they were drawn for — keys typed for one exchange must never be stored under another whose settings have the same
   names (`browser-live.test.ts` holds the answer back and presses the old buttons).
-- One thing is said once on the page (owner, 2026-12-07: compact, nothing twice): a field is its name, what it is and
-  the input — what is stored is said inside the empty input (`storedHint`: a key identifier by its ends, a secret not
-  at all), a line under it appears only for what was typed or an environment override; there is no separate advice
-  block — the help box holds the steps, the links (key page, guide, developer documentation) and, only where the
-  steps do not say it, one line about withdrawals and IP restriction. After a change look at every state, not only
-  at the tests: `2oolkit setup <exchange> [--profile <name>] --no-open` and headless Chrome `--screenshot`.
+- One thing is said once on the page, each in its place (owner, 2026-12-07: compact, clean, nothing twice):
+  where to sign up sits next to the exchange picker and only while no account is registered there; the how-to box
+  holds the steps, one button to the exchange's key page and its guide and the developer documentation as small
+  links — open and first for a first account, one quiet line under the fields otherwise; a field is the setting's
+  name as exchanges write it (`nameOf`: "API Key", "Sub Account ID" — the program's name and description are the
+  label's tooltip) and the input, with no badge and no advice line. After a change look at every state in both
+  themes, not only at the tests: drive headless Chrome over DevTools (`Emulation.setEmulatedMedia`,
+  `Page.captureScreenshot`) against `2oolkit setup <exchange> --no-open`.
+- An account that is opened looks loaded (`storedPicture`): a key identifier by its ends, a secret as dots. It is a
+  picture in the input's placeholder — never in its value, so what is sent is only ever what was typed — and the
+  page still gets no stored secret (owner asked for the keys to be loaded for editing; the stored values are not
+  read back, by the rule above). `applySave` refuses a value made of those picture characters as well.
 
 ### Bots (`src/bot/`, `commands/bot.ts`)
 - The strategies are not in this repository. They are in the bot runtime: one executable per platform that contains
