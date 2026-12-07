@@ -157,7 +157,7 @@ button:disabled { opacity:.55; cursor:default; }
       lead_dpapi: 'Keys you enter are stored only on this computer, encrypted for the Windows account that is signed in. They are never sent to an AI conversation or to any server.',
       lead_file: 'Keys you enter are stored only on this computer, in a file that only you can read. They are never sent to an AI conversation or to any server.',
       exchange: 'Exchange', default_account: 'Default account', new_account: '+ Add another account', new_account_title: 'New account',
-      accounts: 'Registered accounts', acct_ready: 'ready', acct_missing: 'missing: {keys}', acct_items: '{n} items stored',
+      accounts: 'Registered accounts', acct_ready: 'ready', acct_missing: 'missing: {keys}', acct_items: 'stored settings: {n}',
       edit: 'Edit', close: 'Close', delete_account: 'Delete', cancel: 'Cancel',
       new_account_name: 'New account name', new_account_hint: 'e.g. sub1 (lowercase letters, digits, - and _)',
       bad_account_name: 'An account name starts with a lowercase letter or digit and may use lowercase letters, digits, - and _ (up to 32 characters).',
@@ -209,6 +209,7 @@ button:disabled { opacity:.55; cursor:default; }
   var selected = null;   // the account whose settings are open: a profile name, NEW, or null — the list alone
   var statuses = {};     // profile name -> answer of /api/profile, for the registered accounts of the exchange shown
   var turns = 0;         // a later choice of exchange makes the answers to an earlier one stale
+  var shown = null;      // the exchange the list and the fields on the screen were drawn for; null while they are being fetched
   var inputs = {};       // key -> { input, field, kind }
   var raw = {};          // key -> pasted multi-line value, kept exactly
   var expiresAt = 0;
@@ -278,11 +279,13 @@ button:disabled { opacity:.55; cursor:default; }
 
   // Whose settings are open when an exchange is shown. With accounts registered: none — the list is what one came
   // to see, and Edit or Add opens the fields. They open by themselves only where something is to be entered: nothing
-  // is registered yet, or the account that was asked for (a command found its keys missing) is not complete.
+  // is registered yet, or the account that was asked for (a command found its keys missing) is not complete — or
+  // cannot be told to be complete, on an exchange where no single setting is required.
   function pickProfile(wanted) {
     var x = currentExchange();
     var known = wanted ? x.profiles.filter(function (p) { return p.name === wanted; })[0] : null;
-    if (known && known.stored) selected = statuses[wanted] && !statuses[wanted].ready ? wanted : null;
+    var required = x.fields.some(function (f) { return f.required; });
+    if (known && known.stored) selected = !statuses[wanted] || !statuses[wanted].ready || !required ? wanted : null;
     else if (known) selected = wanted;
     else if (wanted && NAME.test(wanted)) {
       selected = NEW;
@@ -331,7 +334,7 @@ button:disabled { opacity:.55; cursor:default; }
       var del = el('button', 'danger', t('delete_account'));
       del.type = 'button';
       del.setAttribute('data-act', 'delete');
-      del.addEventListener('click', function () { removeAccount(p.name); });
+      del.addEventListener('click', function () { removeAccount(x.id, p.name); });
       row.appendChild(del);
       list.appendChild(row);
       if (selected === p.name) open = row;
@@ -499,16 +502,29 @@ button:disabled { opacity:.55; cursor:default; }
     if (name === NEW) $('new-profile').focus();
   }
 
-  // The registered accounts of the exchange that is selected, then the settings of one of them.
+  // The registered accounts of the exchange that is selected, then the settings of one of them. Until they are
+  // there the screen shows neither list nor fields: what was drawn for the exchange before must not be acted on.
   function showExchange(wanted) {
     var x = currentExchange();
     var turn = ++turns;
     var found = {};
+    shown = null;
+    selected = null;
+    statuses = {};
+    status = null;
+    inputs = {};
+    raw = {};
+    $('editor-home').appendChild($('editor'));
+    $('editor').classList.add('hidden');
+    $('accounts').classList.add('hidden');
+    $('account-list').textContent = '';
+    $('fields').textContent = '';
     return Promise.all(storedProfiles(x).map(function (p) {
       return api('/api/profile?exchange=' + encodeURIComponent(x.id) + '&profile=' + encodeURIComponent(p.name)).then(function (data) { found[p.name] = data.status; });
     })).then(function () {
       if (turn !== turns) return;
       statuses = found;
+      shown = x.id;
       pickProfile(wanted);
       renderAccounts();
       return loadProfile();
@@ -541,8 +557,10 @@ button:disabled { opacity:.55; cursor:default; }
   }
 
   function save() {
-    if (selected === null) return;
     var x = currentExchange();
+    // The fields on the screen belong to one exchange: while another one is being fetched, or after that failed,
+    // nothing typed for the first may be stored under the second.
+    if (selected === null || shown !== x.id) return;
     var profile = currentProfile();
     if (selected === NEW && !NAME.test(profile)) {
       showMessage([{ text: t('bad_account_name') }], 'bad');
@@ -573,12 +591,17 @@ button:disabled { opacity:.55; cursor:default; }
       if (res.cleared.length) lines.push({ text: t('cleared_ok', { keys: res.cleared.join(', ') }), kind: 'ok' });
       res.failed.forEach(function (f) { lines.push({ text: t('failed', { key: f.key, message: f.message + (f.hint ? ' (' + f.hint + ')' : '') }), kind: 'bad' }); });
       lines = lines.concat(readinessLines(res.status));
-      return reloadState(x.id, profile).then(function () { showMessage(lines, ''); });
+      showMessage(lines, '');
+      // a complete account goes back into the list; one that still lacks something, or failed in part, stays open
+      var done = res.status.ready && !res.failed.length;
+      return reloadState(x.id, done ? undefined : profile).then(function () { showMessage(lines, ''); });
     }).catch(fail).then(function () { busy(false); });
   }
 
-  function removeAccount(profile) {
+  function removeAccount(exchange, profile) {
     var x = currentExchange();
+    // Only an account of the exchange that is on the screen: a row drawn for another exchange deletes nothing.
+    if (shown !== exchange || x.id !== exchange) return;
     if (!window.confirm(t('remove_confirm', { name: x.name + ' / ' + profileLabel(profile) }))) return;
     busy(true);
     api('/api/remove', { exchange: x.id, profile: profile }).then(function () {

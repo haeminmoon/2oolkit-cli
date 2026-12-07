@@ -287,6 +287,54 @@ describe.skipIf(!enabled)('key registration page in headless Chrome', () => {
     expect(await editor()).toBe('closed');
   });
 
+  it('Save and Delete act only on the exchange the screen was drawn for — not on the one that was picked a moment ago', async () => {
+    // Two exchanges with an account of the same name and the same field names.
+    setConfigValue('bybit', 'apiKey', 'made-up-bybit-key-id-2222', { profile: 'sub1', secret: true });
+    setConfigValue('bybit', 'secretKey', 'made-up-bybit-secret-3333', { profile: 'sub1', secret: true });
+    await send('Page.reload');
+    await waitFor(`document.readyState === 'complete' && !document.getElementById('app').classList.contains('hidden') && document.getElementById('exchange').options.length === 16`, 'the reloaded page');
+    await evaluate(`(function () { ${SET} pick('exchange', 'bybit'); })()`);
+    // the list is emptied the moment another exchange is picked: a row that is there belongs to the one that is selected
+    await waitFor(`document.getElementById('exchange').value === 'bybit' && (document.querySelector('.acct[data-profile="sub1"] .id') || {}).textContent === 'apiKey made…2222'`, 'the Bybit account');
+    await press('sub1', 'edit');
+    await waitFor(`document.getElementById('f-apiKey')`, 'the Bybit fields');
+    // A key is typed for Bybit; then Binance is picked, and its answer is slow.
+    await evaluate(`(function () { ${SET}
+      set('f-apiKey', 'typed-for-bybit-key-0000'); set('f-secretKey', 'typed-for-bybit-secret-1111');
+      window.__save = document.getElementById('save');
+      window.__delete = document.querySelector('.acct[data-profile="sub1"] [data-act="delete"]');
+      window.confirm = function () { return true; };
+      window.__sent = []; window.__held = [];
+      var real = window.__realFetch = window.fetch;
+      window.fetch = function (address, options) {
+        window.__sent.push(String(address));
+        if (String(address).indexOf('/api/profile') === 0) return new Promise(function (resolve) { window.__held.push(function () { resolve(real(address, options)); }); });
+        return real(address, options);
+      };
+      pick('exchange', 'binance');
+    })()`);
+    // Until the answer is there the screen shows neither the old list nor the old fields ...
+    expect([await editor(), await accounts(), await evaluate(`document.getElementById('fields').children.length`)]).toEqual(['closed', [], 0]);
+    // ... and the buttons that were drawn for Bybit do nothing, however they are reached.
+    await evaluate(`(function () { window.__save.click(); window.__delete.click(); })()`);
+    await new Promise((r) => setTimeout(r, 150));
+    expect(((await evaluate('window.__sent')) as string[]).filter((address) => /\/api\/(save|remove)/.test(address))).toEqual([]);
+    await evaluate(`(function () { window.__held.forEach(function (go) { go(); }); window.__held = []; })()`);
+    await waitFor(`document.getElementById('exchange').value === 'binance' && (document.querySelector('.acct[data-profile="sub1"] .id') || {}).textContent === 'apiKey made…6789'`, 'the Binance account');
+    expect(await accounts()).toEqual([{ profile: 'sub1', name: 'sub1', id: 'apiKey made…6789', state: 'ready', open: false, buttons: 'Edit | Delete' }]);
+    // nothing typed for Bybit reached Binance, and neither account was deleted
+    expect(resolveCredentials('binance', findExchange('binance')!.credentials, 'sub1').apiKey).toBe(API_KEY);
+    expect(resolveCredentials('bybit', findExchange('bybit')!.credentials, 'sub1').apiKey).toBe('made-up-bybit-key-id-2222');
+    // The same when the answer never comes: the screen stays empty, and Save has nothing to save.
+    await evaluate(`(function () { ${SET} pick('exchange', 'bybit'); })()`);
+    await evaluate(`(function () { window.__save.click(); })()`);
+    expect([await editor(), await accounts()]).toEqual(['closed', []]);
+    expect(((await evaluate('window.__sent')) as string[]).filter((address) => /\/api\/(save|remove)/.test(address))).toEqual([]);
+    await evaluate(`(function () { ${SET} window.__held = []; pick('exchange', 'binance'); window.__held.forEach(function (go) { go(); }); })()`);
+    await waitFor(`document.getElementById('exchange').value === 'binance' && (document.querySelector('.acct[data-profile="sub1"] .id') || {}).textContent === 'apiKey made…6789'`, 'the Binance account again');
+    await evaluate(`(function () { window.fetch = window.__realFetch; })()`); // the page talks to its server directly again
+  });
+
   it('runs under its content policy: no outside request, no injected script', async () => {
     const outcome = await evaluate(`fetch('http://127.0.0.1:${(other.address() as AddressInfo).port}/').then(function () { return 'sent'; }, function () { return 'blocked'; })`);
     expect(outcome).toBe('blocked');
@@ -303,7 +351,7 @@ describe.skipIf(!enabled)('key registration page in headless Chrome', () => {
     await saved();
     expect(await evaluate('window.__asked')).toBe('Delete every stored key of Binance / sub1? This cannot be undone.');
     expect(await evaluate(`document.querySelector('#msg p').textContent`)).toBe('Deleted.');
-    expect(listProfiles().map((p) => `${p.exchange}:${p.profile}`).sort()).toEqual(['okx:default', 'okx:sub1']);
+    expect(listProfiles().map((p) => `${p.exchange}:${p.profile}`).sort()).toEqual(['bybit:sub1', 'okx:default', 'okx:sub1']);
     // nothing is registered for the exchange any more: the list is gone, the fields of a first account are shown
     await waitFor(`document.getElementById('accounts').classList.contains('hidden') && document.getElementById('f-secretKey') && !document.getElementById('f-privateKey')`, 'the empty exchange');
     expect([await accounts(), await editor()]).toEqual([[], 'below the list']);

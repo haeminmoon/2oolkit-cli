@@ -45,8 +45,7 @@ export async function main(args: string[]): Promise<void> {
   // "a newer version is out": asked beside the command, said after it, and only for a person at the terminal
   const update = startUpdateCheck({ version, entry: require.main?.filename ?? process.argv[1] });
   const note = async () => {
-    // `2oolkit update` has just dealt with it: what it says is the last word
-    if (args[0] === 'update') return void update.notice();
+    if (args[0] === 'update') return; // `2oolkit update` has just dealt with it: what it says is the last word
     const lines = await updateNote(update);
     if (lines.length) console.error(['', ...lines].join('\n'));
   };

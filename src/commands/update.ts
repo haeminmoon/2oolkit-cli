@@ -1,11 +1,12 @@
 import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
-import { Command } from 'commander';
+import { randomBytes } from 'crypto';
+import { Command, Option } from 'commander';
 import { downloadVerified, fetchRelease, renameSettled, type FetchLike, type ReleaseAsset } from '../bot/runtime';
 import { action } from '../core/cli';
 import { ActionableError } from '../core/errors';
-import { RELEASE_REPO, installationOf, newerVersion, rememberLatest } from '../core/update';
+import { RELEASE_REPO, fetchLatestVersion, installationOf, newerVersion, rememberLatest } from '../core/update';
 
 /**
  * `2oolkit update`: replace this program with the latest release.
@@ -24,7 +25,11 @@ const PROGRAM = '2oolkit.cjs';
 const CHECKSUMS = 'SHA256SUMS';
 const MAX_CHECKSUMS_BYTES = 64 * 1024;
 const LOOKUP_TIMEOUT_MS = 15_000;
+const DOWNLOAD_TIMEOUT_MS = 180_000;
 const START_TIMEOUT_MS = 30_000;
+/** A download that an interrupted run left behind is removed by a later one, once it is this old. */
+const LEFTOVER_AFTER_MS = 60 * 60 * 1000;
+const INCOMING = /^2oolkit\.[0-9a-f]{16}\.new\.cjs$/;
 
 const installLine = (platform: NodeJS.Platform): string =>
   platform === 'win32' ? `irm https://raw.githubusercontent.com/${RELEASE_REPO}/main/install.ps1 | iex` : `curl -fsSL https://raw.githubusercontent.com/${RELEASE_REPO}/main/install.sh | sh`;
@@ -73,6 +78,8 @@ export async function selfUpdate(options: SelfUpdateOptions): Promise<string> {
 
   const release = await fetchRelease({ repo: RELEASE_REPO, fetchImpl, timeoutMs: LOOKUP_TIMEOUT_MS, what: '2oolkit' });
   rememberLatest(release.version);
+  // A copy that is not a release itself (a build with a suffix, the source) cannot be compared with one.
+  if (!/^\d+\.\d+\.\d+$/.test(options.version.trim())) return `This copy says it is version "${options.version}", which is not a release; the latest release is ${release.version}.`;
   if (!newerVersion(options.version, release.version)) return `2oolkit ${options.version} is the latest version.`;
   const news = `2oolkit ${release.version} is out — this is ${options.version}.`;
 
@@ -96,9 +103,27 @@ export async function selfUpdate(options: SelfUpdateOptions): Promise<string> {
   }
 
   const target = installation.file;
-  const incoming = path.join(path.dirname(target), `2oolkit.${process.pid}.new.cjs`);
+  const folder = path.dirname(target);
   try {
-    await downloadVerified({ ...program, sha256: listed }, incoming, fetchImpl);
+    fs.accessSync(folder, fs.constants.W_OK);
+  } catch {
+    throw new ActionableError(`${folder} cannot be written by this user; nothing was changed`, `run the install line instead: ${installLine(platform)}`);
+  }
+  // What an interrupted run left behind.
+  for (const name of fs.readdirSync(folder)) {
+    const old = path.join(folder, name);
+    try {
+      if (INCOMING.test(name) && Date.now() - fs.lstatSync(old).mtimeMs > LEFTOVER_AFTER_MS) fs.rmSync(old, { force: true });
+    } catch {
+      // somebody else's file, or gone meanwhile
+    }
+  }
+  // A name nobody can know beforehand, made by this run alone (`wx`): the download never follows a link that was put there.
+  const incoming = path.join(folder, `2oolkit.${randomBytes(8).toString('hex')}.new.cjs`);
+  fs.closeSync(fs.openSync(incoming, 'wx', 0o600));
+  const withTimeout: FetchLike = (url, init) => fetchImpl(url, { ...init, signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
+  try {
+    await downloadVerified({ ...program, sha256: listed }, incoming, withTimeout);
     // A file that does not start must never replace one that does: it is tried once, and has to say which version it is.
     let said: string;
     try {
@@ -127,11 +152,12 @@ export async function selfUpdate(options: SelfUpdateOptions): Promise<string> {
     if (err instanceof ActionableError) throw err;
     throw new ActionableError(`could not replace ${target}: ${(err as Error).message}; nothing was changed`, `run the install line instead: ${installLine(platform)}`);
   }
-  return [`2oolkit ${release.version} is installed (was ${options.version}).`, 'An AI tool that is open (Claude Code, Codex) keeps the old version until it is started again.'].join('\n');
+  return [`2oolkit ${release.version} is installed (was ${options.version}).`, 'Start an AI tool that is open (Claude Code, Codex) again, so that all of it runs the new version.'].join('\n');
 }
 
 interface UpdateCommandOptions {
   check?: boolean;
+  remember?: boolean;
 }
 
 export function registerUpdateCommand(program: Command, version: string): void {
@@ -139,5 +165,17 @@ export function registerUpdateCommand(program: Command, version: string): void {
     .command('update')
     .description('Update 2oolkit to the latest release. The new file is checked against the release before it replaces this one')
     .option('--check', 'only say whether a newer version is out')
-    .action(action(async (opts: UpdateCommandOptions) => selfUpdate({ version, check: !!opts.check })));
+    // What a command starts in the background for the "newer version" note: ask the release list, write the answer
+    // down, say nothing.
+    .addOption(new Option('--remember').hideHelp())
+    .action(
+      action(async (opts: UpdateCommandOptions) => {
+        if (opts.remember) {
+          const latest = await fetchLatestVersion();
+          if (latest) rememberLatest(latest);
+          return undefined;
+        }
+        return selfUpdate({ version, check: !!opts.check });
+      }),
+    );
 }

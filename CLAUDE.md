@@ -192,8 +192,12 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   secret), whether a required item is missing, and an Edit and a Delete button of its own. The fields are one editor
   that opens on demand — under the row for Edit, below the list for a new account — and by itself only where
   something is to be entered (`pickProfile`): nothing is registered for the exchange yet, or the account the page
-  was opened for lacks a required item. A complete save closes it again. The help box is open only for the first
-  account of an exchange.
+  was opened for lacks a required item (or cannot be told to be complete: an exchange without a required setting).
+  A complete save closes it again. The help box is open only for the first account of an exchange.
+- What is on the screen belongs to one exchange (`shown`): the moment another one is picked, list and fields are
+  taken away until its answer is there, and Save and each row's Delete refuse to act for any exchange but the one
+  they were drawn for — keys typed for one exchange must never be stored under another whose settings have the same
+  names (`browser-live.test.ts` holds the answer back and presses the old buttons).
 - One thing is said once on the page (owner, 2026-12-07: compact, nothing twice): a field is its name, what it is and
   the input — what is stored is said inside the empty input (`storedHint`: a key identifier by its ends, a secret not
   at all), a line under it appears only for what was typed or an environment override; there is no separate advice
@@ -318,18 +322,23 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   as one argument (`--name=value`).
 - "A newer version is out" (`core/update.ts`, called by `main` only): a note on stderr after every command for as
   long as a newer release exists (owner's decision, 2026-12-07), with the line that updates this installation
-  (`2oolkit update`; the npm line for the package). The release list of this repository is asked at most once in
-  ten minutes (`UPDATE_CHECK_EVERY_MS`). Only for a person at the terminal — never from a script, a pipe, an AI tool's
-  child process, CI, a test or a run from source, and not with `TOOLKIT_NO_UPDATE_CHECK`; the request carries nothing
-  of the machine; only a plain `x.y.z` is believed, printed or kept; a command that ends first waits
-  `UPDATE_GRACE_MS` and drops the request. The note downloads and runs nothing.
+  (`2oolkit update`; the npm line for the package). The command itself never talks to the network for it: it reads
+  `<config dir>/cache/update.json`, and when that is older than ten minutes it starts a detached copy of this program
+  (`2oolkit update --remember`, a hidden option) that asks the release list and writes the answer down. A command
+  that has ended looks for that answer for at most `UPDATE_GRACE_MS` — a resolver or server that does not answer
+  cannot hold it (an in-process request could: a name lookup under way cannot be cancelled). Only for a person at the
+  terminal — never from a script, a pipe, an AI tool's child process, CI, a test or a run from source, and not with
+  `TOOLKIT_NO_UPDATE_CHECK`; where the file cannot be written nothing is asked; the request carries nothing of the
+  machine; only a plain `x.y.z` is believed, printed or kept. The note downloads and runs nothing.
 - `2oolkit update` (`commands/update.ts`) replaces the program file of an installation the install scripts set up
   (`<folder>/app/2oolkit.cjs`; for the npm package or a run from source it only says how). Same trust as the install
   line and no more: the file comes from this repository's own releases (`fetchRelease`, `downloadVerified` of
   `bot/runtime.ts`), is kept only when size and SHA-256 equal the release's `SHA256SUMS` — and the digest of the
   release list, when it reports one — is started once with this Node.js and must answer with the release's version,
-  and only then replaces the old file with one rename. It never installs a release that is not newer. A top-level
-  command: no AI tool reaches it. `update.test.ts` has a case for every refusal; each leaves the old file in place.
+  and only then replaces the old file with one rename. The download goes to a file of a random name that this run
+  created itself (`wx`) in the same folder; nothing of a release list answer is printed but plain characters. It
+  never installs a release that is not newer. A top-level command: no AI tool reaches it. `update.test.ts` has a
+  case for every refusal; each leaves the old file in place, and a refused download is never started.
 - A release is made by pushing a version tag: the workflow builds on GitHub and publishes `2oolkit.cjs` (the whole CLI
   in one file, licenses of what is compiled in at its end), `2oolkit-cli.tgz` (the npm package) and `SHA256SUMS`. The
   tag must equal the version in `package.json`. Nobody uploads a release file by hand.

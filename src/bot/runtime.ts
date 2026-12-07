@@ -96,7 +96,8 @@ export async function fetchRelease(opts: { repo?: string; version?: string; fetc
   const body = (await res.json()) as { tag_name?: unknown; assets?: unknown };
   const tag = typeof body.tag_name === 'string' ? body.tag_name : '';
   const version = tag.replace(/^v/, '');
-  if (!RUNTIME_VERSION.test(version)) throw new ActionableError(`unexpected release tag "${tag}"`);
+  // The tag is text from the network: what is repeated of it is its plain characters, cut short.
+  if (!RUNTIME_VERSION.test(version)) throw new ActionableError(`unexpected release tag "${tag.replace(/[^A-Za-z0-9._-]/g, '?').slice(0, 40)}"`);
   if (opts.version !== undefined && version !== opts.version) throw new ActionableError(`asked for runtime ${opts.version}, but the release server answered with ${version}`);
   const prefix = `/${repo}/releases/download/`;
   /** A download address of this repository's own releases — as a parsed address, so `../` cannot lead elsewhere. */

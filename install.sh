@@ -223,10 +223,11 @@ main() {
       say "  1. open a NEW terminal window - this window does not know the 2oolkit command yet"
       say "     (\"command not found: 2oolkit\" means exactly that). To go on in this window instead, paste:"
       say "       export PATH=\"$bin:\$PATH\""
+      say "  2. register your exchange keys:  2oolkit setup"
     else
       say "  1. your PATH was left alone: the command is $bin/2oolkit"
+      say "  2. register your exchange keys:  $bin/2oolkit setup"
     fi
-    say "  2. register your exchange keys:  2oolkit setup"
     say "  3. start Claude Code or Codex and ask, for example: \"show my balances\""
   fi
   say ""
