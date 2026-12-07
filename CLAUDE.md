@@ -24,10 +24,11 @@ src/
 ├── commands/mcp.ts        `2oolkit mcp [--allow-write] [--trust-client-approval]`: wires the MCP server to the registry, runner, audit log and key setup
 ├── commands/connect.ts    `2oolkit connect [claude|codex] [--allow-write] [--trust-client-approval] [--remove]`: registers the MCP server with AI tools
 ├── commands/update.ts     `2oolkit update [--check]`: replaces this program with the latest release, checked and tried first
-├── bot/                   bots: catalog.ts (strategy catalog format + search), runtime.ts (release lookup, verified download),
+├── bot/                   bots: catalog.ts (strategy catalog format + search), describe.ts (the program's own list), runtime.ts (release lookup, verified download),
 │                          store.ts (bot definitions), plan.ts (request → definition or what is undecided),
 │                          launch.ts (environment, settings file, detached process, status, logs), paths.ts,
-│                          forms.ts + page.ts (the bot settings page: what it shows and stores, and the page itself)
+│                          forms.ts + page.ts (the bot page: what it shows and stores, and the page itself),
+│                          control.ts (start and stop for the page: this program's own `bot start` / `bot stop`)
 ├── setup/                 key registration page: session.ts (127.0.0.1 server + token), page.ts (the one self-contained page),
 │                          forms.ts (what is shown and stored), browser.ts (open the default browser), launcher.ts (one page at a time),
 │                          peer.ts (Linux: whose connection it is)
@@ -228,23 +229,45 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   `TOOLKIT_BOT_REPO`), streamed to disk while hashed and kept only when size and SHA-256 equal what the release API
   lists; no checksum → no install; only download URLs under that repository's own releases are accepted. The digest
   comes from the same place as the file: it proves the download is the published file, not who published it.
-- Catalog (`catalog.ts`): per strategy the account slots (`okx`, `okx-a`/`okx-b`; credential key → runtime variable)
-  and settings (type, default, `required`, `ask`). It is downloaded data: `parseCatalog` rejects anything malformed,
+- Catalog (`catalog.ts`): per strategy a title, what it does, a caution, the account slots (`okx`, `okx-a`/`okx-b`;
+  credential key → runtime variable) and settings (type, default, `required`, `ask`, what it means, and `example` —
+  a value people start from, which is not the runtime's default). A setting may also say how a page asks for it:
+  its heading (`group`), `unit`, `range` (with `min`/`max` where that is all it says), `integer`, `list` (several
+  values: of what, in brackets or not, how many), `requires` (read only when another setting has a value) and
+  `change` (what a change does while the bot runs). Those fields only shape the page; a CLI that does not know them
+  ignores them, so `type` stays within `string|number|boolean|list` for older versions. It is downloaded data: `parseCatalog` rejects anything malformed,
   any variable name that changes how a process starts, where its traffic goes or what its child programs do
-  (`isReservedVariable`), any setting whose name says it holds a secret, and text with control characters. It ships as
-  the release file `2oolkit-bot-catalog.json`, or is given with `bot install --catalog <file>`. A catalog also cannot
+  (`isReservedVariable`), any setting whose name says it holds a secret, and text with control characters. A catalog also cannot
   choose freely where a key lands: `credentialDestinationProblem` (checked at plan and at launch) lets a credential
   go only into a variable named after its own exchange, and a secret only into one whose name says it is one.
 - A catalog is optional (user decision, 2026-12-06: the program is installed alone and the person says which bot to
   run, as they did with a `setting.env` by hand). Without one (`BotCatalog.absent`) a strategy is its name plus the
   accounts that were named (`strategyWithoutCatalog`), and its keys go into the variables the runtime reads for that
   exchange — `RUNTIME_ACCOUNT` in `catalog.ts`, the same for every strategy (`_A` / `_B` for two accounts of one
-  exchange, one environment setting for both). The table follows the runtime's releases — after each one, read which
-  exchanges its strategies take keys for and under which names (last: 1.2.2, which brought OKX and Lighter); an
+  exchange, one environment setting for both). The table is what bot programs up to 1.2.2 read (OKX and Lighter came
+  with 1.2); later programs say it themselves (below), so it is not extended any more; an
   environment switch is listed only where the runtime reads the same setting with the same values, so that an account
   for a demo or test environment is refused rather than run on the real one. No account is ever filled in, settings are passed on as given under
   the same refusals (reserved, account variables, secret-looking names), and `bot create --settings-file` takes a
   `setting.env` without its keys (`settingsFromFile`). A new exchange in the runtime is one entry in that table.
+- Where the list comes from (owner, 2026-12-07: "봇이 자기소개를 하는게 가장 좋을것 같아. 그래야 의존성이 떨어지잖아?
+  cli의 역할은 단순하게 봇을 편하게 사용할수있게끔 하는거야"): the bot program itself. It makes the list from its own
+  setting samples when it is built and prints it when started with `--describe-strategies`, before it reads a setting
+  file, updates itself or opens a connection. `ensureDescribed` (`bot/describe.ts`) asks the installed program —
+  after an install, before a command plans with the list, when the bot page is opened — through a link in an empty
+  folder of its own, with `baseEnvironment()` and `AUTO_UPDATE=false`, no key, 30 s at most (then its whole process
+  tree is ended), without blocking the process that asks. What it printed is kept as printed (`described.json`, with
+  the program's checksum and this CLI's version) and `catalogOf` reads it through `parseCatalog` strategy by strategy
+  (`listFrom`): one this CLI refuses is offered as not runnable with the reason, the rest stay usable, and a newer CLI
+  reads the same answer with its own rules. The installed version is the list's version, whatever number the
+  program prints. A program that ran and ended without a list (versions before it end with "TRADING_TYPE is not set",
+  or with nothing) is remembered for that file and that CLI version; one that could not be asked (no answer in time,
+  a folder that could not be made) is asked again next time. Nothing about a bot version is written into the CLI: no
+  list file is published or synced. A list given with `bot install --catalog <file>` (or a release file
+  `2oolkit-bot-catalog.json`) is still used where there is one. Which variables take which account comes from the
+  same answer; the page offers accounts of every exchange the list names. `RUNTIME_ACCOUNT` is for programs that
+  cannot describe themselves and is not extended any more; an environment switch of any exchange
+  (`<X>_ENV|_ENVIRONMENT|_TESTNET|_DEMO|_MAINNET`) is never a setting.
 - An account set for a test environment is handed only to a bot that can be told so (`environmentNotDelivered`, at
   plan and at launch, with or without a catalog): a wallet key is valid on both networks.
 - Nothing guesses an account (`plan.ts`): a slot is filled automatically only when the exchange has exactly one
@@ -277,18 +300,69 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   `bot start`, `status` and `list` (`networkWarning`). It cannot close the port; that is a change to the runtime.
 - A profile that a bot is bound to cannot be deleted or renamed (`assertProfileUnused`, called by `profiles`,
   `config unset` and the registration page).
-- The bot settings page (`2oolkit bot setup`, MCP tool `open_bot_setup`; `bot/page.ts`, `bot/forms.ts`): a second
-  page of the same local server as the key registration page (`setup/session.ts`, `kind: 'bots'` — same token, Host,
-  Origin, peer and CSP rules; a session serves one page and answers only that page's requests). It lists the bots
-  and creates, changes, copies and deletes definitions and their setting files through `planBot` — the rules of `bot
-  create` / `bot set`, checked before anything is written. It starts and stops nothing (owner asked for a page to set
-  bots up; starting stays where a start is confirmed: `--yes`, or the approval dialog of `run_bot`). It holds no key:
-  an account is a profile name with `accountChoices`' masked identifier. A pasted `setting.env` is taken apart in the
-  page; only the names of its lines go to the server (`sortSettingNames`: settings, what is left out, and the account
-  slots the file was written for) — the value of a key line never leaves the text box, which is emptied at once
-  (`bot-page-live.test.ts` records every request body). A change sends the bot's whole accounts and settings, so what
-  is no longer listed is removed. The page is free-form (name = value) because the published bot program has no list
-  of its strategies; a catalog, when there is one, still decides what `planBot` accepts.
+- The bot page (`2oolkit bot setup`, MCP tool `open_bot_setup`; `bot/page.ts`, `bot/forms.ts`): a second page of the
+  same local server as the key registration page (`setup/session.ts`, `kind: 'bots'` — same token, Host, Origin,
+  peer and CSP rules; a session serves one page and answers only that page's requests). It lists the bots; creates,
+  changes, copies and deletes definitions and their setting files through `planBot` — the rules of `bot create` /
+  `bot set`, checked before anything is written; and shows one bot at work (below). It holds no key: an account is
+  a profile name with `accountChoices`' masked identifier. A pasted `setting.env` is taken apart in the page; only
+  the names of its lines go to the server (`sortSettingNames`: settings, what is left out, and the account slots the
+  file was written for) — the value of a key line never leaves the text box, which is emptied at once
+  (`bot-page-live.test.ts` records every request body). A change sends the bot's whole accounts and settings, so
+  what is no longer listed is removed.
+- The page is guided where the bot program came with a list of its strategies (owner, 2026-12-07: most people do
+  not know the settings): the strategy is chosen from the list, grouped by the exchanges it trades on; the account
+  rows are that strategy's slots and nothing else, each offering the accounts of its own exchange; the settings its
+  sample names are fields with what they mean (`StrategyOption` in `forms.ts` — what the page is told of a strategy
+  holds no variable name of a key). A new bot starts from the `example` values; a bot that exists shows what it
+  has. A setting left empty is not sent: the bot program's own default applies. Whatever the list does not show is
+  still settable by name, and without a list everything is (name = value, and a pasted file). A bot's account in a
+  slot the strategy does not name stays on the screen — it is refused at the save, not dropped in silence.
+- A bot has a name and may have a label. The name is what commands and folders use and is made from the strategy
+  (`suggestBotName`) when the page creates a bot; the label is what the person calls it (`label` in `bot.json`,
+  `isBotLabel`: up to 60 characters of plain text; `--label` in `bot create|copy|set`). Nothing but showing it is
+  done with a label.
+- How the page asks for a value (owner, 2026-12-07: "값을 적는게 애매하다면 체크박스나 드롭다운"): a switch for
+  on/off (one whose default is not known says so rather than "off"), buttons for up to four short choices, a list for
+  more, a number field with its unit, one chip per value for a list (numbers as numbers; a symbol typed in small
+  letters in capitals, one in mixed case such as `kPEPE` as typed, each once), two fields for a list of two, written
+  in the form the list says (brackets or not). A setting whose `requires` is not met is not shown: a bot that exists
+  keeps its value, a new bot gets none (the person never saw it), and the plan needs a required one only while it is
+  read. Settings stand under their headings, all open. Text left in a list's box is a problem at the save, not lost.
+  An optional account is used only when it is chosen — neither the page nor `planBot` fills one in. The page
+  checks before it sends — a required value, a number, a range that is only bounds, a list's count, an account not
+  chosen, a setting written twice — and marks each where it is, with the count at the save bar (which stays at the
+  bottom of the screen) and the first one in view; what the server still refuses comes back with the names it is
+  about (`BotInputError.fields`) and is marked the same way. A bot that runs is edited under a line that says how a
+  change reaches it, with the setting's `change` note and the account note. After a save the bot's monitor opens.
+- The page starts and stops a bot (owner, 2026-12-07 — until then starting stayed with `--yes` and the approval
+  dialog of `run_bot`), but only where whoever opened it could start a bot anyway (`allowControl`): `bot setup` at a
+  terminal, or an MCP server started with `--allow-write`. A read-only server's page shows bots, makes them and
+  changes stopped ones; its routes for start and stop answer 404 and it does not change a running bot (that changes
+  what it trades at its next checkpoint) — a model that drives a browser could otherwise press the button. Starts and
+  stops from a page the MCP server opened are written to its audit log (`onControl`; nothing is done when the
+  `execute` line cannot be written).
+  What keeps a start the person's own act, each with a test: the buttons are in the page, behind its token — no
+  tool has an input for it; a start is asked about inside the page with what `bot start` itself says it would do
+  (`POST /api/bots/preview`: the accounts by key id, what else runs on them, what is not set, a newer bot program)
+  and nothing starts before the yes; the yes is to that answer — at the start it is asked again and must be the same
+  (`questionOf`: a changed key id, setting, release, or another bot now on the account is a 409), it holds five
+  minutes and for one start, a newer
+  bot program is fetched only when the question showed one (`--no-update` otherwise), and the bot must still be the
+  one the page read (`assertUnchanged`, not while a start waits for a download); and what is done is
+  `2oolkit bot start --yes --background` / `bot stop --yes` run once more (`control.ts`: fixed arguments, the name
+  last after `--`, no terminal, no file input, its own process group so that Ctrl-C at `bot setup` does not cut a
+  start off) — a start is written in one place only. Restart is a stop, then the
+  start question. Only POST starts anything. A session that ends while a start or stop is under way lets it finish
+  and answer, and its summary lists every action per bot (`BotChange.what`).
+- The monitor of a bot (`monitorBot`): its state and the last lines it printed, masked like `bot logs`
+  (`maskValues` + `readLog`), or nothing. The page asks every few seconds; the values it masks with are read from the
+  secret store once per run of the bot and kept by the page session for five minutes at most (`MaskCache`, memory
+  of that process only) — they are the keys that run is using, so they mask it also after the account got other
+  keys; a session that had not read them then shows nothing (and asks again a minute later, not at every look). A
+  request the page makes by itself does not keep the
+  session open (`here=1` only after the person did something in the page) — the 10 idle minutes and the 30 minutes
+  hold for a page left open on a monitor. Bots keep running whatever happens to the page, and the page says so.
 - What keeps the bot page from changing a bot behind the person's back (each from a review, each with a test): an
   account row keeps the profile and the slot it was read with — the one complete account of an exchange is chosen
   only at the moment the person picks that exchange for its only row, never on a redraw, and never when a pasted
@@ -311,14 +385,18 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   placeholders).
 - Tests use a stand-in runtime and release server (`bot/__tests__/fixture.ts`): real downloads through an injected
   `fetch`, real detached processes, made-up keys. After changing `launch.ts` also try the real runtime with a strategy
-  that needs no account, in a scratch `TOOLKIT_HOME`.
+  that needs no account, in a scratch `TOOLKIT_HOME`. The page's start and stop are tested against a stand-in
+  program (`control.test.ts`) and an in-process control (`page-server.test.ts`, `bot-page-live.test.ts`); the real
+  thing — the built program starting a bot from its own page — is tried by hand the same way after a change to
+  `control.ts` or the start command's answer.
 
 ### MCP (`src/mcp/`)
 - Five tools wrap the whole CLI: `list_exchanges`, `find_commands`, `run_read`, `run_write` (only with `--allow-write`
   or `TOOLKIT_MCP_ALLOW_WRITE=true`) and `open_key_setup` (opens the key registration page; its only inputs are which
   exchange and account to show first, its result is that the page opened — no key ever passes through a tool).
-  `open_bot_setup` does the same for the bot settings page (inputs: a bot name, a strategy name): what the person
-  enters there does not come back through a tool, and the page starts nothing.
+  `open_bot_setup` does the same for the bot page (inputs: a bot name, a strategy name): what the person enters or
+  does there does not come back through a tool, the tool itself starts nothing, and the page's Start and Stop work
+  only when the server was started with `--allow-write`.
   A new CLI command is reachable through MCP with no MCP change; what it may do is decided by
   `classify()` in `catalog.ts` from its path: reads run; a write runs only if a *group* segment (not the command's own
   name) is one of `order|position|algo|twap|stop|conditional`; every other write is blocked. Blocked whether read or
@@ -462,7 +540,8 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   orders/positions behind preview + token + the person's own approval in a dialog the model cannot answer, no funds
   operations, no key value in or out of a tool, no file of the machine read on the model's request, no HTTP endpoint
   for the model. The only HTTP listener in the product is the local page server (127.0.0.1, token, minutes) with its
-  two pages: key registration and bot settings.
+  two pages: key registration and bots. A bot is started by the person — `--yes` in a terminal, the approval dialog
+  of `run_bot`, or the Start button of the bot page after its own question — never by a model alone.
 - Bots are run, not contained: the CLI downloads the bot runtime (verified against its release), gives it the keys
   of the profiles the user chose, and starts and stops it. What the runtime then does — its trading, its own HTTP
   port, its files — is that program's. Strategies that drive a browser session are not offered.

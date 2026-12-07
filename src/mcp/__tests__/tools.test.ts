@@ -237,12 +237,17 @@ describe('MCP tools: open_bot_setup', () => {
     const targets: unknown[] = [];
     const { tools, call } = setup({ allowWrite: false, botSetup: async (t) => (targets.push(t), { expiresInMinutes: 10, pageLoaded: true }) });
     const tool = tools.find((t) => t.name === 'open_bot_setup')!;
+    // what is started there is the person's own click: the tool says so, and says it starts nothing itself
+    expect(tool.description).toMatch(/Starting and stopping there is the user’s own click: this tool starts nothing/);
     expect(tool.annotations).toEqual({ readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
     expect(Object.keys((tool.inputSchema as { properties: object }).properties)).toEqual(['bot', 'strategy']);
     expect((tool.inputSchema as { additionalProperties: boolean }).additionalProperties).toBe(false);
 
     const opened = await call('open_bot_setup', { bot: 'grid-btc', strategy: 'DEMO_GRID' });
-    expect(opened).toMatchObject({ isError: false, data: { opened: true, pageLoaded: true, bot: 'grid-btc', strategy: 'DEMO_GRID', next: expect.stringMatching(/only saves: nothing is started there/) } });
+    expect(opened).toMatchObject({ isError: false, data: { opened: true, pageLoaded: true, bot: 'grid-btc', strategy: 'DEMO_GRID', next: expect.stringMatching(/starting and stopping is not possible from it, because this connection is read-only/) } });
+    // where the server may place orders, the page's buttons work and the tool says so
+    const writable = setup({ allowWrite: true, botSetup: async () => ({ expiresInMinutes: 10, pageLoaded: true }) });
+    expect((await writable.call('open_bot_setup', {})).data.next).toMatch(/start, stop and watch it there themselves/);
     expect(JSON.stringify(opened)).not.toMatch(/127\.0\.0\.1|#[A-Za-z0-9_-]{20,}/); // no part of an address
     expect((await call('open_bot_setup', {})).isError).toBe(false);
     expect(targets).toEqual([{ bot: 'grid-btc', strategy: 'DEMO_GRID' }, { bot: undefined, strategy: undefined }]);

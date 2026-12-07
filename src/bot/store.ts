@@ -15,6 +15,8 @@ export interface BotDefinition {
   accounts: Record<string, { exchange: string; profile: string }>;
   /** Setting name → value, as text. */
   settings: Record<string, string>;
+  /** What the person calls this bot ("BTC grid, small"): shown next to its name, used nowhere else. */
+  label?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -33,7 +35,14 @@ function check(name: string, raw: BotDefinition | undefined): BotDefinition | un
     typeof raw.settings === 'object' &&
     Object.values(raw.settings).every((v) => typeof v === 'string');
   if (!ok) throw new ActionableError(`${definitionFile(name)} is not a bot definition`, `remove it with \`2oolkit bot remove ${name} --yes\` and create the bot again`);
+  if (raw.label !== undefined && !isBotLabel(raw.label)) delete raw.label; // shown to a person: plain text or nothing
   return raw;
+}
+
+/** What a person may call a bot: up to 60 characters of plain text (nothing a terminal or a page would act on). */
+export function isBotLabel(value: unknown): value is string {
+  // eslint-disable-next-line no-control-regex
+  return typeof value === 'string' && value.trim().length > 0 && value.length <= 60 && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/.test(value);
 }
 
 export function findBot(name: string): BotDefinition | undefined {
@@ -108,7 +117,8 @@ export function assertProfileUnused(exchange: string, profile: string, what: 'de
 
 /** A name for a new bot of `strategy` that is not taken: `grid-v2-1`, `grid-v2-2`, … */
 export function suggestBotName(strategy: string): string {
-  const base = strategy.toLowerCase().replace(/_/g, '-').slice(0, 26);
+  // a name starts with a letter or a digit, whatever the strategy's name starts with
+  const base = strategy.toLowerCase().replace(/[^a-z0-9_-]/g, '').replace(/_/g, '-').replace(/^[^a-z0-9]+/, '').slice(0, 26) || 'bot';
   const taken = new Set(listBots().map((d) => d.name));
   for (let i = 1; ; i++) {
     const name = `${base}-${i}`;

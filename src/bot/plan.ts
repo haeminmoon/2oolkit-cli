@@ -217,6 +217,8 @@ export function planBot(request: BotRequest, ctx: { catalog: BotCatalog; modules
       accounts[slot.slot] = { exchange: ex.id, profile: given };
       continue;
     }
+    // an account the strategy can do without is used only when it is named: "not used" stays not used
+    if (slot.optional) continue;
     const ready = choices.filter((c) => c.ready);
     const sameExchange = strategy.accounts.filter((a) => a.exchange === slot.exchange).length;
     if (ready.length === 1 && sameExchange === 1) {
@@ -224,7 +226,6 @@ export function planBot(request: BotRequest, ctx: { catalog: BotCatalog; modules
       accounts[slot.slot] = { exchange: ex.id, profile: ready[0].profile };
       chosenAutomatically.push(slot.slot);
     } else if (ready.length === 0) {
-      if (slot.optional) continue;
       needs.push({ what: 'account', name: slot.slot, exchange: ex.id, reason: `no ${ex.id} account has keys registered on this computer`, choices });
     } else {
       needs.push({ what: 'account', name: slot.slot, exchange: ex.id, reason: sameExchange > 1 ? `this strategy uses ${sameExchange} ${ex.id} accounts: name the one for ${slot.slot}` : `${ex.id} has ${ready.length} accounts: name one`, choices });
@@ -261,8 +262,16 @@ export function planBot(request: BotRequest, ctx: { catalog: BotCatalog; modules
     }
     settings[name] = checkValue(info, name, raw);
   }
+  // A setting that is read only when another one has a value (`requires`) is needed only then.
+  const valueOf = (name: string) => settings[name] ?? known.get(name)?.default ?? '';
+  const read = (s: SettingInfo, depth = 0): boolean => {
+    if (!s.requires) return true;
+    const lead = known.get(s.requires.name);
+    if (lead && depth < 5 && !read(lead, depth + 1)) return false;
+    return valueOf(s.requires.name).toUpperCase() === s.requires.value.toUpperCase();
+  };
   for (const s of strategy.settings) {
-    if (s.required && settings[s.name] === undefined && s.default === undefined) needs.push({ what: 'setting', name: s.name, reason: 'the strategy does not start without it', setting: s });
+    if (s.required && settings[s.name] === undefined && s.default === undefined && read(s)) needs.push({ what: 'setting', name: s.name, reason: 'the strategy does not start without it', setting: s });
   }
   const unsetWithoutDefault = strategy.settings.filter((s) => s.ask && !s.required && settings[s.name] === undefined);
 

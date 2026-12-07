@@ -85,10 +85,10 @@ describe('2oolkit bot: runtime', () => {
     const preview = (await bot('install', '--json')).json();
     expect(preview).toMatchObject({ dryRun: true, action: 'bot.install', request: { version: '9.9.9', sha256: expect.stringMatching(/^[0-9a-f]{64}$/), source: `https://github.com/${TEST_REPO}/releases/tag/v9.9.9`, catalog: 'included in the release' } });
     expect(server.downloads()).toBe(0);
-    expect((await install()).json()).toMatchObject({ installed: true, version: '9.9.9', verified: expect.stringMatching(/^sha256 [0-9a-f]{16}…$/), strategies: 8 });
+    expect((await install()).json()).toMatchObject({ installed: true, version: '9.9.9', verified: expect.stringMatching(/^sha256 [0-9a-f]{16}…$/), strategies: 9 });
     expect(server.downloads()).toBe(2);
     expect(readDownloadState()).toMatchObject({ state: 'done' });
-    expect((await bot('runtime', '--check', '--json')).json()).toMatchObject({ current: '9.9.9', strategies: 8, latest: '9.9.9', updateAvailable: false, installed: [{ version: '9.9.9', current: true }] });
+    expect((await bot('runtime', '--check', '--json')).json()).toMatchObject({ current: '9.9.9', strategies: 9, latest: '9.9.9', updateAvailable: false, installed: [{ version: '9.9.9', current: true }] });
     expect((await install()).json()).toMatchObject({ installed: true, note: expect.stringMatching(/already installed/) });
     expect(server.downloads()).toBe(3); // the catalog again, not the executable
   });
@@ -111,7 +111,7 @@ describe('2oolkit bot: runtime', () => {
     expect((await bot('runtime', '--json')).json()).toMatchObject({ current: '9.9.9', strategies: expect.stringMatching(/no list/) });
     const listed = (await bot('strategies', 'grid', '--json')).json();
     expect(listed).toMatchObject({ count: 0, strategies: [], hint: expect.stringMatching(/installed without a list of its strategies, so none can be looked up[^]*come from whoever runs the bot[^]*bithumb/) });
-    expect((await bot('install', '--catalog', writeCatalogFile(home), '--yes', '--json')).json()).toMatchObject({ installed: true, strategies: 8 });
+    expect((await bot('install', '--catalog', writeCatalogFile(home), '--yes', '--json')).json()).toMatchObject({ installed: true, strategies: 9 });
   });
 
   it('a failed download is reported and leaves nothing installed', async () => {
@@ -141,7 +141,7 @@ describe('2oolkit bot: strategies', () => {
 
   it('lists what can be run, and everything with --all', async () => {
     const listed = (await bot('strategies', '--json')).json();
-    expect(listed).toMatchObject({ runtime: '9.9.9', count: 7, hidden: '1 more cannot be run through 2oolkit (--all)' });
+    expect(listed).toMatchObject({ runtime: '9.9.9', count: 8, hidden: '1 more cannot be run through 2oolkit (--all)' });
     expect(listed.strategies[0]).toEqual({ id: 'DEMO_CROSS', kind: 'trading', exchanges: 'bybit,okx', accounts: 'bybit,okx', settings: 1, runnable: 'yes' });
     expect((await bot('strategies', '--all', '--json')).json().strategies.find((s: { id: string }) => s.id === 'DEMO_BROWSER').runnable).toMatch(/^no: drives a browser/);
     expect((await bot('strategies', 'grid', '-e', 'okx', '--json')).json().strategies.map((s: { id: string }) => s.id)).toEqual(['DEMO_GRID', 'DEMO_GRID_SIMULATOR', 'DEMO_GRID_V2']);
@@ -228,6 +228,24 @@ describe('2oolkit bot: a bot from definition to removal', () => {
     const args = ['-s', 'DEMO_GRID_V2', '-a', 'okx=main', '--set', 'COIN=ETH', '--yes', '--json'];
     expect((await bot('create', ...args)).json()).toMatchObject({ created: true, name: 'demo-grid-v2-1' });
     expect((await bot('create', ...args)).json()).toMatchObject({ created: true, name: 'demo-grid-v2-2' });
+  });
+
+  it('a bot can be given a label — what the person calls it — and loses it only when asked to', async () => {
+    const made = (await bot('create', 'grid-btc', '-s', 'DEMO_GRID', '-a', 'okx=main', '--set', 'COIN=BTC', '--label', 'BTC grid, small', '--yes', '--json')).json();
+    expect(made).toMatchObject({ created: true, name: 'grid-btc' });
+    expect(findBot('grid-btc')!.label).toBe('BTC grid, small');
+    expect((await bot('list', '--json')).json()).toMatchObject([{ name: 'grid-btc', label: 'BTC grid, small' }]);
+    // a change of something else leaves it; a new one replaces it; an empty one takes it away
+    await bot('set', 'grid-btc', '--set', 'LEVERAGE=2', '--yes', '--json');
+    expect(findBot('grid-btc')!.label).toBe('BTC grid, small');
+    expect((await bot('set', 'grid-btc', '--label', 'BTC 그리드', '--json')).json()).toMatchObject({ dryRun: true, changes: { label: 'BTC 그리드' } });
+    expect((await bot('set', 'grid-btc', '--label', 'BTC 그리드', '--yes', '--json')).json()).toMatchObject({ changed: true, label: 'BTC 그리드' });
+    await bot('set', 'grid-btc', '--label', '', '--yes', '--json');
+    expect(findBot('grid-btc')!.label).toBeUndefined();
+    expect((await bot('list', '--json')).json()[0]).not.toHaveProperty('label');
+    // a copy has its own, or none
+    await bot('copy', 'grid-btc', 'grid-eth', '--set', 'COIN=ETH', '--label', 'ETH', '--yes', '--json');
+    expect(findBot('grid-eth')!.label).toBe('ETH');
   });
 
   describe('a newer bot version when a bot is started', () => {

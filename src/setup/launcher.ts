@@ -12,7 +12,7 @@ export function describeChanges(summary: SetupSummary): string[] {
     ].filter(Boolean);
     return `${c.exchange}:${c.profile} — ${parts.join('; ')}`;
   });
-  return [...keys, ...(summary.bots ?? []).map((b) => `bot ${b.name} — ${b.what}`)];
+  return [...keys, ...(summary.bots ?? []).map((b) => `bot ${b.name} — ${b.what.join(', ')}`)];
 }
 
 export interface KeySetupResult {
@@ -47,6 +47,10 @@ export interface KeySetupOptions {
   start?: (opts: SetupSessionOptions) => Promise<SetupSession>;
   /** How long to wait for the page's first request before reporting that it has not loaded (yet). */
   loadWaitMs?: number;
+  /** Bot page: see `SetupSessionOptions.allowControl`. */
+  allowControl?: boolean;
+  /** Bot page: see `SetupSessionOptions.onControl`. */
+  onControl?: SetupSessionOptions['onControl'];
 }
 
 /**
@@ -62,7 +66,7 @@ export function createKeySetup(opts: KeySetupOptions): KeySetup {
   const what = opts.kind === 'bots' ? 'bot settings' : 'key registration';
   const openOne = async (target: SetupTarget): Promise<KeySetupResult> => {
     current?.close();
-    const session = await start({ modules: opts.modules, version: opts.version, ...(opts.kind ? { kind: opts.kind } : {}), ...target });
+    const session = await start({ modules: opts.modules, version: opts.version, ...(opts.kind ? { kind: opts.kind } : {}), ...(opts.allowControl ? { allowControl: true } : {}), ...(opts.onControl ? { onControl: opts.onControl } : {}), ...target });
     current = session;
     void session.done.then((summary) => {
       if (current === session) current = undefined;

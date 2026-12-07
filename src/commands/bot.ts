@@ -1,3 +1,4 @@
+import { catalogOf, ensureDescribed } from '../bot/describe';
 import { spawn, spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -18,7 +19,6 @@ import {
   installRuntime,
   installedRuntimes,
   isOlderVersion,
-  loadCatalog,
   planInstall,
   readDownloadState,
   releaseRepo,
@@ -30,7 +30,7 @@ import {
   type InstallPlan,
   type ReleaseInfo,
 } from '../bot/runtime';
-import { deleteBot, findBot, listBots, loadBot, saveBot, suggestBotName, type BotDefinition } from '../bot/store';
+import { deleteBot, findBot, isBotLabel, listBots, loadBot, saveBot, suggestBotName, type BotDefinition } from '../bot/store';
 import { EXCHANGES } from '../exchanges/registry';
 import { openInBrowser, type BrowserOpener } from '../setup/browser';
 import { writePrivateFile } from '../core/files';
@@ -76,6 +76,13 @@ function preview(opts: OutputOptions, body: Record<string, unknown>): void {
   // a line that has nothing to say is not printed (as "note  undefined" it reads like a fault)
   output(Object.fromEntries(Object.entries(body).filter(([, value]) => value !== undefined)));
 }
+
+/** `--label`: what the person calls a bot. An empty one takes the label away (`bot set`). */
+const labelOption = (value: string): string => {
+  if (value !== '' && !isBotLabel(value)) throw new InvalidArgumentError('a label is up to 60 characters of plain text');
+  return value.trim();
+};
+const LABEL_HELP = 'what you call this bot, e.g. "BTC grid, small" (shown next to its name)';
 
 const pair = (what: string, pattern: RegExp) => (value: string, previous: Record<string, string> = {}) => {
   const i = value.indexOf('=');
@@ -132,6 +139,7 @@ function needsError(plan: BotPlan): ActionableError {
 function statusRow(def: BotDefinition, status: BotStatus) {
   return {
     name: def.name,
+    ...(def.label ? { label: def.label } : {}),
     strategy: def.strategy,
     state: status.state,
     accounts: Object.entries(def.accounts)
@@ -225,7 +233,12 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
   /** Runtime, catalog and every defined bot: what almost every command starts from. */
   const context = () => {
     const runtime = requireRuntime();
-    return { runtime, catalog: loadCatalog(runtime), bots: listBots() };
+    return { runtime, catalog: catalogOf(runtime), bots: listBots() };
+  };
+  /** The same, once the installed bot program has been asked what it has (the first time for that program only). */
+  const described = async () => {
+    await ensureDescribed(requireRuntime());
+    return context();
   };
 
   /** Download a release, verified, with its progress written where `bot runtime`, `bot status` and `list_bots` read it. */
@@ -259,6 +272,8 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
         },
       });
       if (process.stderr.isTTY) process.stderr.write('\n');
+      // what the new program has: asked now, while the person waits for the install anyway
+      await ensureDescribed(installed);
       writeDownloadState(state({ state: 'done', receivedBytes: plan.asset.size }));
       return installed;
     } catch (err) {
@@ -319,7 +334,7 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
         }
       }
     }
-    const { runtime, catalog } = context();
+    const { runtime, catalog } = await described();
     const strategy = resolveStrategy(catalog, def.strategy, Object.keys(def.accounts));
     const result = await startBot(def, { runtime, strategy, modules, settleMs: deps.settleMs });
     if (result.started) {
@@ -398,7 +413,7 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
           installed: true,
           version: installed.version,
           verified: `sha256 ${installed.sha256.slice(0, 16)}…`,
-          ...strategyList(loadCatalog(installed)),
+          ...strategyList(catalogOf(installed)),
           ...(installed.alreadyInstalled ? { note: plan.catalog === 'none' ? 'this version was already installed' : 'this version was already installed; its catalog was refreshed' } : {}),
         };
       }),
@@ -418,7 +433,7 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
         }
         return {
           installed,
-          ...(current ? { current: current.version, ...strategyList(loadCatalog(current)) } : { hint: 'not installed: 2oolkit bot install' }),
+          ...(current ? { current: current.version, ...strategyList(catalogOf(current)) } : { hint: 'not installed: 2oolkit bot install' }),
           source: `https://github.com/${releaseRepo()}/releases`,
           ...(download && download.state !== 'done' ? { download } : {}),
           ...latest,
@@ -430,8 +445,8 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
     .option('-e, --exchange <id>', 'only strategies that involve this exchange')
     .option('--all', 'also list strategies that cannot be run through 2oolkit')
     .action(
-      action((queryWords: string[], opts: OutputOptions & { exchange?: string; all?: boolean }) => {
-        const { runtime, catalog, bots } = context();
+      action(async (queryWords: string[], opts: OutputOptions & { exchange?: string; all?: boolean }) => {
+        const { runtime, catalog, bots } = await described();
         if (catalog.absent) {
           return {
             runtime: runtime.version,
@@ -462,9 +477,10 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
     .option('--start', 'start it right after creating it')
     .option('--no-update', 'with --start: start with the installed bot version without looking for a newer one')
     .option('--background', 'with --start, when a newer bot version is downloaded first: return at once, the bot starts when the download is done')
+    .option('--label <text>', LABEL_HELP, labelOption)
     .action(
-      action(async (nameArg: string | undefined, opts: WriteOpts & { strategy?: string; account?: Record<string, string>; set?: Record<string, string>; settingsFile?: string; start?: boolean; update?: boolean; background?: boolean }) => {
-        const { runtime, catalog, bots } = context();
+      action(async (nameArg: string | undefined, opts: WriteOpts & { strategy?: string; account?: Record<string, string>; set?: Record<string, string>; settingsFile?: string; start?: boolean; update?: boolean; background?: boolean; label?: string }) => {
+        const { runtime, catalog, bots } = await described();
         const fromFile = opts.settingsFile ? settingsFromFile(readInputFile(opts.settingsFile, '--settings-file')) : undefined;
         const strategyId = opts.strategy ?? fromFile?.strategy;
         if (!strategyId) throw new ActionableError('which strategy? give --strategy <id>', opts.settingsFile ? `${opts.settingsFile} has no TRADING_TYPE line` : 'or --settings-file <setting.env> with a TRADING_TYPE line');
@@ -481,7 +497,7 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
         if (!opts.yes) return preview(opts, { action: opts.start ? 'bot.create+start' : 'bot.create', ...planView(name, plan, modules, bots, runtime.version), ...updateView(update), note: opts.start ? startNote(plan.strategy) : undefined });
         if (plan.needs.length) throw needsError(plan);
         const now = new Date().toISOString();
-        const def: BotDefinition = { name, strategy: strategy.id, accounts: plan.accounts, settings: plan.settings, createdAt: now, updatedAt: now };
+        const def: BotDefinition = { name, strategy: strategy.id, accounts: plan.accounts, settings: plan.settings, ...(opts.label ? { label: opts.label } : {}), createdAt: now, updatedAt: now };
         saveBot(def);
         writeSettingsFile(def);
         if (opts.start) return { created: true, ...(await start(def, { update: opts.update, background: opts.background })) };
@@ -491,7 +507,7 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
 
   bot
     .command('setup [name]')
-    .description('Create and edit bots on a page in your browser: accounts, settings (also of a running bot), a copy of a bot for another symbol, a setting.env pasted in. The page is served from this machine only and starts or stops nothing')
+    .description('Bots on a page in your browser: make one (strategy, accounts, settings — or a setting.env pasted in), change one (also while it runs), copy one for another symbol, start and stop one, and watch what it prints. The page is served from this machine only')
     .option('-s, --strategy <id>', 'start a new bot of this strategy on the page')
     .option('--no-open', 'do not open a browser; print the address instead (it answers only on this machine — reach it from elsewhere through an SSH tunnel)')
     .option('--port <n>', 'port to serve on (default: a free one)', (v: string) => parseInteger(v, 'port'))
@@ -502,7 +518,17 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
         if (opts.timeout < 1 || opts.timeout > 30) throw new ActionableError('--timeout must be between 1 and 30 minutes', 'a page stays open for 30 minutes at most; run the command again for more time');
         if (opts.port !== undefined && (opts.port < 1 || opts.port > 65535)) throw new ActionableError('--port must be between 1 and 65535');
         requireRuntime(); // a bot is defined for the bot program that is installed: without one there is nothing to set up
-        const session = await startSetupSession({ modules, version: deps.version ?? '', kind: 'bots', bot: name, strategy: opts.strategy, port: opts.port, idleMs: opts.timeout * 60_000 });
+        const session = await startSetupSession({
+          modules,
+          version: deps.version ?? '',
+          kind: 'bots',
+          bot: name,
+          strategy: opts.strategy,
+          port: opts.port,
+          idleMs: opts.timeout * 60_000,
+          // the person at this terminal could start a bot here with --yes: the page's buttons are theirs too
+          allowControl: true,
+        });
         const onSignal = () => session.close();
         process.once('SIGINT', onSignal);
         process.once('SIGTERM', onSignal);
@@ -511,7 +537,7 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
         if (opts.open) {
           try {
             await (deps.openBrowser ?? openInBrowser)(session.url);
-            console.error('The bot settings page is open in your browser. Press Done there when you are finished (Ctrl-C here cancels).');
+            console.error('The bot page is open in your browser. Press Done there when you are finished (Ctrl-C here closes it; bots that run keep running).');
           } catch (err) {
             console.error(`Could not open a browser (${err instanceof Error ? err.message : String(err)}).`);
             manual();
@@ -523,8 +549,11 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
         const lines = describeChanges(summary);
         const ending = summary.reason === 'expired' ? `The page closed after ${opts.timeout} min without activity. ` : '';
         if (!lines.length) return `${ending}Nothing was changed.`;
-        const started = (summary.bots ?? []).filter((b) => b.what !== 'removed').map((b) => `2oolkit bot start ${b.name} --yes`);
-        return `${ending}Changes:\n${lines.map((l) => `  ${l}`).join('\n')}${started.length ? `\nNothing was started. To start: ${started.join('  /  ')}` : ''}`;
+        // a bot that was made or changed there and not started: how it is started from here
+        const waiting = (summary.bots ?? [])
+          .filter((b) => !b.what.includes('removed') && (b.what.includes('created') || b.what.includes('changed')) && botStatus(b.name).state !== 'running')
+          .map((b) => `2oolkit bot start ${b.name} --yes`);
+        return `${ending}Changes:\n${lines.map((l) => `  ${l}`).join('\n')}${waiting.length ? `\nTo start: ${waiting.join('  /  ')}` : ''}`;
       }),
     );
 
@@ -545,7 +574,7 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
       action(async (name: string) => {
         const def = loadBot(name);
         assertNotStarting(name);
-        const { catalog, bots } = context();
+        const { catalog, bots } = await described();
         if (!process.stdin.isTTY || !process.stdout.isTTY) throw new ActionableError('bot edit opens an editor and needs a terminal', `without one: 2oolkit bot set ${name} --set NAME=VALUE, or --settings-file <setting.env>`);
         const editor = process.env.VISUAL || process.env.EDITOR || (process.platform === 'win32' ? 'notepad' : 'vi');
         // In the bot's own folder, which only this user reads; removed again whatever happens.
@@ -586,10 +615,11 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
     .option('--set <NAME=VALUE>', 'a setting that differs in the copy (repeatable)', pair('<NAME>=<VALUE>', /^[A-Za-z0-9_]+$/))
     .option('--unset <NAME>', 'a setting the copy does not get (repeatable)', collect)
     .option('-a, --account <slot=profile>', 'another account for a slot (repeatable)', pair('<slot>=<profile>', /^[a-z0-9-]+$/))
+    .option('--label <text>', LABEL_HELP, labelOption)
     .action(
-      action((name: string, newName: string, opts: WriteOpts & { set?: Record<string, string>; unset?: string[]; account?: Record<string, string> }) => {
+      action(async (name: string, newName: string, opts: WriteOpts & { set?: Record<string, string>; unset?: string[]; account?: Record<string, string>; label?: string }) => {
         const from = loadBot(name);
-        const { runtime, catalog, bots } = context();
+        const { runtime, catalog, bots } = await described();
         const target = validateBotName(newName);
         if (findBot(target)) throw new ActionableError(`a bot named "${target}" already exists`, 'pick another name');
         const settings = { ...from.settings, ...opts.set };
@@ -599,7 +629,7 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
         if (!opts.yes) return preview(opts, { action: 'bot.copy', from: name, ...planView(target, plan, modules, bots, runtime.version) });
         if (plan.needs.length) throw needsError(plan);
         const now = new Date().toISOString();
-        const def: BotDefinition = { name: target, strategy: plan.strategy.id, accounts: plan.accounts, settings: plan.settings, createdAt: now, updatedAt: now };
+        const def: BotDefinition = { name: target, strategy: plan.strategy.id, accounts: plan.accounts, settings: plan.settings, ...(opts.label ? { label: opts.label } : {}), createdAt: now, updatedAt: now };
         saveBot(def);
         writeSettingsFile(def);
         return { created: true, name: target, from: name, strategy: def.strategy, accounts: plan.accounts, settings: def.settings, hint: `start it with \`2oolkit bot start ${target} --yes\`` };
@@ -611,12 +641,13 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
     .option('--unset <NAME>', 'remove a setting (repeatable)', collect)
     .option('--settings-file <path>', 'make the settings those of this setting.env: what it does not list is removed (keys in the file are not taken)')
     .option('-a, --account <slot=profile>', 'change the account of a slot (repeatable)', pair('<slot>=<profile>', /^[a-z0-9-]+$/))
+    .option('--label <text>', `${LABEL_HELP}; an empty one removes it`, labelOption)
     .action(
-      action((name: string, opts: WriteOpts & { set?: Record<string, string>; unset?: string[]; account?: Record<string, string>; settingsFile?: string }) => {
+      action(async (name: string, opts: WriteOpts & { set?: Record<string, string>; unset?: string[]; account?: Record<string, string>; settingsFile?: string; label?: string }) => {
         const def = loadBot(name);
         assertNotStarting(name);
-        const { runtime, catalog, bots } = context();
-        if (!opts.set && !opts.unset && !opts.account && !opts.settingsFile) throw new ActionableError('nothing to change', `give --set NAME=VALUE, --unset NAME, --settings-file <setting.env> or --account <slot>=<profile> — or edit them: 2oolkit bot edit ${name}`);
+        const { runtime, catalog, bots } = await described();
+        if (!opts.set && !opts.unset && !opts.account && !opts.settingsFile && opts.label === undefined) throw new ActionableError('nothing to change', `give --set NAME=VALUE, --unset NAME, --settings-file <setting.env>, --label <text> or --account <slot>=<profile> — or edit them: 2oolkit bot edit ${name}`);
         const fromFile = opts.settingsFile ? settingsFromFile(readInputFile(opts.settingsFile, '--settings-file')) : undefined;
         if (fromFile?.strategy && normalizeStrategyId(fromFile.strategy) !== def.strategy) throw otherStrategy(def, fromFile.strategy);
         // With a file the file is the whole of the settings; without one, what is given is laid over what is there.
@@ -629,18 +660,23 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
         if (!opts.yes) {
           return preview(opts, {
             action: 'bot.set',
-            changes: { ...(fromFile ? { settings: settingChanges(def.settings, plan.settings) } : {}), ...(opts.set ? { set: opts.set } : {}), ...(opts.unset ? { unset: opts.unset } : {}), ...(opts.account ? { accounts: opts.account } : {}) },
+            changes: { ...(fromFile ? { settings: settingChanges(def.settings, plan.settings) } : {}), ...(opts.set ? { set: opts.set } : {}), ...(opts.unset ? { unset: opts.unset } : {}), ...(opts.label !== undefined ? { label: opts.label } : {}), ...(opts.account ? { accounts: opts.account } : {}) },
             ...planView(name, plan, modules, bots, runtime.version),
             running,
           });
         }
         if (plan.needs.length) throw needsError(plan);
         const next: BotDefinition = { ...def, accounts: plan.accounts, settings: plan.settings, updatedAt: new Date().toISOString() };
+        if (opts.label !== undefined) {
+          if (opts.label) next.label = opts.label;
+          else delete next.label;
+        }
         saveBot(next);
         writeSettingsFile(next);
         return {
           changed: true,
           name,
+          ...(next.label ? { label: next.label } : {}),
           settings: next.settings,
           accounts: next.accounts,
           note: running
@@ -656,7 +692,7 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
     .action(
       action(async (name: string, opts: WriteOpts & { update?: boolean; background?: boolean }) => {
         const def = loadBot(name);
-        const { runtime, catalog, bots } = context();
+        const { runtime, catalog, bots } = await described();
         const plan = planBot({ strategy: def.strategy }, { catalog, modules, bots, current: def });
         const status = botStatus(name);
         if (status.state === 'running') throw new ActionableError(`bot ${name} is already running`, `2oolkit bot stop ${name} --yes`);

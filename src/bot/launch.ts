@@ -364,7 +364,7 @@ async function withPortLock<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 /** The runtime looks for its settings (and writes its files) next to its own executable: give each bot its own copy of the name. */
-function placeExecutable(runtime: InstalledRuntime, dir: string): string {
+export function placeExecutable(runtime: InstalledRuntime, dir: string): string {
   const source = runtimeExecutable(runtime);
   const target = path.join(dir, runtime.asset);
   fs.rmSync(target, { force: true });
@@ -574,6 +574,15 @@ const fingerprintOf = (salt: string, value: string) => createHash('sha256').upda
  * resolve, and resolve to the keys it was started with. Otherwise nothing is shown rather than a line with a key.
  */
 export function showableLog(def: BotDefinition, modules: ExchangeModule[], lines: number): { file?: string; lines: string[]; withheld?: string } {
+  const mask = maskValues(def, modules);
+  return 'withheld' in mask ? { lines: [], withheld: mask.withheld } : readLog(def.name, lines, mask.values);
+}
+
+/**
+ * Every key a bot ran with and has now, to be masked in what it printed — or why that cannot be done: an account
+ * that does not resolve, or keys that are not the ones the bot was started with (the earlier ones are not known).
+ */
+export function maskValues(def: BotDefinition, modules: ExchangeModule[]): { values: string[] } | { withheld: string } {
   const run = readRun(def.name);
   const bindings = new Map<string, { exchange: string; profile: string }>();
   for (const b of [...Object.values(def.accounts), ...Object.values(run?.accounts ?? {})]) bindings.set(`${b.exchange}:${b.profile}`, b);
@@ -581,7 +590,7 @@ export function showableLog(def: BotDefinition, modules: ExchangeModule[], lines
   const current = new Map<string, string>();
   for (const [id, bound] of bindings) {
     const ex = modules.find((m) => m.id === bound.exchange);
-    if (!ex) return { lines: [], withheld: `the output is not shown: ${id} belongs to an exchange this version does not know, so its keys cannot be masked` };
+    if (!ex) return { withheld: `the output is not shown: ${id} belongs to an exchange this version does not know, so its keys cannot be masked` };
     try {
       const specs = ex.credentials.filter(isSensitiveSpec);
       const creds = resolveCredentials(ex.id, specs, bound.profile);
@@ -592,27 +601,30 @@ export function showableLog(def: BotDefinition, modules: ExchangeModule[], lines
         current.set(`${id}.${spec.key}`, v);
       }
     } catch {
-      return { lines: [], withheld: `the output is not shown: the keys of ${id}, which this bot ran with, cannot be read right now, so they could not be masked` };
+      return { withheld: `the output is not shown: the keys of ${id}, which this bot ran with, cannot be read right now, so they could not be masked` };
     }
   }
   for (const [id, sum] of Object.entries(run?.keyChecks?.sums ?? {})) {
     const now = current.get(id);
     if (now === undefined || fingerprintOf(run!.keyChecks!.salt, now) !== sum) {
-      return { lines: [], withheld: `the output is not shown: ${id.split('.')[0]} has different keys now than when this bot was started, so the earlier ones could not be masked. Restart the bot to see its output again` };
+      return { withheld: `the output is not shown: ${id.split('.')[0]} has different keys now than when this bot was started, so the earlier ones could not be masked. Restart the bot to see its output again` };
     }
   }
-  return readLog(def.name, lines, values);
+  return { values };
+}
+
+/** The file a bot's output is in: that of its last start, else the newest one in its log folder. */
+export function logFileOf(name: string): string | undefined {
+  const file = readRun(name)?.log;
+  if (file && fs.existsSync(file)) return file;
+  const dir = logsDir(name);
+  const all = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.log')).sort() : [];
+  return all.length ? path.join(dir, all[all.length - 1]) : undefined;
 }
 
 /** The last lines the bot printed, with every sensitive value of its accounts replaced. */
 export function readLog(name: string, lines: number, sensitive: string[]): { file?: string; lines: string[] } {
-  const run = readRun(name);
-  let file = run?.log;
-  if (!file || !fs.existsSync(file)) {
-    const dir = logsDir(name);
-    const all = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.log')).sort() : [];
-    file = all.length ? path.join(dir, all[all.length - 1]) : undefined;
-  }
+  const file = logFileOf(name);
   if (!file) return { lines: [] };
   const size = fs.statSync(file).size;
   const start = Math.max(0, size - TAIL_BYTES);

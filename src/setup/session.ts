@@ -1,8 +1,11 @@
 import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 import * as http from 'http';
 import type { AddressInfo } from 'net';
-import { BotConflictError, BotInputError, describeBots, removeBotFromPage, saveBotFromPage, sortSettingNames } from '../bot/forms';
+import { BotControlError, cliBotControl, type BotControl } from '../bot/control';
+import { BotConflictError, BotInputError, assertUnchanged, describeBots, monitorBot, removeBotFromPage, saveBotFromPage, sortSettingNames, type MaskCache } from '../bot/forms';
+import { ensureDescribed } from '../bot/describe';
 import { renderBotPage } from '../bot/page';
+import { currentRuntime } from '../bot/runtime';
 import { isValidBotName } from '../bot/paths';
 import type { ExchangeModule } from '../core/types';
 import { SetupInputError, applySave, checkProfile, describeExchanges, findModule, profileStatus, removeProfile, storeInfo } from './forms';
@@ -41,6 +44,19 @@ export interface SetupSessionOptions {
   /** Bot page: the bot to open, or the strategy a new bot starts from. Shown when valid, ignored otherwise. */
   bot?: string;
   strategy?: string;
+  /**
+   * Bot page: whether its Start and Stop buttons work. Off unless the one who opens the page may start a bot anyway:
+   * a person at a terminal (`bot setup`), or an AI tool's server that was allowed to place orders (`--allow-write`) —
+   * a read-only server opens a page that shows bots and changes settings, but starts and stops nothing.
+   */
+  allowControl?: boolean;
+  /** Bot page: how a bot is started and stopped (default: this program's own `bot start` / `bot stop`). */
+  botControl?: BotControl;
+  /**
+   * Bot page: told of every start and stop before it is done (`execute`) and after (`result`). The MCP server writes
+   * them to its audit log, as it does for `run_bot`; if that cannot be written, nothing is done.
+   */
+  onControl?: (event: { step: 'execute' | 'result'; action: 'start' | 'stop'; bot: string; ok?: boolean }) => void;
   /** Time without any request after which the session ends. */
   idleMs?: number;
   /** Longest a session may last, whatever the activity. */
@@ -60,9 +76,12 @@ export interface ProfileChange {
   removed: boolean;
 }
 
+export type BotAction = 'created' | 'changed' | 'removed' | 'started' | 'stopped';
+
 export interface BotChange {
   name: string;
-  what: 'created' | 'changed' | 'removed';
+  /** What was done to it on the page, in order. */
+  what: BotAction[];
 }
 
 export interface SetupSummary {
@@ -88,6 +107,20 @@ export interface SetupSession {
 export const DEFAULT_IDLE_MS = 10 * 60_000;
 export const DEFAULT_MAX_MS = 30 * 60_000;
 const MAX_BODY_BYTES = 256 * 1024;
+/**
+ * What a start was asked about, as the start command answered without `--yes`: whether it is ready, the bot (its
+ * accounts with their key ids, its strategy and settings), what it needs, what is not set, and the version a newer
+ * bot program would be. Notes and wording are left out — a failed release lookup words itself differently each time.
+ */
+function questionOf(preview: Record<string, unknown>): string {
+  const update = preview.runtimeUpdate as { to?: unknown } | undefined;
+  // what else runs on the accounts belongs to the question too; a release lookup that failed does not
+  const warnings = Array.isArray(preview.warnings) ? preview.warnings.filter((w) => typeof w === 'string' && !/could not look for a newer bot version/.test(w)) : [];
+  const picked = { ready: preview.ready === true, dryRun: preview.dryRun === true, bot: preview.bot ?? null, needs: preview.needs ?? null, notSet: preview.notSet ?? null, update: update?.to ?? null, warnings };
+  return createHash('sha256').update(JSON.stringify(picked)).digest('hex');
+}
+const hasUpdate = (preview: Record<string, unknown>) => typeof (preview.runtimeUpdate as { to?: unknown } | undefined)?.to === 'string';
+
 
 const digest = (s: string) => createHash('sha256').update(s).digest();
 
@@ -162,6 +195,20 @@ export async function startSetupSession(opts: SetupSessionOptions): Promise<Setu
     strategy: typeof opts.strategy === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(opts.strategy.trim()) ? opts.strategy.trim().toUpperCase().replace(/-/g, '_') : undefined,
   };
   const botChanges = new Map<string, BotChange>();
+  const did = (name: string, action: BotAction) => {
+    const entry = botChanges.get(name) ?? { name, what: [] };
+    if (entry.what[entry.what.length - 1] !== action) entry.what.push(action);
+    botChanges.set(name, entry);
+  };
+  const control = opts.botControl ?? cliBotControl();
+  const allowControl = kind === 'bots' && opts.allowControl === true;
+  const masks: MaskCache = new Map();
+  // What a start was asked about, per bot: the person's yes is to that, and a start is made only while it still holds.
+  const asked = new Map<string, { digest: string; update: boolean; at: number }>();
+  const QUESTION_MS = 5 * 60_000;
+  // Starts and stops under way: the session's end waits for them, so that what they did is in its summary.
+  let inFlight = 0;
+  let endWhenIdle: SetupSummary['reason'] | undefined;
   const changes = new Map<string, ProfileChange>();
   const changeOf = (exchange: string, profile: string): ProfileChange => {
     const id = `${exchange}:${profile}`;
@@ -183,14 +230,25 @@ export async function startSetupSession(opts: SetupSessionOptions): Promise<Setu
     ended = true;
     if (timer) clearTimeout(timer);
     server.close();
+    // a start or a stop that is under way finishes and is answered; the session ends with it, and says what it did
+    if (inFlight > 0) {
+      endWhenIdle = reason;
+      return;
+    }
     server.closeAllConnections();
     settle({ reason, changes: [...changes.values()], ...(kind === 'bots' ? { bots: [...botChanges.values()] } : {}) });
+  };
+  const settleAfterAction = () => {
+    if (inFlight > 0 || endWhenIdle === undefined) return;
+    server.closeAllConnections();
+    settle({ reason: endWhenIdle, changes: [...changes.values()], bots: [...botChanges.values()] });
   };
   const arm = () => {
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => end('expired'), Math.max(0, expiresAt - now()));
   };
   const touch = () => {
+    if (ended) return;
     expiresAt = Math.min(now() + idleMs, startedAt + maxMs);
     arm();
   };
@@ -221,9 +279,12 @@ export async function startSetupSession(opts: SetupSessionOptions): Promise<Setu
     const site = req.headers['sec-fetch-site'];
     if (site !== undefined && site !== 'same-origin') throw new HttpProblem(403, 'cross-site request refused');
     if (!authorised(req)) throw new HttpProblem(401, 'this page has expired');
-    touch();
-    markLoaded();
     const route = `${req.method} ${url.pathname}`;
+    // A page that watches a bot asks by itself every few seconds. That is not a person using it: such a request keeps
+    // the session alive only when the page says the person did something in it since the last one.
+    const watching = kind === 'bots' && route === 'GET /api/bots/monitor' && url.searchParams.get('here') !== '1';
+    if (!watching) touch();
+    markLoaded();
 
     if (route === 'POST /api/finish') {
       await readJson(req);
@@ -231,19 +292,65 @@ export async function startSetupSession(opts: SetupSessionOptions): Promise<Setu
       return send(res, 200, { finished: true });
     }
     if (kind === 'bots') {
-      if (route === 'GET /api/state') return send(res, 200, { version: opts.version, preselect: botPreselect, ...describeBots(opts.modules), expiresAt });
+      if (route === 'GET /api/state') {
+        const runtime = currentRuntime();
+        if (runtime) await ensureDescribed(runtime); // the first time for that program only
+        return send(res, 200, { version: opts.version, preselect: botPreselect, control: allowControl, ...describeBots(opts.modules), expiresAt });
+      }
       // The names of a pasted setting file, sorted into settings and what is left out. Names only: the page keeps the values.
       if (route === 'POST /api/bots/names') return send(res, 200, { ...sortSettingNames((await readJson(req)).names, opts.modules), expiresAt });
       if (route === 'POST /api/bots/save') {
-        const result = saveBotFromPage(opts.modules, await readJson(req));
-        const before = botChanges.get(result.bot.name)?.what;
-        botChanges.set(result.bot.name, { name: result.bot.name, what: result.created || before === 'created' ? 'created' : 'changed' });
+        const result = saveBotFromPage(opts.modules, await readJson(req), { changeRunning: allowControl });
+        did(result.bot.name, result.created ? 'created' : 'changed');
         return send(res, 200, { ...result, expiresAt });
+      }
+      if (route === 'GET /api/bots/monitor') return send(res, 200, { ...monitorBot(opts.modules, url.searchParams.get('name'), 120, masks), expiresAt });
+      // Start and stop are the person's own press of a button on the page, and what happens is `2oolkit bot start` /
+      // `bot stop` itself. A start is asked about first: what the start command says it would do (the accounts by
+      // their key ids, the settings, what is not set, a newer bot program). The yes is to that: at the start the
+      // question is asked once more, and the bot starts only when the answer is the same — not when the bot, its
+      // account's keys or the release changed meanwhile — and with a newer bot program only when one was shown.
+      if (allowControl && route === 'POST /api/bots/preview') {
+        const body = await readJson(req);
+        const def = assertUnchanged(body.name, body.updatedAt);
+        const preview = await control.preview(def.name);
+        asked.set(def.name, { digest: questionOf(preview), update: hasUpdate(preview), at: now() });
+        return send(res, 200, { preview, updatedAt: def.updatedAt, expiresAt });
+      }
+      if (allowControl && (route === 'POST /api/bots/start' || route === 'POST /api/bots/stop')) {
+        const body = await readJson(req);
+        const starts = route.endsWith('/start');
+        inFlight += 1;
+        try {
+          let name: string;
+          let update = true;
+          if (starts) {
+            name = assertUnchanged(body.name, body.updatedAt).name;
+            const question = asked.get(name);
+            asked.delete(name); // one yes, one start
+            if (!question || now() - question.at > QUESTION_MS) throw new BotConflictError(`the question for bot ${name} is no longer open: press Start again`);
+            const again = await control.preview(name);
+            if (questionOf(again) !== question.digest) throw new BotConflictError(`what a start of bot ${name} would do has changed since the question (its accounts, its settings or the bot program): look at it again`);
+            update = question.update;
+          } else name = monitorBot(opts.modules, body.name, 0).name;
+          opts.onControl?.({ step: 'execute', action: starts ? 'start' : 'stop', bot: name });
+          const result = await (starts ? control.start(name, { update }) : control.stop(name));
+          opts.onControl?.({ step: 'result', action: starts ? 'start' : 'stop', bot: name, ok: result.started === true || result.updating === true || result.stopped === true });
+          if (result.started === true || result.updating === true) did(name, 'started');
+          if (result.stopped === true) did(name, 'stopped');
+          touch(); // a start waits for the bot's first seconds: the page was in use all that time
+          return send(res, 200, { result, bot: monitorBot(opts.modules, name, 0), expiresAt });
+        } finally {
+          inFlight -= 1;
+          // once its answer (or the error that follows this) has gone out — not before
+          if (res.closed) settleAfterAction();
+          else res.once('close', settleAfterAction);
+        }
       }
       if (route === 'POST /api/bots/remove') {
         const name = (await readJson(req)).name;
         removeBotFromPage(name);
-        botChanges.set(String(name), { name: String(name), what: 'removed' });
+        did(String(name), 'removed');
         return send(res, 200, { removed: true, expiresAt });
       }
       throw new HttpProblem(404, 'not found');
@@ -282,6 +389,8 @@ export async function startSetupSession(opts: SetupSessionOptions): Promise<Setu
   const server = http.createServer((req, res) => {
     void (async () => {
       try {
+        // A session that has ended answers nothing more — also on a connection that was open before it ended.
+        if (ended) throw new HttpProblem(401, 'this page has expired');
         // The clock decides, not only the timer: after a sleep the timer is late, the deadline is not.
         if (now() >= expiresAt) {
           res.once('close', () => end('expired'));
@@ -303,14 +412,16 @@ export async function startSetupSession(opts: SetupSessionOptions): Promise<Setu
         if (res.headersSent) return void res.end();
         if (err instanceof HttpProblem) return send(res, err.status, { error: true, message: err.message });
         if (err instanceof BotConflictError) return send(res, 409, { error: true, message: err.message });
-        if (err instanceof SetupInputError || err instanceof BotInputError) return send(res, 400, { error: true, message: err.message });
+        if (err instanceof BotControlError) return send(res, 400, { error: true, message: err.message });
+        if (err instanceof BotInputError) return send(res, 400, { error: true, message: err.message, ...(err.fields.length ? { fields: err.fields } : {}) });
+        if (err instanceof SetupInputError) return send(res, 400, { error: true, message: err.message });
         // Storage problems (unreadable config, locked keychain) carry a message meant for the user; none holds a value.
         return send(res, 500, { error: true, message: err instanceof Error ? err.message : String(err) });
       }
     })();
   });
   server.headersTimeout = 10_000;
-  server.requestTimeout = 30_000;
+  server.requestTimeout = 30_000; // (how long a request may take to arrive — not how long its answer may take)
 
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);

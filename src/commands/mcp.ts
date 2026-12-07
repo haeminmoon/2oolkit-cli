@@ -72,7 +72,17 @@ export function registerMcpCommand(program: Command, buildProgram: () => Command
       const log = (line: string) => console.error(`[2oolkit mcp] ${line}`);
       const allowWrite = !!opts.allowWrite || writeEnabledByEnv();
       const keySetup = createKeySetup({ modules: EXCHANGES, version, openBrowser: openInBrowser, log });
-      const botSetup = createKeySetup({ modules: EXCHANGES, version, kind: 'bots', openBrowser: openInBrowser, log });
+      // the page's Start and Stop work only where this server may place orders: a read-only server's page starts nothing
+      const botSetup = createKeySetup({
+        modules: EXCHANGES,
+        version,
+        kind: 'bots',
+        openBrowser: openInBrowser,
+        log,
+        allowControl: allowWrite,
+        // a start or stop from the page is in the audit log like one through run_bot
+        onControl: (e) => appendAudit({ time: new Date().toISOString(), step: e.step, exchange: 'bot', command: `bot ${e.action} (bot page)`, positional: [e.bot], ...(e.ok !== undefined ? { ok: e.ok } : {}) }),
+      });
       const tools = createTools({
         catalog: new Catalog(buildProgram(), EXCHANGES.map((ex) => ex.id)),
         run: limitConcurrency(childProcessRunner()),

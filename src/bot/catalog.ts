@@ -25,6 +25,45 @@ export interface SettingInfo {
   ask?: boolean;
   description?: string;
   choices?: string[];
+  /**
+   * A value people start from, as the strategy's own sample setting file has it. Shown filled in where a bot is set
+   * up; it is not what the runtime uses when the setting is absent (that is `default`).
+   */
+  example?: string;
+  /*
+   * What a page needs to ask for the value in a way a person cannot get wrong. All of it is optional and only shown
+   * or checked by the bot page: the runtime is the authority on what it accepts. A CLI that does not know a field
+   * ignores it, so a list with these fields still reads in older versions.
+   */
+  /** The heading the strategy's sample puts it under ("Coins & size"). */
+  group?: string;
+  /** What a number is counted in: "%", "x", "minutes", "USDT". */
+  unit?: string;
+  /** The values it takes, in the sample's words ("> 0", "1–20"). */
+  range?: string;
+  /** Bounds a page can check: only where the sample's range is exactly that. */
+  min?: number;
+  max?: number;
+  minExclusive?: boolean;
+  maxExclusive?: boolean;
+  /** A whole number. */
+  integer?: boolean;
+  /**
+   * Several values in one setting (`COIN=[BTC,ETH]`): what each one is, whether the program reads them in brackets,
+   * and how many there must be when that is fixed (`RSI_RANGE=[20,70]`).
+   */
+  list?: SettingList;
+  /** Read only when another setting of the strategy has this value (`GRID_DIRECTION=TREND`). */
+  requires?: { name: string; value: string };
+  /** What changing it does while the bot runs. */
+  change?: string;
+}
+
+export interface SettingList {
+  of: 'string' | 'number';
+  integer?: boolean;
+  brackets?: boolean;
+  count?: number;
 }
 
 /** One account a strategy trades with: a profile of `exchange`, handed over as the variables in `env`. */
@@ -42,6 +81,8 @@ export interface StrategyInfo {
   id: string;
   title?: string;
   description?: string;
+  /** What a person should know before running it (its own account, what a restart does). */
+  caution?: string;
   kind: StrategyKind;
   /** Exchanges involved, for search. */
   exchanges: string[];
@@ -176,7 +217,9 @@ export function isAccountVariable(name: string): boolean {
  * setting of that name would point a bot at another environment than its account's keys are for.
  */
 export function isEnvironmentVariable(name: string): boolean {
-  const m = /^([A-Z0-9]+)_(ENV|ENVIRONMENT|TESTNET|DEMO|MAINNET|LIVE)(_[AB])?$/.exec(name.toUpperCase());
+  // whatever exchange it names — also one this table does not know yet (a bot program that describes itself may)
+  if (/^[A-Z][A-Z0-9]*_(ENV|ENVIRONMENT|TESTNET|DEMO|MAINNET)(_[AB])?$/.test(name.toUpperCase())) return true;
+  const m = /^([A-Z0-9]+)_(LIVE)(_[AB])?$/.exec(name.toUpperCase());
   if (!m) return false;
   const prefixes = Object.keys(RUNTIME_ACCOUNT).flatMap((exchange) => [exchange.toUpperCase(), ...(EXTRA_PREFIXES[exchange] ?? []).map((p) => p.replace(/_$/, ''))]);
   return prefixes.includes(m[1]);
@@ -256,6 +299,45 @@ function str(v: unknown, max = 2_000): v is string {
 }
 const UNPRINTABLE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
 
+const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+/** The fields of a setting that only shape how a page asks for it; each checked like the rest of downloaded data. */
+function presentation(x: Record<string, unknown>, fail: (field: string, why: string) => never): Partial<SettingInfo> {
+  const out: Partial<SettingInfo> = {};
+  for (const [field, max] of [['group', 80], ['unit', 24], ['range', 300], ['change', 1_000]] as const) {
+    const v = x[field];
+    if (v === undefined) continue;
+    if (!str(v, max) || v.trim() === '') fail(field, 'expected text');
+    out[field] = v;
+  }
+  for (const field of ['min', 'max'] as const) {
+    const v = x[field];
+    if (v === undefined) continue;
+    if (!finite(v)) fail(field, 'expected a number');
+    out[field] = v;
+  }
+  if (out.min !== undefined && out.max !== undefined && out.min > out.max) fail('max', 'below min');
+  for (const field of ['minExclusive', 'maxExclusive', 'integer'] as const) {
+    const v = x[field];
+    if (v === undefined) continue;
+    if (typeof v !== 'boolean') fail(field, 'expected true or false');
+    if (v) out[field] = true;
+  }
+  if (x.list !== undefined) {
+    const l = x.list as Record<string, unknown> | null;
+    if (l === null || typeof l !== 'object' || Array.isArray(l) || (l.of !== 'string' && l.of !== 'number')) fail('list', 'expected { of: "string" | "number" }');
+    for (const field of ['integer', 'brackets'] as const) if (l[field] !== undefined && typeof l[field] !== 'boolean') fail(`list.${field}`, 'expected true or false');
+    if (l.count !== undefined && (!Number.isInteger(l.count) || (l.count as number) < 1 || (l.count as number) > 20)) fail('list.count', 'expected a whole number from 1 to 20');
+    out.list = { of: l.of as 'string' | 'number', ...(l.integer === true ? { integer: true } : {}), ...(l.brackets === true ? { brackets: true } : {}), ...(l.count !== undefined ? { count: l.count as number } : {}) };
+  }
+  if (x.requires !== undefined) {
+    const r = x.requires as Record<string, unknown> | null;
+    if (r === null || typeof r !== 'object' || typeof r.name !== 'string' || !/^[A-Z][A-Z0-9_]{0,63}$/.test(r.name) || !str(r.value, 100)) fail('requires', 'expected { name, value }');
+    out.requires = { name: r.name as string, value: r.value as string };
+  }
+  return out;
+}
+
 /** Validate downloaded catalog data. Unknown fields are ignored; anything malformed is an error, never skipped. */
 export function parseCatalog(value: unknown, source: string): BotCatalog {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) fail(source, 'catalog', 'not an object');
@@ -313,6 +395,8 @@ export function parseCatalog(value: unknown, source: string): BotCatalog {
       if (x.type !== undefined && x.type !== 'string' && x.type !== 'number' && x.type !== 'boolean' && x.type !== 'list') fail(source, `${at}.settings.${name}.type`, 'unknown type');
       if (x.default !== undefined && !str(x.default, 200)) fail(source, `${at}.settings.${name}.default`, 'expected text');
       if (x.description !== undefined && !str(x.description)) fail(source, `${at}.settings.${name}.description`, 'expected text');
+      if (x.example !== undefined && !str(x.example, 200)) fail(source, `${at}.settings.${name}.example`, 'expected text');
+      const shown = presentation(x, (field, why) => fail(source, `${at}.settings.${name}.${field}`, why));
       const choices = x.choices === undefined ? undefined : list(`settings.${name}.choices`, x.choices, 100);
       if (choices && !choices.every((ch) => str(ch, 200))) fail(source, `${at}.settings.${name}.choices`, 'expected a list of text');
       return {
@@ -323,8 +407,14 @@ export function parseCatalog(value: unknown, source: string): BotCatalog {
         ...(x.ask === true ? { ask: true } : {}),
         ...(x.description !== undefined ? { description: x.description } : {}),
         ...(choices ? { choices: choices as string[] } : {}),
+        ...(x.example !== undefined ? { example: x.example } : {}),
+        ...shown,
       };
     });
+    // a condition names another setting of the same strategy, or it is no condition a page could follow
+    for (const setting of settings) {
+      if (setting.requires && (setting.requires.name === setting.name || !names.has(setting.requires.name))) fail(source, `${at}.settings.${setting.name}.requires`, `${setting.requires.name} is not a setting of this strategy`);
+    }
 
     const exchanges = list('exchanges', s.exchanges, 32);
     if (!exchanges.every((e) => str(e) && EXCHANGE.test(e))) fail(source, `${at}.exchanges`, 'expected exchange ids');
@@ -332,11 +422,13 @@ export function parseCatalog(value: unknown, source: string): BotCatalog {
     if (!unmanaged.every((n) => str(n) && VARIABLE.test(n))) fail(source, `${at}.unmanagedSecrets`, 'expected variable names');
     if (s.title !== undefined && !str(s.title, 200)) fail(source, `${at}.title`, 'expected text');
     if (s.description !== undefined && !str(s.description)) fail(source, `${at}.description`, 'expected text');
+    if (s.caution !== undefined && !str(s.caution)) fail(source, `${at}.caution`, 'expected text');
     if (s.unsupported !== undefined && !str(s.unsupported, 500)) fail(source, `${at}.unsupported`, 'expected text');
     return {
       id: s.id,
       ...(s.title !== undefined ? { title: s.title } : {}),
       ...(s.description !== undefined ? { description: s.description } : {}),
+      ...(s.caution !== undefined ? { caution: s.caution } : {}),
       kind,
       exchanges: [...new Set([...(exchanges as string[]), ...accounts.map((a) => a.exchange)])].sort(),
       accounts,

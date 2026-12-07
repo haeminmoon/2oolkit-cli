@@ -95,6 +95,27 @@ describe('bot plan: which account', () => {
     expect(() => plan({ strategy: 'DEMO_BROWSER' })).toThrow(/cannot be run through 2oolkit: drives a browser/);
   });
 
+  it('an account the strategy can do without is used only when it is named — also when it is the only one', () => {
+    const withOptional = parseCatalog(
+      (() => {
+        const c = testCatalog();
+        const cross = c.strategies.find((s) => s.id === 'DEMO_CROSS')! as { accounts: Array<Record<string, unknown>> };
+        cross.accounts[0].optional = true; // bybit
+        return c;
+      })(),
+      'test catalog',
+    );
+    const crossPlan = (accounts: Record<string, string>) => planBot({ strategy: 'DEMO_CROSS', accounts, settings: { COIN: 'BTC' } }, { catalog: withOptional, modules: EXCHANGES, bots: [] });
+    addOkxProfile('default', KEYS.main);
+    setConfigValue('bybit', 'apiKey', KEYS.bybit.apiKey, { secret: true });
+    setConfigValue('bybit', 'secretKey', KEYS.bybit.secretKey, { secret: true });
+    const p = crossPlan({});
+    expect(p.accounts).toEqual({ okx: { exchange: 'okx', profile: 'default' } }); // "not used" stays not used
+    expect(p.chosenAutomatically).toEqual(['okx']);
+    expect(p.needs).toEqual([]);
+    expect(crossPlan({ bybit: 'default' }).accounts).toMatchObject({ bybit: { exchange: 'bybit', profile: 'default' } });
+  });
+
   it('warns when another bot is bound to the same account', () => {
     addOkxProfile('default', KEYS.main);
     const p = plan({ strategy: 'DEMO_GRID_V2', settings: { COIN: 'ETH' } }, { bots: [bot('first', 'default')] });
@@ -133,6 +154,20 @@ describe('bot plan: settings', () => {
     expect(p.settings).toEqual({ EXTRA_THRESHOLD: '3' });
     expect(p.warnings[0]).toMatch(/EXTRA_THRESHOLD is not a setting the catalog lists/);
     expect(() => plan({ strategy: 'DEMO_OPEN', settings: { SOME_API_SECRET: 'x' } })).toThrow(/is a secret/);
+  });
+
+  it('a required setting that is read only with another setting’s value is needed only then', () => {
+    const c = testCatalog();
+    const multi = c.strategies.find((s) => s.id === 'DEMO_MULTI')! as { settings: Array<Record<string, unknown>> };
+    multi.settings.find((s) => s.name === 'TREND_EMA_PERIODS')!.required = true; // read only with START_POSITION=AUTO
+    const conditional = parseCatalog(c, 'test catalog');
+    setConfigValue('bybit', 'apiKey', KEYS.bybit.apiKey, { secret: true });
+    setConfigValue('bybit', 'secretKey', KEYS.bybit.secretKey, { secret: true });
+    const needs = (settings: Record<string, string>) => planBot({ strategy: 'DEMO_MULTI', settings: { COIN: '[BTC]', ...settings } }, { catalog: conditional, modules: EXCHANGES, bots: [] }).needs.map((n) => n.name);
+    expect(needs({})).toEqual([]); // START_POSITION is LONG by default: the setting is not read
+    expect(needs({ START_POSITION: 'SHORT' })).toEqual([]);
+    expect(needs({ START_POSITION: 'AUTO' })).toEqual(['TREND_EMA_PERIODS']);
+    expect(needs({ START_POSITION: 'AUTO', TREND_EMA_PERIODS: '20,50' })).toEqual([]);
   });
 
   it('changing a bot keeps its accounts and settings unless the request replaces them', () => {

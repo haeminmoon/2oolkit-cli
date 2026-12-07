@@ -76,6 +76,20 @@ describe('strategy catalog: reading downloaded data', () => {
       expect(() => parse((c) => void (c.strategies[0].settings[0].description = text)), `setting ${code}`).toThrow(/expected text/);
     }
     expect(() => parse((c) => void (c.strategies[0].description = 'Grid between two prices — 한국어 설명도 됩니다.'))).not.toThrow();
+    // what a strategy's own sample adds — a caution, and a value people start from — is held to the same
+    for (const code of [0x1b, 0x07, 0x9b, 0x202e]) {
+      const text = `x${String.fromCharCode(code)}y`;
+      expect(() => parse((c) => void ((c.strategies[0] as { caution?: string }).caution = text)), `caution ${code}`).toThrow(/expected text/);
+      expect(() => parse((c) => void ((c.strategies[0].settings[0] as { example?: string }).example = text)), `example ${code}`).toThrow(/expected text/);
+    }
+    expect(() => parse((c) => void ((c.strategies[0].settings[0] as { example?: string }).example = 'x'.repeat(201)))).toThrow(/expected text/);
+    expect(() => parse((c) => void ((c.strategies[0].settings[0] as { example?: unknown }).example = 5))).toThrow(/expected text/);
+    const kept = parse((c) => {
+      (c.strategies[0] as { caution?: string }).caution = 'Give it an account of its own.';
+      (c.strategies[0].settings[0] as { example?: string }).example = 'ETH';
+    });
+    expect(kept.strategies[0].caution).toBe('Give it an account of its own.');
+    expect(kept.strategies[0].settings[0].example).toBe('ETH');
   });
 
   it('a credential is delivered only in a variable of its own exchange, and a secret only in one whose name says so', () => {
@@ -110,8 +124,8 @@ describe('strategy catalog: finding a strategy', () => {
   });
 
   it('filters by exchange, also as a word of the query', () => {
-    expect(ids({ exchange: 'bybit' })).toEqual(['DEMO_CROSS']);
-    expect(ids({ query: 'bybit' })).toEqual(['DEMO_CROSS']);
+    expect(ids({ exchange: 'bybit' })).toEqual(['DEMO_CROSS', 'DEMO_MULTI']);
+    expect(ids({ query: 'bybit' })).toEqual(['DEMO_CROSS', 'DEMO_MULTI']);
     expect(ids({ exchange: 'okx', query: 'hedge' })).toEqual(['DEMO_HEDGE']);
     expect(ids({ exchange: 'upbit' })).toEqual([]);
   });

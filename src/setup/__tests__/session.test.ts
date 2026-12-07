@@ -186,7 +186,9 @@ describe('key registration session', () => {
     // what the bot page is told: what to show first (as names, nothing else), the accounts by their ends — no key, no store, no path
     const state = (await call(bots, 'GET', '/api/state')).json;
     expect(state.preselect).toEqual({ bot: 'grid-btc', strategy: 'DEMO_GRID' });
-    expect(Object.keys(state).sort()).toEqual(['bots', 'exchanges', 'expiresAt', 'preselect', 'strategies', 'version']);
+    expect(Object.keys(state).sort()).toEqual(['bots', 'control', 'exchanges', 'expiresAt', 'preselect', 'strategies', 'version']);
+    expect(state.control).toBe(false); // a page opened without being allowed to start bots starts none
+    for (const route of ['/api/bots/preview', '/api/bots/start', '/api/bots/stop']) expect((await call(bots, 'POST', route, { body: { name: 'grid-btc' } })).status, route).toBe(404);
     expect((await call(bots, 'POST', '/api/bots/names', { body: { names: ['COIN', 'BYBIT_API_KEY', 'GRVT_ENV'] } })).json).toMatchObject({ settings: ['COIN'], leftOut: ['BYBIT_API_KEY'], environment: ['GRVT_ENV'], slots: ['bybit'] });
     // without the bot program nothing is saved
     expect((await call(bots, 'POST', '/api/bots/save', { body: { name: 'b1', create: true, strategy: 'DEMO', accounts: {}, settings: {} } })).json.message).toMatch(/bot program is not installed/);

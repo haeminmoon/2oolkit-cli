@@ -57,9 +57,9 @@ export interface ToolsOptions {
    */
   keySetup?: (target: { exchange?: string; profile?: string }) => Promise<{ expiresInMinutes: number; pageLoaded: boolean }>;
   /**
-   * Show the bot settings page in the browser of this machine (adds `open_bot_setup`). It receives only which bot or
-   * strategy to show first, and reports only that the page is open: what the person enters there does not pass
-   * through a tool, and the page starts nothing.
+   * Show the bot page in the browser of this machine (adds `open_bot_setup`). It receives only which bot or strategy
+   * to show first, and reports only that the page is open: what the person enters or does there — a bot they start
+   * or stop with its buttons included — does not pass through a tool.
    */
   botSetup?: (target: { bot?: string; strategy?: string }) => Promise<{ expiresInMinutes: number; pageLoaded: boolean }>;
   /** Add the bot tools: `find_bots`, `list_bots` and — with `allowWrite` — `run_bot`. */
@@ -449,9 +449,9 @@ export function createTools(opts: ToolsOptions): ToolDef[] {
   if (botSetup) {
     tools.push({
       name: 'open_bot_setup',
-      title: 'Open the bot settings page',
+      title: 'Open the bot page',
       description:
-        'Open the bot settings page in the browser of the computer this server runs on, so the user can set up a bot there themselves: its name, strategy, accounts and settings; change the settings of a bot (also of a running one); copy a bot to run the same strategy on another symbol; or paste the setting.env they already use and have it filled in. Use it when the user wants to run or configure a bot, instead of asking for the settings one by one. The page starts and stops nothing: when the user says they are done, look at list_bots and start the bot with run_bot (the user approves it). Nothing the user enters on the page comes back through this tool.',
+        'Open the bot page in the browser of the computer this server runs on, so the user can set up and watch bots there themselves: choose a strategy, the account of each exchange it trades on and its settings (shown with what they mean and a value to start from, when the bot program lists its strategies); change the settings of a bot (also of a running one); copy a bot to run the same strategy on another symbol; paste the setting.env they already use and have it filled in; watch what a bot prints; and — where this server may place orders (--allow-write) — start and stop a bot with its buttons. Use it when the user wants to run, configure or watch a bot, instead of asking for the settings one by one. Starting and stopping there is the user’s own click: this tool starts nothing, and nothing the user enters or does on the page comes back through it — when they say they are done, look at list_bots.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -480,7 +480,9 @@ export function createTools(opts: ToolsOptions): ToolDef[] {
           ...target,
           pageLoaded: opened.pageLoaded,
           expiresInMinutes: opened.expiresInMinutes,
-          next: 'Tell the user the bot settings page is open in their browser and that it only saves: nothing is started there. When they say they are done, call list_bots to see the bot, then start it with run_bot if they want it running.',
+          next: allowWrite
+            ? 'Tell the user the bot page is open in their browser: they set the bot up there and can start, stop and watch it there themselves. When they say they are done, call list_bots to see what is there and what runs.'
+            : 'Tell the user the bot page is open in their browser: they set the bot up and watch it there; starting and stopping is not possible from it, because this connection is read-only (they can start a bot in a terminal: 2oolkit bot start <name> --yes). When they say they are done, call list_bots.',
         });
       },
     });

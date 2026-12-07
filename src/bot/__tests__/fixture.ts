@@ -31,11 +31,12 @@ const okx = (letter = '') => {
   const s = letter ? `_${letter}` : '';
   return { apiKey: `OKX_API_KEY${s}`, secretKey: `OKX_SECRET_KEY${s}`, passphrase: `OKX_PASSPHRASE${s}`, env: 'OKX_ENV' };
 };
+// What a strategy's own sample says of a setting: what it means, and a value to start from (`example`).
 const COMMON = [
-  { name: 'COIN', type: 'string', required: true },
-  { name: 'TRADING_MARGIN', type: 'number', ask: true },
-  { name: 'LEVERAGE', type: 'number', default: '1' },
-  { name: 'USE_HEDGE', type: 'boolean', default: 'false' },
+  { name: 'COIN', type: 'string', required: true, description: 'The coin to trade, by its ticker.', example: 'BTC' },
+  { name: 'TRADING_MARGIN', type: 'number', ask: true, description: 'Margin per order, in the quote currency. Higher = larger orders.', example: '100' },
+  { name: 'LEVERAGE', type: 'number', default: '1', description: 'Leverage set at start.' },
+  { name: 'USE_HEDGE', type: 'boolean', default: 'false', description: 'Whether the other side is opened as well.' },
   { name: 'ALIAS', type: 'string' },
   { name: 'EXIT_CODE', type: 'number' },
   { name: 'IGNORE_TERM', type: 'boolean' },
@@ -46,7 +47,16 @@ export function testCatalog(version = TEST_VERSION) {
     format: 1,
     version,
     strategies: [
-      { id: 'DEMO_GRID', kind: 'trading', exchanges: ['okx'], accounts: [{ slot: 'okx', exchange: 'okx', env: okx() }], settings: COMMON },
+      {
+        id: 'DEMO_GRID',
+        title: 'Demo Grid',
+        description: 'Rests buy and sell orders at set distances around the price of one coin.',
+        caution: 'Give the bot an account of its own: a fresh start cancels every open order there.',
+        kind: 'trading',
+        exchanges: ['okx'],
+        accounts: [{ slot: 'okx', exchange: 'okx', env: okx() }],
+        settings: COMMON,
+      },
       { id: 'DEMO_GRID_V2', kind: 'trading', exchanges: ['okx'], accounts: [{ slot: 'okx', exchange: 'okx', env: okx() }], settings: COMMON },
       { id: 'DEMO_GRID_SIMULATOR', kind: 'simulator', exchanges: ['okx'], accounts: [{ slot: 'okx', exchange: 'okx', env: okx() }], settings: COMMON },
       {
@@ -67,6 +77,25 @@ export function testCatalog(version = TEST_VERSION) {
         ],
         settings: [{ name: 'COIN', type: 'string' }],
       },
+      {
+        // every way the bot page asks for a value: a list of symbols, a number with its unit and range, a few
+        // choices, a setting read only with one of them, two numbers, a list of choices, a switch
+        id: 'DEMO_MULTI',
+        title: 'Demo Multi',
+        description: 'Runs one cycle per coin.',
+        kind: 'trading',
+        exchanges: ['bybit'],
+        accounts: [{ slot: 'bybit', exchange: 'bybit', env: { apiKey: 'BYBIT_API_KEY', secretKey: 'BYBIT_SECRET_KEY' } }],
+        settings: [
+          { name: 'COIN', type: 'list', required: true, group: 'Coins & size', description: 'The coins to trade, one cycle each.', example: '[BTC,ETH]', list: { of: 'string', brackets: true } },
+          { name: 'TRADING_MARGIN', type: 'number', group: 'Coins & size', description: 'Margin per cycle.', example: '100', unit: 'USDT', range: '> 0', min: 0, minExclusive: true },
+          { name: 'START_POSITION', type: 'string', group: 'Direction', description: 'Where a cycle starts.', default: 'LONG', choices: ['LONG', 'SHORT', 'AUTO'] },
+          { name: 'TREND_EMA_PERIODS', type: 'list', group: 'Direction', description: 'Averages the trend is read from.', example: '20,50,100', list: { of: 'number', integer: true }, requires: { name: 'START_POSITION', value: 'AUTO' } },
+          { name: 'RSI_RANGE', type: 'list', group: 'Direction', description: 'Low and high RSI.', example: '[30,70]', list: { of: 'number', brackets: true, count: 2 } },
+          { name: 'CHART_TIME', type: 'number', group: 'Direction', description: 'Candle size.', default: '5', unit: 'minutes', choices: ['1', '5', '15', '60', '240'] },
+          { name: 'STOP_ON_LOSS', type: 'boolean', group: 'Stop', description: 'Stop a cycle at the loss line.', default: 'false', change: 'Read at the next cycle.' },
+        ],
+      },
       { id: 'DEMO_WATCH_MONITOR', kind: 'monitor', exchanges: ['binance'], accounts: [], settings: [{ name: 'SYMBOL', type: 'string', default: 'BTCUSDT' }, ...COMMON.slice(5)], unmanagedSecrets: ['NOTIFY_TOKEN'] },
       { id: 'DEMO_OPEN', kind: 'monitor', accounts: [], settings: [{ name: 'SYMBOL', type: 'string' }], openSettings: true },
       { id: 'DEMO_BROWSER', kind: 'trading', exchanges: ['okx'], accounts: [], settings: [], unsupported: 'drives a browser session, which 2oolkit does not provide' },
@@ -79,9 +108,22 @@ export function testCatalog(version = TEST_VERSION) {
  * `HERE` is that folder: next to its own file where a script can be started directly, the working directory on
  * Windows (which is also where the real runtime looks there).
  */
-function fakeRuntimeScript(here: string): string {
+function fakeRuntimeScript(here: string, describe: Describe = 'none'): string {
+  // Asked for its strategies (`--describe-strategies`): what the real program does — answer and end before anything
+  // else — or, as a program from before that, say that no strategy is set; or answer with a list it may not give;
+  // or never answer. Its answer also says what it was given, so a test can see that no key was.
+  const answer =
+    describe === 'list'
+      ? `process.stdout.write(JSON.stringify({ format: 1, version: '0.0.1', strategies: ${JSON.stringify(testCatalog().strategies)}, seen: { env: Object.keys(process.env).filter((k) => k !== 'FAKE_RUNTIME_JS'), autoUpdate: process.env.AUTO_UPDATE, files: fs.readdirSync(process.cwd()) } }) + '\\n'); process.exit(0);`
+      : describe === 'malformed'
+        ? `process.stdout.write(JSON.stringify({ format: 1, version: '0.0.1', strategies: [{ id: 'DEMO_BAD', kind: 'trading', accounts: [], settings: [{ name: 'NODE_OPTIONS' }] }, ...${JSON.stringify(testCatalog().strategies)}] }) + '\\n'); process.exit(0);`
+        : describe === 'hang'
+          ? `setInterval(() => {}, 1000);`
+          : `console.error('TRADING_TYPE is not set. Set TRADING_TYPE in setting.env.'); process.exit(1);`;
   return `const fs = require('fs');
 const path = require('path');
+if (process.argv.includes('--describe-strategies')) { ${answer} }
+else {
 delete process.env.FAKE_RUNTIME_JS;
 const dir = ${here};
 fs.writeFileSync(path.join(dir, 'seen-env.json'), JSON.stringify(process.env));
@@ -95,24 +137,29 @@ const exit = settings.match(/^EXIT_CODE=(\\d+)$/m);
 if (exit) { console.error('rejected setting'); process.exit(Number(exit[1])); }
 if (/^IGNORE_TERM=true$/m.test(settings)) process.on('SIGTERM', () => console.log('still here'));
 setInterval(() => {}, 1000);
+}
 `;
 }
+
+/** How the stand-in answers `--describe-strategies`: as a program from before it (`none`), or see `fakeRuntimeScript`. */
+export type Describe = 'none' | 'list' | 'malformed' | 'hang';
 
 /**
  * Windows starts only real executables, so there the stand-in is a few lines of C# compiled on the spot (the compiler
  * ships with Windows) that run the same program under this Node, as a child of the process the launcher started.
  */
-function buildWindowsRuntime(): Buffer {
+function buildWindowsRuntime(describe: Describe): Buffer {
   const csc = path.join(process.env.WINDIR ?? 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-runtime-'));
   try {
-    const script = Buffer.from(fakeRuntimeScript('process.cwd()')).toString('base64');
+    const script = Buffer.from(fakeRuntimeScript('process.cwd()', describe)).toString('base64');
     fs.writeFileSync(
       path.join(dir, 'runtime.cs'),
       `using System; using System.Diagnostics; using System.Threading.Tasks;
 class Runtime {
-  static int Main() {
-    var start = new ProcessStartInfo(@"${process.execPath}", "-e \\"eval(Buffer.from(process.env.FAKE_RUNTIME_JS,'base64').toString())\\"");
+  static int Main(string[] args) {
+    // what this program was started with goes on to the script (a plain flag here: no quoting needed)
+    var start = new ProcessStartInfo(@"${process.execPath}", "-e \\"eval(Buffer.from(process.env.FAKE_RUNTIME_JS,'base64').toString())\\" " + string.Join(" ", args));
     start.UseShellExecute = false;
     start.CreateNoWindow = true;
     // The launcher hands this process a log file as its output. A child does not get those handles by itself when
@@ -140,12 +187,16 @@ class Runtime {
   }
 }
 
-let built: Buffer | undefined;
+const built = new Map<Describe, Buffer>();
 
 /** The stand-in runtime as the file a release would carry for this platform: the same bytes on every call. */
-export function fakeRuntime(): Buffer {
-  if (process.platform === 'win32') return (built ??= buildWindowsRuntime());
-  return (built ??= Buffer.from(`#!${process.execPath}\n${fakeRuntimeScript('path.dirname(process.argv[1])')}`));
+export function fakeRuntime(describe: Describe = 'none'): Buffer {
+  let exe = built.get(describe);
+  if (!exe) {
+    exe = process.platform === 'win32' ? buildWindowsRuntime(describe) : Buffer.from(`#!${process.execPath}\n${fakeRuntimeScript('path.dirname(process.argv[1])', describe)}`);
+    built.set(describe, exe);
+  }
+  return exe;
 }
 
 const sha256 = (data: Buffer) => createHash('sha256').update(data).digest('hex');
@@ -159,11 +210,13 @@ export interface FakeServerOptions {
   noDigest?: boolean;
   /** Publish no file for this platform. */
   otherPlatformOnly?: boolean;
+  /** How the published program answers when asked for its strategies (default: as one from before that). */
+  describe?: Describe;
 }
 
 export function fakeReleaseServer(opts: FakeServerOptions = {}) {
   const version = opts.version ?? TEST_VERSION;
-  const exe = fakeRuntime();
+  const exe = fakeRuntime(opts.describe);
   const catalog = Buffer.from(JSON.stringify(testCatalog(version)));
   const name = opts.otherPlatformOnly ? 'bot-for-another-platform' : runtimeAssetName();
   const base = `https://github.com/${TEST_REPO}/releases/download/v${version}/`;

@@ -214,7 +214,7 @@ downloads it, binds a strategy to accounts by profile name, and starts, watches 
 
 ```bash
 2oolkit bot install                                # download the runtime for this platform (dry run; --yes to do it)
-2oolkit bot setup                                  # create and edit bots on a page in your browser (it starts nothing)
+2oolkit bot setup                                  # bots on a page in your browser: set up, start, stop, watch
 2oolkit bot create my-grid -s <strategy> -a bithumb=main --set COIN=BTC --start    # preview; --yes creates and starts
 2oolkit bot create my-grid --settings-file ./setting.env -a bithumb=main --start   # the same from a setting file
 2oolkit bot strategies grid -e okx                 # with a strategy list: what is in it, accounts and settings of one
@@ -226,13 +226,27 @@ downloads it, binds a strategy to accounts by profile name, and starts, watches 
 2oolkit bot stop my-grid --yes                     # open orders and positions stay as they are: check them
 ```
 
-- **The settings page** (`2oolkit bot setup [name]`; an AI tool opens it when you want to set a bot up): the bots of
-  this computer in a list, each with Edit, Copy and Delete. A bot is its name, its strategy, the account of each
-  exchange (chosen by name, shown by the ends of a key id) and its settings. Paste the `setting.env` you already use
-  and the page fills it in: the strategy, the settings, and which exchanges it needs an account of — lines that hold
-  keys are dropped in the page and never sent anywhere. Copy a bot to run the same strategy on another symbol. The
-  settings of a running bot can be changed too: it reads them at its next checkpoint. The page only saves; a bot is
-  started and stopped with `2oolkit bot start|stop` or through the AI tool, where you approve it.
+- **The bot page** (`2oolkit bot setup [name]`; an AI tool opens it when you want to set up or watch a bot): the bots
+  of this computer in a list, each with Monitor, Edit, Copy and Delete. A new bot is four steps: choose the strategy
+  (grouped by exchange), give it a name of your own ("BTC grid, small"), choose the account of each exchange that
+  strategy trades on (only those exchanges are asked for; an account is shown by the ends of its key id), and look
+  over its settings — filled in with values to start from, each with what it means, under the strategy's own
+  headings. On/off is a switch, a few choices are buttons, several coins are chips (type `BTC, ETH, XRP`), numbers
+  show their unit and allowed range, and a setting that only matters for one choice appears with that choice.
+  Before saving, the page marks what is missing or wrong where it is. Or paste the `setting.env` you already use —
+  lines that hold keys are dropped in the page and never sent anywhere. Copy a bot to run the same strategy on
+  another symbol. A running bot can be edited too: it reads new settings at its next checkpoint, and the page says
+  which changes need a restart.
+- **Start, stop and watch** on the same page: a bot's monitor shows whether it runs and what it prints (keys masked,
+  as in `bot logs`), with Start, Stop and Restart. Before a start the page says what it would do — the accounts,
+  what else runs on them, settings without a value — and nothing starts until you say yes. These buttons work when
+  you opened the page in a terminal, or when your AI tool may place orders (`2oolkit connect --allow-write`); a page
+  opened by a read-only AI connection shows bots and changes settings only. The page closes after 30 minutes at most
+  (10 without activity); bots keep running, and `2oolkit bot setup` opens it again.
+- The strategy list, with its descriptions and starting values, comes from the bot program itself: 2oolkit asks the
+  installed program once (it lists its strategies and ends; it trades nothing and gets no key for it). With a bot
+  program that cannot say it, a strategy is entered by its name (what `TRADING_TYPE` is set to) and settings as
+  name = value.
 - **Without a browser** (a server you reach over SSH): `2oolkit bot edit <name>` opens the settings in your editor;
   `2oolkit bot settings <name> > grid.env` writes them out and `2oolkit bot set <name> --settings-file grid.env` takes
   the file back as the whole of the settings; `bot copy` makes the next bot. Or use the page from your own computer:
