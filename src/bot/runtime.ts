@@ -71,9 +71,13 @@ function assertSupportedVersion(version: string): void {
   }
 }
 
-/** The latest release, or the one of `version`, with its files and their digests. */
-export async function fetchRelease(opts: { repo?: string; version?: string; fetchImpl?: FetchLike; timeoutMs?: number } = {}): Promise<ReleaseInfo> {
+/**
+ * The latest release, or the one of `version`, with its files and their digests. `what` names the program in what
+ * is said when there is none (the bot runtime; `2oolkit update` asks the same way for this program's own releases).
+ */
+export async function fetchRelease(opts: { repo?: string; version?: string; fetchImpl?: FetchLike; timeoutMs?: number; what?: string } = {}): Promise<ReleaseInfo> {
   const repo = opts.repo ?? releaseRepo();
+  const what = opts.what ?? 'bot runtime';
   const fetchImpl = opts.fetchImpl ?? (fetch as FetchLike);
   if (opts.version !== undefined && !RUNTIME_VERSION.test(opts.version)) throw new ActionableError(`not a runtime version: "${opts.version}"`, 'versions look like 1.2.3');
   const url = `https://api.github.com/repos/${repo}/releases/${opts.version ? `tags/v${opts.version}` : 'latest'}`;
@@ -86,7 +90,7 @@ export async function fetchRelease(opts: { repo?: string; version?: string; fetc
   } catch (err) {
     throw new ActionableError(`could not reach the release server: ${(err as Error).message}`, 'check the network connection and try again');
   }
-  if (res.status === 404) throw new ActionableError(opts.version ? `there is no bot runtime release ${opts.version}` : 'no bot runtime release was found', `releases: https://github.com/${repo}/releases`);
+  if (res.status === 404) throw new ActionableError(opts.version ? `there is no ${what} release ${opts.version}` : `no ${what} release was found`, `releases: https://github.com/${repo}/releases`);
   if (res.status === 403 || res.status === 429) throw new ActionableError('the release server is rate-limiting this network address', 'wait a few minutes and try again');
   if (!res.ok) throw new ActionableError(`the release server answered ${res.status}`);
   const body = (await res.json()) as { tag_name?: unknown; assets?: unknown };
@@ -257,7 +261,7 @@ function released(stream: fs.WriteStream): Promise<void> {
  * Rename, giving a file that was just written a moment on Windows: a virus scanner opens new executables, and while it
  * does the rename is refused (EPERM / EBUSY). Any other failure, and the same one after the wait, is thrown as it is.
  */
-async function renameSettled(from: string, to: string): Promise<void> {
+export async function renameSettled(from: string, to: string): Promise<void> {
   for (let attempt = 0; ; attempt++) {
     try {
       return fs.renameSync(from, to);
@@ -270,7 +274,7 @@ async function renameSettled(from: string, to: string): Promise<void> {
 }
 
 /** Stream a release file to disk while hashing it; the file is kept only when size and SHA-256 match the release. */
-async function downloadVerified(asset: ReleaseAsset, to: string, fetchImpl: FetchLike, onProgress?: (received: number) => void): Promise<void> {
+export async function downloadVerified(asset: ReleaseAsset, to: string, fetchImpl: FetchLike, onProgress?: (received: number) => void): Promise<void> {
   if (!asset.sha256) throw new ActionableError(`the release lists no checksum for ${asset.name}; it will not be installed unverified`);
   let res: Response;
   try {

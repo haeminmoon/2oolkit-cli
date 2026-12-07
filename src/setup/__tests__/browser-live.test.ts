@@ -163,7 +163,8 @@ describe.skipIf(!enabled)('key registration page in headless Chrome', () => {
           open: document.getElementById('help').open,
           summary: document.getElementById('help-summary').textContent,
           steps: Array.prototype.map.call(document.querySelectorAll('#help-steps li'), function (li) { return li.textContent; }),
-          manage: a('help-manage'), guide: a('help-guide'), signup: a('help-signup'),
+          manage: a('help-manage'), guide: a('help-guide'), signup: a('help-signup'), docs: a('docs'),
+          safety: document.getElementById('help-safety').classList.contains('hidden') ? null : document.getElementById('help-safety').textContent,
           partner: document.getElementById('help-partner').classList.contains('hidden') ? null : document.getElementById('help-partner').textContent,
         };
       })()`);
@@ -182,10 +183,19 @@ describe.skipIf(!enabled)('key registration page in headless Chrome', () => {
       guide: { href: okx.guide!.en },
       signup: { href: okx.signup!.url, text: 'Sign up at OKX' },
       partner: 'partner link',
+      // the developer documentation is one more link of the box, not a block of its own
+      docs: { text: 'API documentation (for developers)', target: '_blank', rel: 'noopener noreferrer' },
+      safety: null, // the steps of this exchange already say to leave withdrawals off
     });
+    expect(okx.steps!.en.join(' ')).toMatch(/withdraw/i);
+    expect(await evaluate(`!!document.querySelector('.tip')`)).toBe(false);
     // an exchange whose sign-up link is its own: no partner note
     const upbit = EXCHANGES.find((ex) => ex.id === 'upbit')!.keyHelp!;
     expect(await pick('upbit')).toMatchObject({ steps: upbit.steps!.en, guide: { href: upbit.guide!.ko }, signup: { href: new URL(upbit.signup!.url).href }, partner: null });
+    // where the steps do not say it, the box adds the one general line
+    const flipster = EXCHANGES.find((ex) => ex.id === 'flipster')!.keyHelp!;
+    expect(flipster.steps!.en.join(' ')).not.toMatch(/withdraw/i);
+    expect((await pick('flipster')).safety).toBe('When you create the key, leave withdrawals off, and add an IP restriction if you can.');
     await pick('okx');
   });
 
@@ -205,12 +215,13 @@ describe.skipIf(!enabled)('key registration page in headless Chrome', () => {
 
     // Edit opens the fields right under the row. A stored value is never in them: a key id by its ends, a secret not at all.
     await press('default', 'edit');
-    await waitFor(`document.getElementById('f-secretKey') && document.querySelector('#f-apiKey + .state').textContent.indexOf('made…6789') >= 0`, 'the fields of the account');
+    await waitFor(`document.getElementById('f-secretKey') && document.getElementById('f-apiKey').placeholder.indexOf('made…6789') >= 0`, 'the fields of the account');
     expect(await editor()).toBe('under default');
     expect((await accounts())[0]).toMatchObject({ open: true, buttons: 'Close | Delete' });
     expect(await evaluate(`[document.getElementById('f-apiKey').value, document.getElementById('f-secretKey').value]`)).toEqual(['', '']);
-    expect(await evaluate(`document.querySelector('#f-apiKey + .state').textContent`)).toBe('Currently stored key: made…6789 · Stored · typing a new value replaces it');
-    expect(await evaluate(`document.querySelector('#f-secretKey + .state').textContent`)).toBe('Stored · typing a new value replaces it');
+    // what is stored is said inside the empty input, and nothing is under it until something is typed
+    expect(await evaluate(`[document.getElementById('f-apiKey').placeholder, document.getElementById('f-secretKey').placeholder]`)).toEqual(['made…6789 · Stored · typing a new value replaces it', 'Stored · typing a new value replaces it']);
+    expect(await evaluate(`[document.querySelector('#f-apiKey + .state').textContent, getComputedStyle(document.querySelector('#f-apiKey + .state')).display]`)).toEqual(['', 'none']);
     expect(await evaluate(`document.getElementById('help').open`)).toBe(false); // whoever registered an account has seen how
     // Saving with nothing typed changes nothing and says so; Cancel goes back to the list.
     await evaluate(`document.getElementById('save').click()`);
@@ -221,7 +232,7 @@ describe.skipIf(!enabled)('key registration page in headless Chrome', () => {
 
   it('adds another account, which stays open while something required is missing', async () => {
     await evaluate(`document.getElementById('add-account').click()`);
-    expect([await editor(), await hidden('new-profile-row'), await evaluate(`document.getElementById('form-title').textContent`), await hidden('cancel')]).toEqual(['below the list', false, 'New account', false]);
+    expect([await editor(), await hidden('new-profile-row'), await evaluate(`document.getElementById('l-new-profile').textContent`), await hidden('form-title'), await hidden('cancel')]).toEqual(['below the list', false, 'New account name', true, false]);
     await evaluate(`(function () { ${SET} set('new-profile', 'sub1'); set('f-apiKey', 'made-up-second-key-id-0042'); set('f-secretKey', ${JSON.stringify(SECRET)}); document.getElementById('save').click(); })()`);
     await saved();
     expect(resolveCredentials('okx', findExchange('okx')!.credentials, 'sub1').apiKey).toBe('made-up-second-key-id-0042');
@@ -367,6 +378,6 @@ describe.skipIf(!enabled)('key registration page in headless Chrome', () => {
     expect(await open('default', listed)).toEqual(['closed', [null, '']]);
     expect(await open(undefined, listed)).toEqual(['closed', [null, '']]);
     // a name that is not registered yet: a new account under that name
-    expect(await open('corp', `${listed} && document.getElementById('f-secretKey')`)).toEqual(['below the list', ['New account', 'corp']]);
+    expect(await open('corp', `${listed} && document.getElementById('f-secretKey')`)).toEqual(['below the list', [null, 'corp']]);
   });
 });

@@ -6,6 +6,7 @@ import { registerConfigCommands, registerExchangesCommand } from './commands/con
 import { registerMcpCommand } from './commands/mcp';
 import { registerProfilesCommands } from './commands/profiles';
 import { keySetupOffer, registerSetupCommand } from './commands/setup';
+import { registerUpdateCommand } from './commands/update';
 import { attachProfileOption, setMissingKeysHandler } from './core/cli';
 import { EXCHANGES } from './exchanges/registry';
 import { installPipeGuard, installTerminalGuard } from './core/output';
@@ -27,6 +28,7 @@ export function buildProgram(): Command {
   registerProfilesCommands(program);
   registerSetupCommand(program, version);
   registerConnectCommand(program);
+  registerUpdateCommand(program, version);
   registerBotCommands(program);
   registerMcpCommand(program, buildProgram, version);
 
@@ -40,15 +42,17 @@ export function buildProgram(): Command {
 
 /** Run the CLI with the arguments after the program name. `--version` (or `-V`) alone prints the version. */
 export async function main(args: string[]): Promise<void> {
-  // "a newer version is out": asked once a day beside the command, and only for a person at the terminal
+  // "a newer version is out": asked beside the command, said after it, and only for a person at the terminal
   const update = startUpdateCheck({ version, entry: require.main?.filename ?? process.argv[1] });
-  const note = async (always = false) => {
-    const lines = await updateNote(update, always);
+  const note = async () => {
+    // `2oolkit update` has just dealt with it: what it says is the last word
+    if (args[0] === 'update') return void update.notice();
+    const lines = await updateNote(update);
     if (lines.length) console.error(['', ...lines].join('\n'));
   };
   if (args.length === 1 && (args[0] === '--version' || args[0] === '-V')) {
     console.log(version);
-    await note(true);
+    await note();
     return;
   }
   // keys that are missing when a command needs them: a person at the terminal is offered the registration page

@@ -13,7 +13,7 @@ module per exchange), a library that trading bots import directly, an MCP server
 
 ```
 src/
-├── index.ts               CLI entry: `exchanges`, `config`, `profiles`, `setup`, `connect`, `bot`, `mcp`, then one command group per exchange (each with `-P/--profile`)
+├── index.ts               CLI entry: `exchanges`, `config`, `profiles`, `setup`, `connect`, `update`, `bot`, `mcp`, then one command group per exchange (each with `-P/--profile`)
 ├── lib.ts                 library exports: core, a namespace per exchange (`okx.*`), main clients by name, `loadCredentials`
 ├── credentials.ts         `loadCredentials(exchange, profile?)` for bots (the only library entry that reads stored keys)
 ├── dev.ts                 single-exchange dev entry
@@ -23,6 +23,7 @@ src/
 ├── commands/bot.ts        `2oolkit bot install|runtime|strategies|create|set|start|stop|remove|list|status|logs`
 ├── commands/mcp.ts        `2oolkit mcp [--allow-write] [--trust-client-approval]`: wires the MCP server to the registry, runner, audit log and key setup
 ├── commands/connect.ts    `2oolkit connect [claude|codex] [--allow-write] [--trust-client-approval] [--remove]`: registers the MCP server with AI tools
+├── commands/update.ts     `2oolkit update [--check]`: replaces this program with the latest release, checked and tried first
 ├── bot/                   bots: catalog.ts (strategy catalog format + search), runtime.ts (release lookup, verified download),
 │                          store.ts (bot definitions), plan.ts (request → definition or what is undecided),
 │                          launch.ts (environment, settings file, detached process, status, logs), paths.ts
@@ -44,6 +45,7 @@ src/
 │   │                      parsers, `readInputFile` (the one way a command reads a file), `secretOption` (a secret given as an option)
 │   ├── output.ts          table / --json output; `installTerminalGuard` (control characters in anything printed are shown as text)
 │   ├── redaction.ts       the secret net: values resolved as secrets are masked in everything printed (`rememberSecret`, `scrub`)
+│   ├── update.ts          "a newer version is out": the release list asked beside a command, the note after it; where this program runs from
 │   ├── files.ts           `privateDir` / `writePrivateFile`: the one way keys, settings and caches are written to disk
 │   ├── inspect.ts         `hideFromInspection`: fields that hold keys are not listed when an object is printed
 │   ├── ws-guard.ts        `guarded` / `dropFurtherFrames` / `isObject`: what every WebSocket frame handler is wrapped in
@@ -192,6 +194,12 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   something is to be entered (`pickProfile`): nothing is registered for the exchange yet, or the account the page
   was opened for lacks a required item. A complete save closes it again. The help box is open only for the first
   account of an exchange.
+- One thing is said once on the page (owner, 2026-12-07: compact, nothing twice): a field is its name, what it is and
+  the input — what is stored is said inside the empty input (`storedHint`: a key identifier by its ends, a secret not
+  at all), a line under it appears only for what was typed or an environment override; there is no separate advice
+  block — the help box holds the steps, the links (key page, guide, developer documentation) and, only where the
+  steps do not say it, one line about withdrawals and IP restriction. After a change look at every state, not only
+  at the tests: `2oolkit setup <exchange> [--profile <name>] --no-open` and headless Chrome `--screenshot`.
 
 ### Bots (`src/bot/`, `commands/bot.ts`)
 - The strategies are not in this repository. They are in the bot runtime: one executable per platform that contains
@@ -264,7 +272,7 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   login (`apikey`, `api-key(s)`, `special-key`, `auth`, `agent`, `twofa`, `session`, `login`, `logout`, `export`).
   `NEVER_COMMANDS` names single commands that sit under a trading group but act on the whole account or move funds;
   `WITHHELD_OPTIONS` are options no tool offers (`--file`, borrowing and lending switches). `config`, `profiles`,
-  `setup`, `connect`, `bot` and `mcp` itself are not under an exchange and so are never reachable through these tools.
+  `setup`, `connect`, `update`, `bot` and `mcp` itself are not under an exchange and so are never reachable through these tools.
   Keep it that way: name a new trading write group with one of those segments, put a command that returns a
   credential under one of the never-segments, and never widen the list to a group that moves funds or manages keys
   (`catalog.test.ts` scans every exposed command and option for such names).
@@ -308,13 +316,20 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   never sees it (`bot install --version <x>` once printed the CLI's version). `cli-structure.test.ts` fails when any
   command reuses a flag of a command above it. A command that starts this CLI again passes each option and its value
   as one argument (`--name=value`).
-- "A newer version is out" (`core/update.ts`, called by `main` only): once a day the release list of this repository
-  is asked for the latest version and a note with the line that updates this installation is printed to stderr, once
-  a day (`2oolkit --version` shows it any time). Only for a person at the terminal — never from a script, a pipe, an
-  AI tool's child process, CI, a test or a run from source, and not with `TOOLKIT_NO_UPDATE_CHECK`; the request carries
-  nothing of the machine; only a plain `x.y.z` is believed, printed or kept; a command that ends first waits
-  `UPDATE_GRACE_MS` and drops the request, and an attempt without an answer is repeated an hour later. Nothing is
-  downloaded or run by it: updating stays the install line.
+- "A newer version is out" (`core/update.ts`, called by `main` only): a note on stderr after every command for as
+  long as a newer release exists (owner's decision, 2026-12-07), with the line that updates this installation
+  (`2oolkit update`; the npm line for the package). The release list of this repository is asked at most once in
+  ten minutes (`UPDATE_CHECK_EVERY_MS`). Only for a person at the terminal — never from a script, a pipe, an AI tool's
+  child process, CI, a test or a run from source, and not with `TOOLKIT_NO_UPDATE_CHECK`; the request carries nothing
+  of the machine; only a plain `x.y.z` is believed, printed or kept; a command that ends first waits
+  `UPDATE_GRACE_MS` and drops the request. The note downloads and runs nothing.
+- `2oolkit update` (`commands/update.ts`) replaces the program file of an installation the install scripts set up
+  (`<folder>/app/2oolkit.cjs`; for the npm package or a run from source it only says how). Same trust as the install
+  line and no more: the file comes from this repository's own releases (`fetchRelease`, `downloadVerified` of
+  `bot/runtime.ts`), is kept only when size and SHA-256 equal the release's `SHA256SUMS` — and the digest of the
+  release list, when it reports one — is started once with this Node.js and must answer with the release's version,
+  and only then replaces the old file with one rename. It never installs a release that is not newer. A top-level
+  command: no AI tool reaches it. `update.test.ts` has a case for every refusal; each leaves the old file in place.
 - A release is made by pushing a version tag: the workflow builds on GitHub and publishes `2oolkit.cjs` (the whole CLI
   in one file, licenses of what is compiled in at its end), `2oolkit-cli.tgz` (the npm package) and `SHA256SUMS`. The
   tag must equal the version in `package.json`. Nobody uploads a release file by hand.

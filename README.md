@@ -41,9 +41,11 @@ Then, in a **new** terminal window:
 
 and ask the AI tool, for example, "show my balances on OKX". Letting it place orders and run bots is a separate step
 you take yourself: `2oolkit connect --allow-write --yes` (each change is still shown to you and needs your approval).
-**Updating:** run the install line again. When a newer version is out, 2oolkit says so in the terminal — once a day,
-with that line (`2oolkit --version` shows it any time). For this it asks GitHub's release list once a day, with
-nothing of your machine in the request; `TOOLKIT_NO_UPDATE_CHECK=1` turns it off.
+**Updating:** `2oolkit update` (or run the install line again). It downloads the latest release, checks the file
+against the release's checksums, tries that it starts, and only then puts it in place of the old one; your keys and
+settings are not touched. When a newer version is out, 2oolkit says so in the terminal after every command. For this
+it asks GitHub's release list — at most once in ten minutes, with nothing of your machine in the request, and only
+when a person is at the terminal; `TOOLKIT_NO_UPDATE_CHECK=1` turns it off.
 
 Without the script: `npm i -g https://github.com/haeminmoon/2oolkit-cli/releases/latest/download/2oolkit-cli.tgz`
 (needs Node.js 22+), then `2oolkit connect --yes`.

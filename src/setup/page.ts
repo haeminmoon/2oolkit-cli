@@ -33,21 +33,21 @@ h1 { font-size:22px; margin:0 0 6px; }
 label { display:block; font-weight:600; margin-bottom:4px; }
 select, input[type=text], input[type=password] { width:100%; padding:9px 10px; border:1px solid var(--line); border-radius:8px; background:var(--field); color:var(--text); font:inherit; }
 select:focus, input:focus, button:focus-visible, summary:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
-.field { margin-top:16px; }
-.field .desc { color:var(--muted); font-size:13px; margin:0 0 6px; overflow-wrap:anywhere; }
-.field .state { font-size:13px; margin-top:4px; color:var(--muted); min-height:1.5em; overflow-wrap:anywhere; }
+.field { margin-top:12px; }
+.field label .desc { font-weight:400; color:var(--muted); font-size:13px; margin-left:8px; overflow-wrap:anywhere; }
+.field .state { font-size:13px; margin-top:4px; color:var(--muted); overflow-wrap:anywhere; }
+.field .state:empty { display:none; }
+input::placeholder { color:var(--muted); opacity:.8; }
 .badge { display:inline-block; font-size:11px; font-weight:600; padding:1px 7px; border-radius:999px; border:1px solid var(--line); color:var(--muted); margin-left:6px; vertical-align:middle; }
 .badge.req { color:var(--warn); border-color:var(--warn); }
-.is-set { color:var(--ok); }
-.tip { border-left:3px solid var(--warn); padding:2px 0 2px 12px; margin:18px 0 0; font-size:14px; }
-.tip strong { display:block; }
-.tip a { color:var(--accent); }
 .help { border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin:14px 0 6px; background:var(--field); font-size:14px; }
 .help summary { cursor:pointer; font-weight:600; }
 .help ol { margin:10px 0 12px; padding-left:22px; }
 .help li { margin:3px 0; }
+.help .safety { color:var(--muted); font-size:13px; margin:0 0 10px; }
+.help-links a { margin-right:12px; }
 .help a { color:var(--accent); }
-.help a.go { display:inline-block; padding:7px 12px; border:1px solid var(--accent); border-radius:8px; text-decoration:none; font-weight:600; margin:0 12px 6px 0; }
+.help a.go { display:inline-block; padding:6px 12px; border:1px solid var(--accent); border-radius:8px; text-decoration:none; font-weight:600; margin:0 12px 6px 0; }
 .help-signup { margin-top:8px; padding-top:10px; border-top:1px solid var(--line); }
 .accounts { margin-top:16px; }
 .accounts-title { font-weight:600; margin-bottom:6px; }
@@ -60,11 +60,13 @@ select:focus, input:focus, button:focus-visible, summary:focus-visible { outline
 .acct .st.bad { color:var(--warn); }
 .acct button { flex:0 0 auto; padding:4px 10px; font-size:13px; }
 button.link { border:0; background:none; color:var(--accent); padding:4px 0; }
-.editor.inline { border:1px solid var(--accent); border-radius:8px; padding:0 14px 16px; margin:-2px 0 10px; }
+.editor.inline, .editor.boxed { border:1px solid var(--accent); border-radius:8px; padding:0 14px 16px; }
+.editor.inline { margin:-2px 0 10px; }
+.editor.boxed { margin-top:10px; }
 .form-title { font-size:16px; margin:20px 0 0; }
 details { margin-top:18px; }
 summary { cursor:pointer; color:var(--muted); }
-.actions { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:20px; }
+.actions { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:16px; }
 button { font:inherit; padding:9px 16px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--text); cursor:pointer; }
 button.primary { background:var(--accent); border-color:var(--accent); color:var(--accent-text); font-weight:600; }
 button.danger { color:var(--bad); }
@@ -97,16 +99,15 @@ button:disabled { opacity:.55; cursor:default; }
           <div class="field hidden" id="new-profile-row">
             <label for="new-profile" id="l-new-profile"></label>
             <input type="text" id="new-profile" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32">
-            <div class="state" id="new-profile-hint"></div>
           </div>
           <details class="help hidden" id="help">
             <summary id="help-summary"></summary>
             <ol id="help-steps"></ol>
-            <div class="help-links"><a class="go hidden" id="help-manage" target="_blank" rel="noopener noreferrer"></a><a class="hidden" id="help-guide" target="_blank" rel="noopener noreferrer"></a></div>
+            <p class="safety hidden" id="help-safety"></p>
+            <div class="help-links"><a class="go hidden" id="help-manage" target="_blank" rel="noopener noreferrer"></a><a class="hidden" id="help-guide" target="_blank" rel="noopener noreferrer"></a><a class="hidden" id="docs" target="_blank" rel="noopener noreferrer"></a></div>
             <div class="help-signup hidden" id="help-signup-row"><span id="help-signup-q"></span> <a id="help-signup" target="_blank" rel="noopener noreferrer"></a><span class="badge hidden" id="help-partner"></span></div>
           </details>
           <div id="fields"></div>
-          <div class="tip"><strong id="tip-title"></strong><span id="tip-body"></span> <a id="docs" target="_blank" rel="noopener noreferrer"></a></div>
           <div class="actions">
             <button class="primary" id="save" type="button"></button>
             <button id="cancel" type="button"></button>
@@ -132,12 +133,12 @@ button:disabled { opacity:.55; cursor:default; }
       exchange: '거래소', default_account: '기본 계정', new_account: '+ 새 계정 추가', new_account_title: '새 계정',
       accounts: '등록된 계정', acct_ready: '사용 가능', acct_missing: '필수 항목 부족: {keys}', acct_items: '저장된 항목 {n}개',
       edit: '수정', close: '닫기', delete_account: '삭제', cancel: '취소',
-      new_account_name: '새 계정 이름', new_account_hint: '영문 소문자, 숫자, -, _ 만 쓸 수 있습니다. 예: sub1',
+      new_account_name: '새 계정 이름', new_account_hint: '예: sub1 (영문 소문자, 숫자, -, _)',
       bad_account_name: '계정 이름은 영문 소문자나 숫자로 시작하고, 영문 소문자·숫자·-·_ 로 32자까지 쓸 수 있습니다.',
-      required: '필수', stored: '저장됨', stored_replace: '저장됨 · 새로 입력하면 교체됩니다', not_set: '아직 없음',
-      from_env: '환경변수 값이 우선 적용되고 있습니다', default_value: '기본값: {v}', current_id: '현재 저장된 키: {v}',
+      required: '필수', stored_replace: '저장됨 · 새로 입력하면 교체됩니다',
+      from_env: '환경변수 값이 우선 적용되고 있습니다',
       chars: '{n}자', lines: '여러 줄 키 {n}줄',
-      tip_title: 'API 키를 만들 때', tip_body: '조회와 주문 권한만 켜고 출금 권한은 끄세요. 가능하면 IP 제한도 거세요.', docs: '개발자용 API 문서',
+      help_safety: '키를 만들 때 출금 권한은 끄고, 가능하면 IP 제한도 거세요.', docs: '개발자용 API 문서',
       help_summary: '{name} 키가 아직 없나요? 만드는 방법', help_manage: '{name}에서 키 만들기', help_guide: '{name} 공식 안내 보기',
       help_signup_q: '{name} 계정이 없다면', help_signup: '{name} 가입하기',
       help_partner: '파트너 링크',
@@ -158,12 +159,12 @@ button:disabled { opacity:.55; cursor:default; }
       exchange: 'Exchange', default_account: 'Default account', new_account: '+ Add another account', new_account_title: 'New account',
       accounts: 'Registered accounts', acct_ready: 'ready', acct_missing: 'missing: {keys}', acct_items: '{n} items stored',
       edit: 'Edit', close: 'Close', delete_account: 'Delete', cancel: 'Cancel',
-      new_account_name: 'New account name', new_account_hint: 'Lowercase letters, digits, - and _ only. Example: sub1',
+      new_account_name: 'New account name', new_account_hint: 'e.g. sub1 (lowercase letters, digits, - and _)',
       bad_account_name: 'An account name starts with a lowercase letter or digit and may use lowercase letters, digits, - and _ (up to 32 characters).',
-      required: 'required', stored: 'Stored', stored_replace: 'Stored · typing a new value replaces it', not_set: 'Not set yet',
-      from_env: 'An environment variable currently overrides this', default_value: 'Default: {v}', current_id: 'Currently stored key: {v}',
+      required: 'required', stored_replace: 'Stored · typing a new value replaces it',
+      from_env: 'An environment variable currently overrides this',
       chars: '{n} characters', lines: 'multi-line key, {n} lines',
-      tip_title: 'When you create the API key', tip_body: 'Enable reading and trading only, and leave withdrawals off. Add an IP restriction if you can.', docs: 'API documentation (for developers)',
+      help_safety: 'When you create the key, leave withdrawals off, and add an IP restriction if you can.', docs: 'API documentation (for developers)',
       help_summary: 'No {name} key yet? How to get one', help_manage: 'Create the key at {name}', help_guide: 'Read the guide by {name}',
       help_signup_q: 'No {name} account?', help_signup: 'Sign up at {name}',
       help_partner: 'partner link',
@@ -338,27 +339,25 @@ button:disabled { opacity:.55; cursor:default; }
     // The fields of an account open right under its row; those of a new or a first account, below the list.
     if (open) list.insertBefore(editor, open.nextSibling);
     editor.classList.toggle('inline', !!open);
+    editor.classList.toggle('boxed', !open && stored.length > 0); // next to a list, the fields are a box of their own
     editor.classList.toggle('hidden', selected === null);
     $('accounts').classList.toggle('hidden', stored.length === 0);
     $('add-account').classList.toggle('hidden', selected === NEW);
     $('new-profile-row').classList.toggle('hidden', selected !== NEW);
     var title = $('form-title');
     title.textContent = selected === NEW ? t('new_account_title') : selected ? profileLabel(selected) : '';
-    title.classList.toggle('hidden', !!open || selected === null || stored.length === 0);
+    // a title only where nothing else says whose fields these are: not under a row, not next to the name of a new account
+    title.classList.toggle('hidden', !!open || selected === null || selected === NEW || stored.length === 0);
     // Cancel goes back to the list; a first account has no list to go back to.
     $('cancel').classList.toggle('hidden', stored.length === 0);
     $('finish').classList.toggle('primary', selected === null);
   }
 
-  function stateText(field, st, typed) {
-    if (typed) return typed;
-    if (!st) return '';
-    if (st.source === 'env') return t('from_env');
-    if (field.kind === 'secret') return st.source === 'unset' ? t('not_set') : t('stored_replace');
-    if (field.kind === 'id') return st.source === 'unset' ? t('not_set') : (st.shown ? t('current_id', { v: st.shown }) + ' · ' : '') + t('stored_replace');
-    if (st.source === 'config') return t('stored');
-    if (field.default !== undefined && field.default !== '') return t('default_value', { v: field.default });
-    return '';
+  // What an empty input says about the value that is stored: nothing of a secret, a key identifier by its ends.
+  function storedHint(field, st) {
+    if (!st || field.kind === 'setting') return '';
+    if (st.source !== 'config' && st.source !== 'keychain' && st.source !== 'dpapi') return '';
+    return (field.kind === 'id' && st.shown ? st.shown + ' · ' : '') + t('stored_replace');
   }
 
   function renderField(field) {
@@ -367,8 +366,8 @@ button:disabled { opacity:.55; cursor:default; }
     var label = el('label', '', field.key);
     label.htmlFor = 'f-' + field.key;
     if (field.required) label.appendChild(el('span', 'badge req', t('required')));
+    if (field.description) label.appendChild(el('span', 'desc', field.description));
     wrap.appendChild(label);
-    if (field.description) wrap.appendChild(el('p', 'desc', field.description));
     var input = el('input');
     input.id = 'f-' + field.key;
     input.type = field.kind === 'secret' ? 'password' : 'text';
@@ -379,7 +378,7 @@ button:disabled { opacity:.55; cursor:default; }
     if (field.kind === 'setting') {
       if (st && st.source === 'config' && st.shown !== undefined) input.value = st.shown;
       if (field.default !== undefined) input.placeholder = field.default;
-    }
+    } else input.placeholder = storedHint(field, st);
     wrap.appendChild(input);
     var note = el('div', 'state');
     wrap.appendChild(note);
@@ -390,8 +389,8 @@ button:disabled { opacity:.55; cursor:default; }
         typed = t('chars', { n: value.length });
         if (raw[field.key] !== undefined) typed += ' · ' + t('lines', { n: value.split(/\r?\n/).length });
       }
-      note.textContent = stateText(field, st, typed);
-      note.classList.toggle('is-set', !typed && !!st && (st.source === 'keychain' || st.source === 'dpapi' || st.source === 'config') );
+      // a line under the input only where there is something to say: what was typed, or that the environment overrides it
+      note.textContent = typed || (st && st.source === 'env' ? t('from_env') : '');
     }
     input.addEventListener('paste', function (e) {
       var data = e.clipboardData || window.clipboardData;
@@ -429,7 +428,7 @@ button:disabled { opacity:.55; cursor:default; }
     var guide = help.guide && (help.guide[lang] || help.guide.en || help.guide.ko);
     var signup = help.signup && help.signup.url;
     var box = $('help');
-    box.classList.toggle('hidden', !(signup || help.manage || guide || steps.length));
+    box.classList.toggle('hidden', !(signup || help.manage || guide || steps.length || (x.docs && x.docs[0])));
     box.open = storedProfiles(x).length === 0;
     $('help-summary').textContent = t('help_summary', { name: x.name });
     var list = $('help-steps');
@@ -438,6 +437,10 @@ button:disabled { opacity:.55; cursor:default; }
     list.classList.toggle('hidden', steps.length === 0);
     setLink($('help-manage'), help.manage, t('help_manage', { name: x.name }));
     setLink($('help-guide'), guide, t('help_guide', { name: x.name }));
+    setLink($('docs'), x.docs && x.docs[0], t('docs'));
+    var safety = $('help-safety');
+    safety.textContent = t('help_safety');
+    safety.classList.toggle('hidden', steps.length === 0 || /출금|withdraw/i.test(steps.join(' ')));
     $('help-signup-row').classList.toggle('hidden', !signup);
     $('help-signup-q').textContent = t('help_signup_q', { name: x.name });
     setLink($('help-signup'), signup, t('help_signup', { name: x.name }));
@@ -460,12 +463,6 @@ button:disabled { opacity:.55; cursor:default; }
       if (field.main || held) main.appendChild(renderField(field));
     });
     renderHelp(x);
-    var link = $('docs');
-    if (x.docs && x.docs[0] && /^https:\/\//.test(x.docs[0])) {
-      link.href = x.docs[0];
-      link.textContent = t('docs');
-      link.classList.remove('hidden');
-    } else link.classList.add('hidden');
   }
 
   function loadProfile() {
@@ -615,9 +612,7 @@ button:disabled { opacity:.55; cursor:default; }
     $('accounts-title').textContent = t('accounts');
     $('add-account').textContent = t('new_account');
     $('l-new-profile').textContent = t('new_account_name');
-    $('new-profile-hint').textContent = t('new_account_hint');
-    $('tip-title').textContent = t('tip_title');
-    $('tip-body').textContent = t('tip_body');
+    $('new-profile').placeholder = t('new_account_hint');
     $('save').textContent = t('save');
     $('cancel').textContent = t('cancel');
     $('finish').textContent = t('finish');
