@@ -136,6 +136,12 @@ export function credentialDestinationProblem(exchange: string, spec: { key: stri
  * same for every strategy of an exchange, so a bot can be given its keys without a catalog; a catalog, when there is
  * one, says the same and is what is used. Most names are the CLI's own; the runtime's differ for Bithumb, Hyperliquid
  * and Kiwoom. An exchange that is not listed here has no strategy in the runtime.
+ *
+ * The table follows the runtime's releases (last checked against 1.2.2): OKX and Lighter came with 1.2; Kiwoom and
+ * Pacifica are read by the releases before it. How an account says which environment it is for is passed on only
+ * where the runtime reads the same setting with the same values (Bybit, GRVT, Arcus): the runtime's OKX and Lighter
+ * switches take other values than this program's, so they are left out here — and an account that is set for a demo
+ * or test environment is then refused for a bot (`environmentNotDelivered`) instead of being run on the real one.
  */
 const RUNTIME_ACCOUNT: Record<string, Record<string, string>> = {
   arcus: { apiKey: 'ARCUS_API_KEY', secretKey: 'ARCUS_SECRET_KEY', walletPrivateKey: 'ARCUS_WALLET_PRIVATE_KEY', accountIndex: 'ARCUS_ACCOUNT_INDEX', address: 'ARCUS_ADDRESS', keyLabel: 'ARCUS_KEY_LABEL', testnet: 'ARCUS_TESTNET' },
@@ -146,6 +152,8 @@ const RUNTIME_ACCOUNT: Record<string, Record<string, string>> = {
   grvt: { apiKey: 'GRVT_API_KEY', apiSecret: 'GRVT_SECRET_KEY', env: 'GRVT_ENV', subAccountId: 'GRVT_SUB_ACCOUNT_ID' },
   hyperliquid: { privateKey: 'HL_WALLET_PRIVATE_KEY', walletAddress: 'HL_WALLET_ADDRESS' },
   kiwoom: { appKey: 'KIWOOM_APP_KEY', secretKey: 'KIWOOM_SECRET_KEY' },
+  lighter: { apiPrivateKey: 'LIGHTER_API_PRIVATE_KEY', accountIndex: 'LIGHTER_ACCOUNT_INDEX', apiKeyIndex: 'LIGHTER_API_KEY_INDEX' },
+  okx: { apiKey: 'OKX_API_KEY', secretKey: 'OKX_SECRET_KEY', passphrase: 'OKX_PASSPHRASE' },
   pacifica: { privateKey: 'PACIFICA_WALLET_PRIVATE_KEY', account: 'PACIFICA_WALLET_ADDRESS' },
   qfex: { apiKey: 'QFEX_API_KEY', secretKey: 'QFEX_SECRET_KEY', accountId: 'QFEX_ACCOUNT_ID' },
 };

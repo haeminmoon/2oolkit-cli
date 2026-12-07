@@ -216,7 +216,7 @@ describe('bot plan: a runtime that came without a catalog', () => {
   it('an account has to exist, have its keys, and be of an exchange the runtime reads', () => {
     addBybit('main');
     expect(() => planNone({ strategy: 'DEMO_GRID', accounts: { bybit: 'nope' } })).toThrow(/bybit has no account \(profile\) "nope"/);
-    expect(() => planNone({ strategy: 'DEMO_GRID', accounts: { okx: 'main' } })).toThrow(/"okx" is not an account the bot program reads/);
+    expect(() => planNone({ strategy: 'DEMO_GRID', accounts: { upbit: 'main' } })).toThrow(/"upbit" is not an account the bot program reads/);
     expect(() => planNone({ strategy: 'DEMO_GRID', accounts: { 'bybit-c': 'main' } })).toThrow(/is not an account the bot program reads/);
     setConfigValue('bybit', 'apiKey', 'made-up-bybit-key-half', { profile: 'half', secret: true });
     expect(planNone({ strategy: 'DEMO_GRID', accounts: { bybit: 'half' } }).needs).toEqual([expect.objectContaining({ what: 'account', name: 'bybit', reason: expect.stringMatching(/missing secretKey/) })]);

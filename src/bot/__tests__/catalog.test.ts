@@ -138,8 +138,18 @@ describe('a bot without a catalog: the account variables the runtime reads are b
   });
 
   it('refuses a slot the runtime reads no account for, and a name that is no strategy name', () => {
-    for (const slot of ['okx', 'binance', 'grvt-c', 'grvt-ab', 'GRVT', 'bithumb-', '../x', '']) expect(() => runtimeSlot(slot), slot).toThrow(/is not an account the bot program reads/);
-    expect(runtimeExchanges()).toEqual(['arcus', 'backpack', 'bithumb', 'bybit', 'flipster', 'grvt', 'hyperliquid', 'kiwoom', 'pacifica', 'qfex']);
+    for (const slot of ['upbit', 'binance', 'grvt-c', 'grvt-ab', 'GRVT', 'bithumb-', '../x', '']) expect(() => runtimeSlot(slot), slot).toThrow(/is not an account the bot program reads/);
+    expect(runtimeExchanges()).toEqual(['arcus', 'backpack', 'bithumb', 'bybit', 'flipster', 'grvt', 'hyperliquid', 'kiwoom', 'lighter', 'okx', 'pacifica', 'qfex']);
+    // OKX and Lighter (runtime 1.2): the keys, and nothing that says which environment — the runtime's own switches
+    // take other values than this program's settings, so an account for a demo or test environment is refused instead
+    expect(runtimeSlot('okx').env).toEqual({ apiKey: 'OKX_API_KEY', secretKey: 'OKX_SECRET_KEY', passphrase: 'OKX_PASSPHRASE' });
+    expect(runtimeSlot('lighter').env).toEqual({ apiPrivateKey: 'LIGHTER_API_PRIVATE_KEY', accountIndex: 'LIGHTER_ACCOUNT_INDEX', apiKeyIndex: 'LIGHTER_API_KEY_INDEX' });
+    const okx = EXCHANGES.find((e) => e.id === 'okx')!.credentials;
+    const lighter = EXCHANGES.find((e) => e.id === 'lighter')!.credentials;
+    expect(environmentNotDelivered(okx, runtimeSlot('okx'), { env: 'demo' })).toBe('env=demo');
+    expect(environmentNotDelivered(okx, runtimeSlot('okx'), { env: 'live' })).toBeUndefined();
+    expect(environmentNotDelivered(lighter, runtimeSlot('lighter'), { env: 'testnet' })).toBe('env=testnet');
+    expect(environmentNotDelivered(lighter, runtimeSlot('lighter'), {})).toBeUndefined();
     for (const id of ['bad id!', '1ABC', 'x', 'A'.repeat(70), '$(reboot)']) expect(() => strategyWithoutCatalog(id, []), id).toThrow(/is not a strategy name/);
   });
 

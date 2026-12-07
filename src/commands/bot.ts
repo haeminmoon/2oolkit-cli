@@ -63,7 +63,8 @@ function preview(opts: OutputOptions, body: Record<string, unknown>): void {
     return;
   }
   console.log('DRY RUN — nothing was changed. Add --yes to do it.');
-  output(body);
+  // a line that has nothing to say is not printed (as "note  undefined" it reads like a fault)
+  output(Object.fromEntries(Object.entries(body).filter(([, value]) => value !== undefined)));
 }
 
 const pair = (what: string, pattern: RegExp) => (value: string, previous: Record<string, string> = {}) => {

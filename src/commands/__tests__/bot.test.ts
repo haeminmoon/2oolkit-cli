@@ -435,7 +435,7 @@ describe('2oolkit bot: a runtime without a catalog', () => {
 
   it('asks for what it cannot know: the strategy, and an account that exists', async () => {
     expect((await bot('create', 'g2', '-a', 'bybit=main', '--json')).err).toMatch(/which strategy\? give --strategy <id>/);
-    expect((await bot('create', 'g2', '-s', 'DEMO_GRID', '-a', 'okx=main', '--json')).err).toMatch(/okx.{1,3} is not an account the bot program reads/); // quotes are escaped in the JSON error
+    expect((await bot('create', 'g2', '-s', 'DEMO_GRID', '-a', 'upbit=main', '--json')).err).toMatch(/upbit.{1,3} is not an account the bot program reads/); // quotes are escaped in the JSON error
     expect((await bot('create', 'g2', '-s', 'DEMO_GRID', '-a', 'bybit=nope', '--json')).err).toMatch(/bybit has no account \(profile\) .{1,2}nope/);
     // no account named: created, but the preview says the bot gets no keys
     const none = (await bot('create', 'g2', '-s', 'DEMO_WATCH', '--set', 'SYMBOL=BTCUSDT', '--json')).json();

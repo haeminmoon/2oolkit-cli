@@ -238,7 +238,10 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   run, as they did with a `setting.env` by hand). Without one (`BotCatalog.absent`) a strategy is its name plus the
   accounts that were named (`strategyWithoutCatalog`), and its keys go into the variables the runtime reads for that
   exchange — `RUNTIME_ACCOUNT` in `catalog.ts`, the same for every strategy (`_A` / `_B` for two accounts of one
-  exchange, one environment setting for both). No account is ever filled in, settings are passed on as given under
+  exchange, one environment setting for both). The table follows the runtime's releases — after each one, read which
+  exchanges its strategies take keys for and under which names (last: 1.2.2, which brought OKX and Lighter); an
+  environment switch is listed only where the runtime reads the same setting with the same values, so that an account
+  for a demo or test environment is refused rather than run on the real one. No account is ever filled in, settings are passed on as given under
   the same refusals (reserved, account variables, secret-looking names), and `bot create --settings-file` takes a
   `setting.env` without its keys (`settingsFromFile`). A new exchange in the runtime is one entry in that table.
 - An account set for a test environment is handed only to a bot that can be told so (`environmentNotDelivered`, at
