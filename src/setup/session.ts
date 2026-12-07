@@ -1,6 +1,9 @@
 import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 import * as http from 'http';
 import type { AddressInfo } from 'net';
+import { BotInputError, describeBots, removeBotFromPage, saveBotFromPage, sortSettingNames } from '../bot/forms';
+import { renderBotPage } from '../bot/page';
+import { isValidBotName } from '../bot/paths';
 import type { ExchangeModule } from '../core/types';
 import { SetupInputError, applySave, checkProfile, describeExchanges, findModule, profileStatus, removeProfile, storeInfo } from './forms';
 import { pagePolicy, renderPage } from './page';
@@ -27,9 +30,17 @@ import { peerIsThisUser, type PeerCheck } from './peer';
 export interface SetupSessionOptions {
   modules: ExchangeModule[];
   version: string;
+  /**
+   * Which page this session serves: the key registration page (default), or the bot settings page. A session serves
+   * one of them and answers only that page's requests — a bot page cannot store a key, a key page cannot change a bot.
+   */
+  kind?: 'keys' | 'bots';
   /** Exchange and account to show first. Both are validated; neither is trusted to exist. */
   exchange?: string;
   profile?: string;
+  /** Bot page: the bot to open, or the strategy a new bot starts from. Shown when valid, ignored otherwise. */
+  bot?: string;
+  strategy?: string;
   /** Time without any request after which the session ends. */
   idleMs?: number;
   /** Longest a session may last, whatever the activity. */
@@ -49,10 +60,17 @@ export interface ProfileChange {
   removed: boolean;
 }
 
+export interface BotChange {
+  name: string;
+  what: 'created' | 'changed' | 'removed';
+}
+
 export interface SetupSummary {
   reason: 'finished' | 'expired' | 'closed';
   /** Names of what changed (never a value). */
   changes: ProfileChange[];
+  /** Bot page: the bots that were created, changed or removed. */
+  bots?: BotChange[];
 }
 
 export interface SetupSession {
@@ -137,6 +155,12 @@ export async function startSetupSession(opts: SetupSessionOptions): Promise<Setu
     })(),
   };
 
+  const kind = opts.kind ?? 'keys';
+  const botPreselect = {
+    bot: typeof opts.bot === 'string' && isValidBotName(opts.bot) ? opts.bot : undefined,
+    strategy: typeof opts.strategy === 'string' && /^[A-Za-z0-9_ -]{1,64}$/.test(opts.strategy) ? opts.strategy : undefined,
+  };
+  const botChanges = new Map<string, BotChange>();
   const changes = new Map<string, ProfileChange>();
   const changeOf = (exchange: string, profile: string): ProfileChange => {
     const id = `${exchange}:${profile}`;
@@ -159,7 +183,7 @@ export async function startSetupSession(opts: SetupSessionOptions): Promise<Setu
     if (timer) clearTimeout(timer);
     server.close();
     server.closeAllConnections();
-    settle({ reason, changes: [...changes.values()] });
+    settle({ reason, changes: [...changes.values()], ...(kind === 'bots' ? { bots: [...botChanges.values()] } : {}) });
   };
   const arm = () => {
     if (timer) clearTimeout(timer);
@@ -200,6 +224,30 @@ export async function startSetupSession(opts: SetupSessionOptions): Promise<Setu
     markLoaded();
     const route = `${req.method} ${url.pathname}`;
 
+    if (route === 'POST /api/finish') {
+      await readJson(req);
+      res.once('finish', () => end('finished'));
+      return send(res, 200, { finished: true });
+    }
+    if (kind === 'bots') {
+      if (route === 'GET /api/state') return send(res, 200, { version: opts.version, preselect: botPreselect, ...describeBots(opts.modules), expiresAt });
+      // The names of a pasted setting file, sorted into settings and what is left out. Names only: the page keeps the values.
+      if (route === 'POST /api/bots/names') return send(res, 200, { ...sortSettingNames((await readJson(req)).names), expiresAt });
+      if (route === 'POST /api/bots/save') {
+        const result = saveBotFromPage(opts.modules, await readJson(req));
+        const before = botChanges.get(result.bot.name)?.what;
+        botChanges.set(result.bot.name, { name: result.bot.name, what: result.created || before === 'created' ? 'created' : 'changed' });
+        return send(res, 200, { ...result, expiresAt });
+      }
+      if (route === 'POST /api/bots/remove') {
+        const name = (await readJson(req)).name;
+        removeBotFromPage(name);
+        botChanges.set(String(name), { name: String(name), what: 'removed' });
+        return send(res, 200, { removed: true, expiresAt });
+      }
+      throw new HttpProblem(404, 'not found');
+    }
+
     if (route === 'GET /api/state') {
       return send(res, 200, { version: opts.version, store: storeInfo(), preselect, exchanges: describeExchanges(opts.modules), expiresAt });
     }
@@ -227,11 +275,6 @@ export async function startSetupSession(opts: SetupSessionOptions): Promise<Setu
       changeOf(ex.id, profile).removed = true;
       return send(res, 200, { status, expiresAt });
     }
-    if (route === 'POST /api/finish') {
-      await readJson(req);
-      res.once('finish', () => end('finished'));
-      return send(res, 200, { finished: true });
-    }
     throw new HttpProblem(404, 'not found');
   }
 
@@ -251,14 +294,14 @@ export async function startSetupSession(opts: SetupSessionOptions): Promise<Setu
         if (req.method !== 'GET') throw new HttpProblem(405, 'method not allowed');
         if (url.pathname === '/') {
           const nonce = randomBytes(16).toString('base64');
-          return send(res, 200, renderPage(nonce), { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': pagePolicy(nonce) });
+          return send(res, 200, kind === 'bots' ? renderBotPage(nonce) : renderPage(nonce), { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': pagePolicy(nonce) });
         }
         if (url.pathname === '/favicon.ico') return send(res, 204, '');
         throw new HttpProblem(404, 'not found');
       } catch (err) {
         if (res.headersSent) return void res.end();
         if (err instanceof HttpProblem) return send(res, err.status, { error: true, message: err.message });
-        if (err instanceof SetupInputError) return send(res, 400, { error: true, message: err.message });
+        if (err instanceof SetupInputError || err instanceof BotInputError) return send(res, 400, { error: true, message: err.message });
         // Storage problems (unreadable config, locked keychain) carry a message meant for the user; none holds a value.
         return send(res, 500, { error: true, message: err instanceof Error ? err.message : String(err) });
       }

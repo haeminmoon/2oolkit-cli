@@ -29,7 +29,7 @@ export function buildProgram(): Command {
   registerSetupCommand(program, version);
   registerConnectCommand(program);
   registerUpdateCommand(program, version);
-  registerBotCommands(program);
+  registerBotCommands(program, { modules: EXCHANGES, version });
   registerMcpCommand(program, buildProgram, version);
 
   for (const ex of EXCHANGES) {

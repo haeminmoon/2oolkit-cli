@@ -81,14 +81,16 @@ describe('2oolkit mcp with the reference client', () => {
 
   it('a read-only server lists the read tools plus key registration; --allow-write adds run_write and run_bot, marked destructive', async () => {
     const ro = await readOnly.listTools();
-    expect(ro.tools.map((t) => t.name)).toEqual(['list_exchanges', 'find_commands', 'run_read', 'open_key_setup', 'find_bots', 'list_bots']);
+    expect(ro.tools.map((t) => t.name)).toEqual(['list_exchanges', 'find_commands', 'run_read', 'open_key_setup', 'open_bot_setup', 'find_bots', 'list_bots']);
     expect(ro.tools.every((t) => t.inputSchema.type === 'object')).toBe(true);
-    expect(ro.tools.filter((t) => t.annotations?.readOnlyHint !== true).map((t) => t.name)).toEqual(['open_key_setup']);
+    // the two pages are the exception: what changes there, the person changes with their own hands, not the model
+    expect(ro.tools.filter((t) => t.annotations?.readOnlyHint !== true).map((t) => t.name)).toEqual(['open_key_setup', 'open_bot_setup']);
     expect(ro.tools[3].annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
     const rw = await writable.listTools();
-    expect(rw.tools.map((t) => t.name)).toEqual(['list_exchanges', 'find_commands', 'run_read', 'run_write', 'open_key_setup', 'find_bots', 'list_bots', 'run_bot']);
+    expect(rw.tools.map((t) => t.name)).toEqual(['list_exchanges', 'find_commands', 'run_read', 'run_write', 'open_key_setup', 'open_bot_setup', 'find_bots', 'list_bots', 'run_bot']);
     expect(rw.tools[3].annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
-    expect(rw.tools[7].annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
+    expect(rw.tools.find((t) => t.name === 'run_bot')!.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
+    expect(rw.tools.find((t) => t.name === 'open_bot_setup')!.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
     await readOnly.ping();
   });
 

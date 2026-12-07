@@ -4,7 +4,7 @@ import { startSetupSession, type SetupSession, type SetupSessionOptions, type Se
 
 /** Names of what a session changed, one line per account — never a value. */
 export function describeChanges(summary: SetupSummary): string[] {
-  return summary.changes.map((c) => {
+  const keys = summary.changes.map((c) => {
     const parts = [
       c.removed ? 'all stored keys deleted' : '',
       c.saved.length ? `saved ${c.saved.join(', ')}` : '',
@@ -12,6 +12,7 @@ export function describeChanges(summary: SetupSummary): string[] {
     ].filter(Boolean);
     return `${c.exchange}:${c.profile} — ${parts.join('; ')}`;
   });
+  return [...keys, ...(summary.bots ?? []).map((b) => `bot ${b.name} — ${b.what}`)];
 }
 
 export interface KeySetupResult {
@@ -20,9 +21,17 @@ export interface KeySetupResult {
   pageLoaded: boolean;
 }
 
+/** What a page shows first: an exchange and account (key page), or a bot or a strategy (bot page). */
+export interface SetupTarget {
+  exchange?: string;
+  profile?: string;
+  bot?: string;
+  strategy?: string;
+}
+
 export interface KeySetup {
   /** Start a session and show its page in the browser of this machine. Resolves once the browser was asked to open it. */
-  open(target: { exchange?: string; profile?: string }): Promise<KeySetupResult>;
+  open(target: SetupTarget): Promise<KeySetupResult>;
   /** End the session that is still open, if any. */
   close(): void;
 }
@@ -30,6 +39,8 @@ export interface KeySetup {
 export interface KeySetupOptions {
   modules: ExchangeModule[];
   version: string;
+  /** Which page this launcher shows (default: the key registration page). */
+  kind?: 'keys' | 'bots';
   openBrowser: BrowserOpener;
   /** Receives one line when a session ends (what changed, by name). */
   log?: (line: string) => void;
@@ -48,14 +59,15 @@ export function createKeySetup(opts: KeySetupOptions): KeySetup {
   let current: SetupSession | undefined;
   /** Requests are served one after another: two that overlap would otherwise each start a page, and one of them would be lost track of. */
   let queue: Promise<unknown> = Promise.resolve();
-  const openOne = async (target: { exchange?: string; profile?: string }): Promise<KeySetupResult> => {
+  const what = opts.kind === 'bots' ? 'bot settings' : 'key registration';
+  const openOne = async (target: SetupTarget): Promise<KeySetupResult> => {
     current?.close();
-    const session = await start({ modules: opts.modules, version: opts.version, exchange: target.exchange, profile: target.profile });
+    const session = await start({ modules: opts.modules, version: opts.version, ...(opts.kind ? { kind: opts.kind } : {}), ...target });
     current = session;
     void session.done.then((summary) => {
       if (current === session) current = undefined;
       const lines = describeChanges(summary);
-      opts.log?.(`key registration page closed (${summary.reason}): ${lines.length ? lines.join(' | ') : 'nothing changed'}`);
+      opts.log?.(`${what} page closed (${summary.reason}): ${lines.length ? lines.join(' | ') : 'nothing changed'}`);
     });
     try {
       await opts.openBrowser(session.url);

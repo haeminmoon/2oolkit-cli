@@ -86,6 +86,8 @@ export interface BotPlan {
 const VARIABLE = /^[A-Z][A-Z0-9_]{0,63}$/;
 /** A name that may hold a secret, for a setting no catalog lists: the catalog's rule, plus KEY, TOKEN, PK or SK as a word. */
 const SECRET_LIKE = { test: (name: string) => SECRET_NAME.test(name) || /(^|_)(KEYS?|TOKENS?|PK|SK)(_|$)/i.test(name) };
+/** Whether a setting name says that it may hold a secret: such a setting is never taken, wherever it comes from. */
+export const looksSecret = (name: string): boolean => SECRET_LIKE.test(name);
 export const MAX_SETTING_LENGTH = 2_000;
 
 /**

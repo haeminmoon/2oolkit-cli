@@ -171,6 +171,22 @@ export function isAccountVariable(name: string): boolean {
 }
 
 /**
+ * The slot an account variable belongs to — `GRVT_API_KEY` is `grvt`, `GRVT_API_KEY_B` is `grvt-b` — or `undefined`
+ * for a name that is none. A setting file names its accounts this way without saying so.
+ */
+export function runtimeSlotOfVariable(name: string): string | undefined {
+  const upper = name.toUpperCase();
+  for (const [exchange, env] of Object.entries(RUNTIME_ACCOUNT)) {
+    for (const variable of Object.values(env)) {
+      if (upper === variable) return exchange;
+      const suffix = /^(.*)_([AB])$/.exec(upper);
+      if (suffix && suffix[1] === variable) return `${exchange}-${suffix[2].toLowerCase()}`;
+    }
+  }
+  return undefined;
+}
+
+/**
  * The account slot of `slot` (`bithumb`, or `grvt-a` / `grvt-b` for two accounts of one exchange) as the runtime
  * reads it. With two accounts each one's variables end in `_A` / `_B`; the environment setting is one for both.
  */

@@ -72,6 +72,7 @@ export function registerMcpCommand(program: Command, buildProgram: () => Command
       const log = (line: string) => console.error(`[2oolkit mcp] ${line}`);
       const allowWrite = !!opts.allowWrite || writeEnabledByEnv();
       const keySetup = createKeySetup({ modules: EXCHANGES, version, openBrowser: openInBrowser, log });
+      const botSetup = createKeySetup({ modules: EXCHANGES, version, kind: 'bots', openBrowser: openInBrowser, log });
       const tools = createTools({
         catalog: new Catalog(buildProgram(), EXCHANGES.map((ex) => ex.id)),
         run: limitConcurrency(childProcessRunner()),
@@ -80,6 +81,7 @@ export function registerMcpCommand(program: Command, buildProgram: () => Command
         listExchanges: exchangeOverview,
         audit: appendAudit,
         keySetup: keySetup.open,
+        botSetup: botSetup.open,
         bots: true,
         trustClientApproval: !!opts.trustClientApproval,
       });
@@ -89,6 +91,7 @@ export function registerMcpCommand(program: Command, buildProgram: () => Command
         await server.serve(process.stdin, process.stdout);
       } finally {
         keySetup.close(); // a registration page must not outlive the client that asked for it
+        botSetup.close();
       }
     });
 }

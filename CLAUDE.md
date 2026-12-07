@@ -26,7 +26,8 @@ src/
 ├── commands/update.ts     `2oolkit update [--check]`: replaces this program with the latest release, checked and tried first
 ├── bot/                   bots: catalog.ts (strategy catalog format + search), runtime.ts (release lookup, verified download),
 │                          store.ts (bot definitions), plan.ts (request → definition or what is undecided),
-│                          launch.ts (environment, settings file, detached process, status, logs), paths.ts
+│                          launch.ts (environment, settings file, detached process, status, logs), paths.ts,
+│                          forms.ts + page.ts (the bot settings page: what it shows and stores, and the page itself)
 ├── setup/                 key registration page: session.ts (127.0.0.1 server + token), page.ts (the one self-contained page),
 │                          forms.ts (what is shown and stored), browser.ts (open the default browser), launcher.ts (one page at a time),
 │                          peer.ts (Linux: whose connection it is)
@@ -276,6 +277,18 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   `bot start`, `status` and `list` (`networkWarning`). It cannot close the port; that is a change to the runtime.
 - A profile that a bot is bound to cannot be deleted or renamed (`assertProfileUnused`, called by `profiles`,
   `config unset` and the registration page).
+- The bot settings page (`2oolkit bot setup`, MCP tool `open_bot_setup`; `bot/page.ts`, `bot/forms.ts`): a second
+  page of the same local server as the key registration page (`setup/session.ts`, `kind: 'bots'` — same token, Host,
+  Origin, peer and CSP rules; a session serves one page and answers only that page's requests). It lists the bots
+  and creates, changes, copies and deletes definitions and their setting files through `planBot` — the rules of `bot
+  create` / `bot set`, checked before anything is written. It starts and stops nothing (owner asked for a page to set
+  bots up; starting stays where a start is confirmed: `--yes`, or the approval dialog of `run_bot`). It holds no key:
+  an account is a profile name with `accountChoices`' masked identifier. A pasted `setting.env` is taken apart in the
+  page; only the names of its lines go to the server (`sortSettingNames`: settings, what is left out, and the account
+  slots the file was written for) — the value of a key line never leaves the text box, which is emptied at once
+  (`bot-page-live.test.ts` records every request body). A change sends the bot's whole accounts and settings, so what
+  is no longer listed is removed. The page is free-form (name = value) because the published bot program has no list
+  of its strategies; a catalog, when there is one, still decides what `planBot` accepts.
 - Tests use a stand-in runtime and release server (`bot/__tests__/fixture.ts`): real downloads through an injected
   `fetch`, real detached processes, made-up keys. After changing `launch.ts` also try the real runtime with a strategy
   that needs no account, in a scratch `TOOLKIT_HOME`.
@@ -284,6 +297,8 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
 - Five tools wrap the whole CLI: `list_exchanges`, `find_commands`, `run_read`, `run_write` (only with `--allow-write`
   or `TOOLKIT_MCP_ALLOW_WRITE=true`) and `open_key_setup` (opens the key registration page; its only inputs are which
   exchange and account to show first, its result is that the page opened — no key ever passes through a tool).
+  `open_bot_setup` does the same for the bot settings page (inputs: a bot name, a strategy name): what the person
+  enters there does not come back through a tool, and the page starts nothing.
   A new CLI command is reachable through MCP with no MCP change; what it may do is decided by
   `classify()` in `catalog.ts` from its path: reads run; a write runs only if a *group* segment (not the command's own
   name) is one of `order|position|algo|twap|stop|conditional`; every other write is blocked. Blocked whether read or
@@ -426,7 +441,8 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   full path: a command run through ssh does not read the shell profile that puts `2oolkit` on the PATH): read-only by default,
   orders/positions behind preview + token + the person's own approval in a dialog the model cannot answer, no funds
   operations, no key value in or out of a tool, no file of the machine read on the model's request, no HTTP endpoint
-  for the model. The only HTTP listener in the product is the key registration page (127.0.0.1, token, minutes).
+  for the model. The only HTTP listener in the product is the local page server (127.0.0.1, token, minutes) with its
+  two pages: key registration and bot settings.
 - Bots are run, not contained: the CLI downloads the bot runtime (verified against its release), gives it the keys
   of the profiles the user chose, and starts and stops it. What the runtime then does — its trading, its own HTTP
   port, its files — is that program's. Strategies that drive a browser session are not offered.

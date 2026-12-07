@@ -31,9 +31,16 @@ import {
 } from '../bot/runtime';
 import { deleteBot, findBot, listBots, loadBot, saveBot, suggestBotName, type BotDefinition } from '../bot/store';
 import { EXCHANGES } from '../exchanges/registry';
+import { openInBrowser, type BrowserOpener } from '../setup/browser';
+import { describeChanges } from '../setup/launcher';
+import { startSetupSession } from '../setup/session';
 
 export interface BotCommandDeps {
   modules: ExchangeModule[];
+  /** The version of this program, shown to the bot settings page. */
+  version?: string;
+  /** Shows the bot settings page (default: the browser of this machine). */
+  openBrowser?: BrowserOpener;
   fetchImpl?: FetchLike;
   /** How long a started bot must stay up before `start` reports success. */
   settleMs?: number;
@@ -446,6 +453,45 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
         writeSettingsFile(def);
         if (opts.start) return { created: true, ...(await start(def, { update: opts.update, background: opts.background })) };
         return { created: true, name, strategy: strategy.id, accounts: plan.accounts, hint: `start it with \`2oolkit bot start ${name} --yes\`` };
+      }),
+    );
+
+  bot
+    .command('setup [name]')
+    .description('Create and edit bots on a page in your browser: accounts, settings (also of a running bot), a copy of a bot for another symbol, a setting.env pasted in. The page is served from this machine only and starts or stops nothing')
+    .option('-s, --strategy <id>', 'start a new bot of this strategy on the page')
+    .option('--no-open', 'do not open a browser; print the address instead (it answers only on this machine — reach it from elsewhere through an SSH tunnel)')
+    .option('--port <n>', 'port to serve on (default: a free one)', (v: string) => parseInteger(v, 'port'))
+    .option('--timeout <minutes>', 'close after this many minutes without activity', (v: string) => parseInteger(v, 'timeout'), 10)
+    .action(
+      action(async (name: string | undefined, opts: { strategy?: string; open: boolean; port?: number; timeout: number }) => {
+        if (name !== undefined) validateBotName(name);
+        if (opts.timeout < 1 || opts.timeout > 30) throw new ActionableError('--timeout must be between 1 and 30 minutes', 'a page stays open for 30 minutes at most; run the command again for more time');
+        if (opts.port !== undefined && (opts.port < 1 || opts.port > 65535)) throw new ActionableError('--port must be between 1 and 65535');
+        requireRuntime(); // a bot is defined for the bot program that is installed: without one there is nothing to set up
+        const session = await startSetupSession({ modules, version: deps.version ?? '', kind: 'bots', bot: name, strategy: opts.strategy, port: opts.port, idleMs: opts.timeout * 60_000 });
+        const onSignal = () => session.close();
+        process.once('SIGINT', onSignal);
+        process.once('SIGTERM', onSignal);
+        // Progress goes to stderr; the address appears only when the person has to open it by hand.
+        const manual = () => console.error(`Open this address in a browser on this machine (it stops working when the page closes):\n  ${session.url}`);
+        if (opts.open) {
+          try {
+            await (deps.openBrowser ?? openInBrowser)(session.url);
+            console.error('The bot settings page is open in your browser. Press Done there when you are finished (Ctrl-C here cancels).');
+          } catch (err) {
+            console.error(`Could not open a browser (${err instanceof Error ? err.message : String(err)}).`);
+            manual();
+          }
+        } else manual();
+        const summary = await session.done;
+        process.off('SIGINT', onSignal);
+        process.off('SIGTERM', onSignal);
+        const lines = describeChanges(summary);
+        const ending = summary.reason === 'expired' ? `The page closed after ${opts.timeout} minutes without activity. ` : '';
+        if (!lines.length) return `${ending}Nothing was changed.`;
+        const started = (summary.bots ?? []).filter((b) => b.what !== 'removed').map((b) => `2oolkit bot start ${b.name} --yes`);
+        return `${ending}Changes:\n${lines.map((l) => `  ${l}`).join('\n')}${started.length ? `\nNothing was started. To start: ${started.join('  /  ')}` : ''}`;
       }),
     );
 

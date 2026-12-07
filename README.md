@@ -214,6 +214,7 @@ downloads it, binds a strategy to accounts by profile name, and starts, watches 
 
 ```bash
 2oolkit bot install                                # download the runtime for this platform (dry run; --yes to do it)
+2oolkit bot setup                                  # create and edit bots on a page in your browser (it starts nothing)
 2oolkit bot create my-grid -s <strategy> -a bithumb=main --set COIN=BTC --start    # preview; --yes creates and starts
 2oolkit bot create my-grid --settings-file ./setting.env -a bithumb=main --start   # the same from a setting file
 2oolkit bot strategies grid -e okx                 # with a strategy list: what is in it, accounts and settings of one
@@ -222,6 +223,13 @@ downloads it, binds a strategy to accounts by profile name, and starts, watches 
 2oolkit bot stop my-grid --yes                     # open orders and positions stay as they are: check them
 ```
 
+- **The settings page** (`2oolkit bot setup [name]`; an AI tool opens it when you want to set a bot up): the bots of
+  this computer in a list, each with Edit, Copy and Delete. A bot is its name, its strategy, the account of each
+  exchange (chosen by name, shown by the ends of a key id) and its settings. Paste the `setting.env` you already use
+  and the page fills it in: the strategy, the settings, and which exchanges it needs an account of — lines that hold
+  keys are dropped in the page and never sent anywhere. Copy a bot to run the same strategy on another symbol. The
+  settings of a running bot can be changed too: it reads them at its next checkpoint. The page only saves; a bot is
+  started and stopped with `2oolkit bot start|stop` or through the AI tool, where you approve it.
 - **Download**: the release file for this platform, kept only if its size and SHA-256 are the ones the release
   lists (`TOOLKIT_BOT_REPO=<owner>/<repo>` selects another release repository). The program is all that is needed.
 - **Which bot**: you say it — the strategy name (what `TRADING_TYPE` is set to) and its settings, as options or as the

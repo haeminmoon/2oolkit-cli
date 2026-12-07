@@ -56,6 +56,12 @@ export interface ToolsOptions {
    * exchange and account to show first, and reports only that the page is open: no key passes through a tool.
    */
   keySetup?: (target: { exchange?: string; profile?: string }) => Promise<{ expiresInMinutes: number; pageLoaded: boolean }>;
+  /**
+   * Show the bot settings page in the browser of this machine (adds `open_bot_setup`). It receives only which bot or
+   * strategy to show first, and reports only that the page is open: what the person enters there does not pass
+   * through a tool, and the page starts nothing.
+   */
+  botSetup?: (target: { bot?: string; strategy?: string }) => Promise<{ expiresInMinutes: number; pageLoaded: boolean }>;
   /** Add the bot tools: `find_bots`, `list_bots` and — with `allowWrite` — `run_bot`. */
   bots?: boolean;
   /**
@@ -434,6 +440,47 @@ export function createTools(opts: ToolsOptions): ToolDef[] {
           next:
             (opened.pageLoaded ? '' : 'The browser was asked to open the page but it has not loaded yet: if the user does not see it, they can run `2oolkit setup` in a terminal on that computer. ') +
             'Tell the user the key registration page is now open in the browser on the computer where 2oolkit runs (it cannot be opened from a phone or another device). They type the keys there and press Save, then Done. Do not ask for the keys here. When they say they are done, call list_exchanges to confirm.',
+        });
+      },
+    });
+  }
+
+  const botSetup = opts.botSetup;
+  if (botSetup) {
+    tools.push({
+      name: 'open_bot_setup',
+      title: 'Open the bot settings page',
+      description:
+        'Open the bot settings page in the browser of the computer this server runs on, so the user can set up a bot there themselves: its name, strategy, accounts and settings; change the settings of a bot (also of a running one); copy a bot to run the same strategy on another symbol; or paste the setting.env they already use and have it filled in. Use it when the user wants to run or configure a bot, instead of asking for the settings one by one. The page starts and stops nothing: when the user says they are done, look at list_bots and start the bot with run_bot (the user approves it). Nothing the user enters on the page comes back through this tool.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          bot: { type: 'string', description: 'Name of an existing bot to open for editing, or the name for a new one. Optional.' },
+          strategy: { type: 'string', description: 'Strategy name (TRADING_TYPE) a new bot starts from. Optional: the user can enter it on the page.' },
+        },
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      handler: async (args) => {
+        const { bot, strategy } = args;
+        if (bot !== undefined && bot !== null && bot !== '' && (typeof bot !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,31}$/.test(bot))) return fail('bot must be a bot name: 1-32 lowercase letters, digits, "_" or "-"');
+        if (strategy !== undefined && strategy !== null && strategy !== '' && (typeof strategy !== 'string' || !/^[A-Za-z0-9_ -]{1,64}$/.test(strategy))) return fail('strategy must be a strategy name such as DEMO_GRID');
+        const target = { bot: typeof bot === 'string' && bot !== '' ? bot : undefined, strategy: typeof strategy === 'string' && strategy !== '' ? strategy : undefined };
+        let opened: { expiresInMinutes: number; pageLoaded: boolean };
+        try {
+          opened = await botSetup(target);
+        } catch (err) {
+          return fail(`could not open a browser on the computer this server runs on: ${err instanceof Error ? err.message : String(err)}`, {
+            hint: 'A bot can be set up without the page: ask the user for the strategy, the account and the settings and use run_bot, or they run `2oolkit bot create` in a terminal on that computer.',
+          });
+        }
+        return text({
+          opened: true,
+          where: 'the default browser of the computer this server runs on',
+          ...target,
+          pageLoaded: opened.pageLoaded,
+          expiresInMinutes: opened.expiresInMinutes,
+          next: 'Tell the user the bot settings page is open in their browser and that it only saves: nothing is started there. When they say they are done, call list_bots to see the bot, then start it with run_bot if they want it running.',
         });
       },
     });
