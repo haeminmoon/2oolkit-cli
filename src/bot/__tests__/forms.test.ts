@@ -2,12 +2,12 @@ import * as fs from 'fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setConfigValue } from '../../core/config';
 import { EXCHANGES } from '../../exchanges/registry';
-import { BotInputError, describeBots, removeBotFromPage, saveBotFromPage, sortSettingNames } from '../forms';
+import { BotConflictError, BotInputError, describeBots, removeBotFromPage, saveBotFromPage, sortSettingNames, startPending } from '../forms';
 import { settingsFile } from '../launch';
 import { renderBotPage } from '../page';
 import { findBot } from '../store';
 import { runtimeSlotOfVariable } from '../catalog';
-import { fetchRelease, installRuntime } from '../runtime';
+import { fetchRelease, installRuntime, writeDownloadState } from '../runtime';
 import { TEST_REPO, fakeReleaseServer, tempHome } from './fixture';
 
 /**
@@ -31,7 +31,8 @@ beforeEach(async () => {
 });
 afterEach(() => fs.rmSync(home, { recursive: true, force: true }));
 
-const save = (body: Record<string, unknown>) => saveBotFromPage(EXCHANGES, body);
+/** As the page does: a change carries the stamp of the bot it read. */
+const save = (body: Record<string, unknown>) => saveBotFromPage(EXCHANGES, { ...(body.create ? {} : { updatedAt: findBot(String(body.name))?.updatedAt }), ...body });
 
 describe('the bot settings page, on the server side', () => {
   it('shows the bot program, the accounts by a key identifier’s ends, and the bots — never a key', () => {
@@ -99,14 +100,48 @@ describe('the bot settings page, on the server side', () => {
     expect(() => save(base)).toThrow(/already exists/);
   });
 
-  it('sorts the names of a pasted setting file: settings, what is left out, and the accounts it was written for', () => {
-    const sorted = sortSettingNames(['TRADING_TYPE', 'COIN', 'TRADING_MARGIN', 'GRVT_API_KEY_A', 'GRVT_SECRET_KEY_A', 'GRVT_API_KEY_B', 'BITHUMB_CONNECT_KEY', 'TELEGRAM_BOT_TOKEN', 'PORT', 'AUTO_UPDATE', 'not a name', 'COIN']);
+  it('a change from a page that has not seen the bot as it is now is not taken; nor one to a bot that is being started', async () => {
+    const made = save({ name: 'b1', create: true, strategy: 'DEMO_GRID', accounts: { bybit: 'default' }, settings: { COIN: 'BTC' } });
+    const seen = made.bot.updatedAt;
+    await new Promise((r) => setTimeout(r, 5));
+    save({ name: 'b1', accounts: { bybit: 'default' }, settings: { COIN: 'BTC', LEVERAGE: '2' } }); // changed elsewhere meanwhile
+    // the page still holds what it read first: its whole-bot save would undo the change
+    for (const stamp of [seen, undefined, 'x']) expect(() => saveBotFromPage(EXCHANGES, { name: 'b1', accounts: {}, settings: { COIN: 'ETH' }, updatedAt: stamp }), String(stamp)).toThrow(BotConflictError);
+    expect(findBot('b1')).toMatchObject({ accounts: { bybit: { profile: 'default' } }, settings: { COIN: 'BTC', LEVERAGE: '2' } });
+
+    // a start that waits for a download uses the bot as it was asked for: until it runs, the page changes nothing of it
+    writeDownloadState({ state: 'downloading', version: '9.9.10', asset: 'x', receivedBytes: 1, totalBytes: 2, pid: process.pid, updatedAt: new Date().toISOString(), startsBot: 'b1' });
+    expect(startPending('b1')).toBe(true);
+    expect(describeBots(EXCHANGES).bots[0].state).toBe('starting');
+    expect(() => save({ name: 'b1', accounts: { bybit: 'default' }, settings: {} })).toThrow(/is being started/);
+    expect(() => removeBotFromPage('b1')).toThrow(/is being started/);
+    expect(findBot('b1')!.settings).toEqual({ COIN: 'BTC', LEVERAGE: '2' });
+  });
+
+  it('sorts the names of a pasted setting file: settings, what is left out, the environment, and the accounts it was written for', () => {
+    const sort = (names: unknown) => sortSettingNames(names, EXCHANGES);
+    const sorted = sort(['TRADING_TYPE', 'COIN', 'TRADING_MARGIN', 'GRVT_API_KEY_A', 'GRVT_SECRET_KEY_A', 'GRVT_API_KEY_B', 'BITHUMB_CONNECT_KEY', 'TELEGRAM_BOT_TOKEN', 'PORT', 'AUTO_UPDATE', 'not a name', 'COIN']);
     expect(sorted.settings).toEqual(['COIN', 'TRADING_MARGIN']);
     expect(sorted.leftOut).toEqual(['GRVT_API_KEY_A', 'GRVT_SECRET_KEY_A', 'GRVT_API_KEY_B', 'BITHUMB_CONNECT_KEY', 'TELEGRAM_BOT_TOKEN', '(a name that is not a setting name)']);
     expect(sorted.slots).toEqual(['bithumb', 'grvt-a', 'grvt-b']);
-    expect(sortSettingNames(['OKX_API_KEY', 'OKX_PASSPHRASE', 'LIGHTER_ACCOUNT_INDEX']).slots).toEqual(['lighter', 'okx']);
+    expect(sort(['OKX_API_KEY', 'OKX_PASSPHRASE', 'LIGHTER_ACCOUNT_INDEX']).slots).toEqual(['lighter', 'okx']);
     expect([runtimeSlotOfVariable('GRVT_API_KEY'), runtimeSlotOfVariable('grvt_api_key_b'), runtimeSlotOfVariable('COIN'), runtimeSlotOfVariable('HL_WALLET_ADDRESS')]).toEqual(['grvt', 'grvt-b', undefined, 'hyperliquid']);
-    for (const bad of ['COIN', { COIN: 1 }, [1, 2], Array.from({ length: 501 }, (_, i) => `N${i}`), ['x'.repeat(201)]]) expect(() => sortSettingNames(bad)).toThrow(BotInputError);
+    for (const bad of ['COIN', { COIN: 1 }, [1, 2], Array.from({ length: 501 }, (_, i) => `N${i}`), ['x'.repeat(201)]]) expect(() => sort(bad)).toThrow(BotInputError);
+
+    // A key under a name the first net did not know is not a setting either: a misspelt or short form, a login, a
+    // seed, an address that carries a token, the CLI's own name of a credential.
+    const keys = ['OKX_PASSPHASE', 'OKX_PASS', 'KIWOOM_APPKEY', 'PACIFICA_SOLANA_RPC_URL', 'WALLET_SEED', 'TOTP_SEED', 'HL_AGENT_WALLET', 'DISCORD_WEBHOOK_URL', 'KIWOOM_JWT', 'TOSS_AUTH', 'MY_PIN', 'ACCOUNT_PWD', 'BYBIT_KEY1', 'BINANCE_SECRET_KEY', 'UPBIT_ACCESS_KEY'];
+    expect(sort(keys)).toMatchObject({ settings: [], leftOut: keys });
+    for (const name of keys) expect(() => save({ name: 'k1', create: true, strategy: 'DEMO_GRID', accounts: {}, settings: { [name]: 'made-up-value' } }), name).toThrow(BotInputError);
+    expect(findBot('k1')).toBeUndefined();
+    // and plain settings stay settings
+    const plain = ['COIN', 'TRADING_MARGIN', 'LEVERAGE', 'GRID_COUNT', 'PASSIVE_MODE', 'KEEP_POSITION', 'SESSIONS_PER_DAY', 'MAX_OPEN_ORDERS', 'TAKE_PROFIT_PCT', 'USE_AUTHORIZED_ONLY'];
+    expect(sort(plain).settings).toEqual(plain);
+
+    // Which environment an account is for is not a setting: the file's line is named apart, so that a file written
+    // for a testnet is not quietly run with the one account that is registered — for the real exchange.
+    expect(sort(['COIN', 'GRVT_ENV', 'BYBIT_TESTNET', 'OKX_DEMO', 'LIGHTER_TESTNET', 'HL_TESTNET', 'ARCUS_TESTNET'])).toEqual({ settings: ['COIN'], leftOut: [], environment: ['GRVT_ENV', 'BYBIT_TESTNET', 'OKX_DEMO', 'LIGHTER_TESTNET', 'HL_TESTNET', 'ARCUS_TESTNET'], slots: [] });
+    for (const name of ['OKX_DEMO', 'LIGHTER_TESTNET', 'BYBIT_ENV']) expect(() => save({ name: 'e1', create: true, strategy: 'DEMO_GRID', accounts: {}, settings: { [name]: 'true' } }), name).toThrow(/which environment an account is for|comes from the account/);
   });
 
   it('is one page with no backtick, no inline handler and every text in both languages', () => {

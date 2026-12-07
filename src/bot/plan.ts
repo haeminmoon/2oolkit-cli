@@ -1,7 +1,7 @@
-import { DEFAULT_PROFILE, credentialSource, isValidProfileName, listProfiles, maskId, resolveCredentials } from '../core/config';
+import { DEFAULT_PROFILE, credentialSource, isSensitiveSpec, isValidProfileName, listProfiles, maskId, resolveCredentials } from '../core/config';
 import { ActionableError } from '../core/errors';
 import type { CredentialSpec, ExchangeModule } from '../core/types';
-import { type AccountSlot, type BotCatalog, credentialDestinationProblem, environmentNotDelivered, findStrategy, isAccountVariable, isReservedVariable, searchStrategies, SECRET_LIKE as SECRET_NAME, selectsEnvironment, type SettingInfo, type StrategyInfo, strategyWithoutCatalog } from './catalog';
+import { type AccountSlot, type BotCatalog, credentialDestinationProblem, environmentNotDelivered, findStrategy, isAccountVariable, isEnvironmentVariable, isReservedVariable, searchStrategies, SECRET_LIKE as SECRET_NAME, selectsEnvironment, type SettingInfo, type StrategyInfo, strategyWithoutCatalog } from './catalog';
 import type { BotDefinition } from './store';
 
 /**
@@ -85,9 +85,28 @@ export interface BotPlan {
 
 const VARIABLE = /^[A-Z][A-Z0-9_]{0,63}$/;
 /** A name that may hold a secret, for a setting no catalog lists: the catalog's rule, plus KEY, TOKEN, PK or SK as a word. */
-const SECRET_LIKE = { test: (name: string) => SECRET_NAME.test(name) || /(^|_)(KEYS?|TOKENS?|PK|SK)(_|$)/i.test(name) };
+/**
+ * For a name no catalog lists the net is wide: a setting is stored in plain files, shown in previews and returned
+ * to an AI tool, so whatever may be a key, a password, a seed, a login or an address that carries one is not taken
+ * as a setting. A word of the list counts at a word boundary and may carry a number (`KEY1`, `SECRET2`).
+ */
+const SECRET_WORD =
+  /(^|_)(KEYS?|APPKEY|APIKEY|TOKENS?|PK|SK|PEM|CERT|PASS|PASSPHASE|PWD|PIN|SEED|JWT|AUTH|OTP|TOTP|2FA|SESSION|SIGNATURE|WEBHOOK|WALLET|LOGIN)\d*(_|$)/i;
+const SECRET_ADDRESS = /(^|_)(RPC|WEBHOOK|WS|WSS)_?(URL|URI)$/i;
+const SECRET_LIKE = { test: (name: string) => SECRET_NAME.test(name) || SECRET_WORD.test(name) || SECRET_ADDRESS.test(name) };
 /** Whether a setting name says that it may hold a secret: such a setting is never taken, wherever it comes from. */
 export const looksSecret = (name: string): boolean => SECRET_LIKE.test(name);
+
+/**
+ * Whether a name is the environment name of an exchange credential of this program (`OKX_API_KEY`, `KIWOOM_APPKEY`,
+ * an RPC address…), also with `_A` / `_B` or a number after it. A setting file that carries such a line carries a key
+ * or an account's own setting; neither is a setting of a bot.
+ */
+export function isCredentialName(name: string, modules: ExchangeModule[]): boolean {
+  const upper = name.toUpperCase();
+  const base = upper.replace(/_([AB]|\d+)$/, '');
+  return modules.some((m) => m.credentials.some((c) => (isSensitiveSpec(c) || !!c.endpoint) && (c.env === upper || c.env === base)));
+}
 export const MAX_SETTING_LENGTH = 2_000;
 
 /**
@@ -228,6 +247,8 @@ export function planBot(request: BotRequest, ctx: { catalog: BotCatalog; modules
     if (!VARIABLE.test(name)) throw new ActionableError(`"${name}" is not a setting name`, 'setting names are upper-case, e.g. TRADING_MARGIN');
     if (isReservedVariable(name)) throw new ActionableError(`${name} is set by 2oolkit and cannot be given as a setting`);
     if (credentialVariables.has(name) || isAccountVariable(name)) throw new ActionableError(`${name} comes from the account (profile), not from a setting`, 'choose the account with --account <slot>=<profile>');
+    if (isCredentialName(name, ctx.modules)) throw new ActionableError(`${name} is a key or an account setting of an exchange: it comes from the account (profile), not from a setting`, 'choose the account with --account <slot>=<profile>');
+    if (isEnvironmentVariable(name)) throw new ActionableError(`${name} says which environment an account is for: that comes from the account, not from a setting`, 'use an account (profile) that is registered for that environment');
     const info = known.get(name);
     if (strategy.unmanagedSecrets.includes(name) || (!info && SECRET_LIKE.test(name))) throw new ActionableError(`${name} is a secret: it cannot be passed as a setting`, 'secrets other than exchange keys are not supported yet');
     if (!info) {

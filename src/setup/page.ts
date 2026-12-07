@@ -724,7 +724,11 @@ button:disabled { opacity:.55; cursor:default; }
     tick();
     setInterval(tick, 15000);
     return showExchange(data.preselect && data.preselect.profile);
-  }).catch(fail);
+  }).catch(function (err) {
+    // nothing is on the screen yet that an error line could appear in
+    if (!state && !closed) final(t('error', { message: err && err.message ? err.message : String(err) }));
+    else fail(err);
+  });
 })();
 </script>
 </body>

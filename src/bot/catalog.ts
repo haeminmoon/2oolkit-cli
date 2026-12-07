@@ -171,6 +171,18 @@ export function isAccountVariable(name: string): boolean {
 }
 
 /**
+ * A name by which the bot program is told which environment an exchange account is for (`GRVT_ENV`, `OKX_DEMO`,
+ * `LIGHTER_TESTNET`). That comes from the account — where the table above delivers it — and is never a setting: a
+ * setting of that name would point a bot at another environment than its account's keys are for.
+ */
+export function isEnvironmentVariable(name: string): boolean {
+  const m = /^([A-Z0-9]+)_(ENV|ENVIRONMENT|TESTNET|DEMO|MAINNET|LIVE)(_[AB])?$/.exec(name.toUpperCase());
+  if (!m) return false;
+  const prefixes = Object.keys(RUNTIME_ACCOUNT).flatMap((exchange) => [exchange.toUpperCase(), ...(EXTRA_PREFIXES[exchange] ?? []).map((p) => p.replace(/_$/, ''))]);
+  return prefixes.includes(m[1]);
+}
+
+/**
  * The slot an account variable belongs to — `GRVT_API_KEY` is `grvt`, `GRVT_API_KEY_B` is `grvt-b` — or `undefined`
  * for a name that is none. A setting file names its accounts this way without saying so.
  */

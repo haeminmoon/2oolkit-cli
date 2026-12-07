@@ -1,10 +1,10 @@
 import { ActionableError } from '../core/errors';
 import type { ExchangeModule } from '../core/types';
-import { isAccountVariable, isReservedVariable, runtimeExchanges, runtimeSlotOfVariable, type BotCatalog } from './catalog';
+import { isAccountVariable, isEnvironmentVariable, isReservedVariable, runtimeExchanges, runtimeSlotOfVariable, type BotCatalog } from './catalog';
 import { botStatus, writeSettingsFile, type BotState } from './launch';
 import { isValidBotName } from './paths';
-import { accountChoices, looksSecret, planBot, type AccountChoice } from './plan';
-import { currentRuntime, loadCatalog } from './runtime';
+import { accountChoices, isCredentialName, looksSecret, planBot, type AccountChoice } from './plan';
+import { currentRuntime, loadCatalog, readDownloadState } from './runtime';
 import { deleteBot, findBot, listBots, saveBot, type BotDefinition } from './store';
 
 /**
@@ -16,6 +16,8 @@ import { deleteBot, findBot, listBots, saveBot, type BotDefinition } from './sto
 
 /** A problem with what the page sent; answered with 400 and the message. */
 export class BotInputError extends Error {}
+/** The page's copy of a bot is not the bot as it is now; answered with 409: the page shows the bot again before anything is saved. */
+export class BotConflictError extends BotInputError {}
 
 export interface BotRow {
   name: string;
@@ -23,7 +25,13 @@ export interface BotRow {
   /** Slot (`grvt`, `grvt-a`) → exchange and profile name. */
   accounts: Record<string, { exchange: string; profile: string }>;
   settings: Record<string, string>;
-  state: BotState;
+  /**
+   * `starting`: a start of this bot is under way (a newer bot program is being downloaded first). The start uses the
+   * bot as it was when it was asked for, so nothing of it is changed until it is done.
+   */
+  state: BotState | 'starting';
+  /** When the definition was last written: a change is taken only from a page that has seen this one. */
+  updatedAt: string;
 }
 
 export interface BotsState {
@@ -43,7 +51,20 @@ function catalogOf(): { runtime?: BotsState['runtime']; catalog?: BotCatalog } {
   return { runtime: { version: runtime.version, hasCatalog: !catalog.absent }, catalog };
 }
 
-const rowOf = (def: BotDefinition): BotRow => ({ name: def.name, strategy: def.strategy, accounts: def.accounts, settings: def.settings, state: botStatus(def.name).state });
+/** Whether a start of this bot is waiting for a download of the bot program. */
+export function startPending(name: string): boolean {
+  const download = readDownloadState();
+  return download?.state === 'downloading' && download.startsBot === name;
+}
+
+const rowOf = (def: BotDefinition): BotRow => ({
+  name: def.name,
+  strategy: def.strategy,
+  accounts: def.accounts,
+  settings: def.settings,
+  state: startPending(def.name) ? 'starting' : botStatus(def.name).state,
+  updatedAt: def.updatedAt,
+});
 
 export function describeBots(modules: ExchangeModule[]): BotsState {
   const { runtime, catalog } = catalogOf();
@@ -58,27 +79,31 @@ export function describeBots(modules: ExchangeModule[]): BotsState {
 
 /**
  * Names taken from a setting file that was pasted into the page — the names only: the page keeps the values to
- * itself and never sends a key. Says which of them are settings, which are left out because they are an account's
- * keys or look like a secret, which strategy the file names, and which accounts it was written for.
+ * itself and never sends a key. Says which of them are settings; which are left out because they are an account's
+ * keys or may hold a secret; which say what environment an account is for (that comes from the account: the person
+ * is told, so that a file written for a test environment is not quietly run on the real one); and which accounts
+ * the file was written for.
  */
-export function sortSettingNames(names: unknown): { settings: string[]; leftOut: string[]; slots: string[] } {
+export function sortSettingNames(names: unknown, modules: ExchangeModule[]): { settings: string[]; leftOut: string[]; environment: string[]; slots: string[] } {
   if (!Array.isArray(names) || names.length > 500 || names.some((n) => typeof n !== 'string' || n.length > 200)) throw new BotInputError('names must be a list of setting names');
   const settings: string[] = [];
   const leftOut: string[] = [];
+  const environment: string[] = [];
   const slots = new Set<string>();
   for (const name of new Set(names as string[])) {
     if (name === 'TRADING_TYPE') continue;
     const plain = /^[A-Z][A-Z0-9_]{0,63}$/.test(name);
-    if (isAccountVariable(name)) {
+    if (plain && isEnvironmentVariable(name)) environment.push(name);
+    else if (isAccountVariable(name)) {
       leftOut.push(name);
       const slot = runtimeSlotOfVariable(name);
       if (slot) slots.add(slot);
-    } else if (!plain || looksSecret(name)) leftOut.push(plain ? name : '(a name that is not a setting name)');
+    } else if (!plain || looksSecret(name) || isCredentialName(name, modules)) leftOut.push(plain ? name : '(a name that is not a setting name)');
     else if (!isReservedVariable(name)) settings.push(name);
   }
   // `grvt` next to `grvt-a` / `grvt-b` is the same exchange written two ways: two accounts win
   for (const slot of [...slots]) if (!slot.includes('-') && [...slots].some((other) => other.startsWith(`${slot}-`))) slots.delete(slot);
-  return { settings, leftOut: [...new Set(leftOut)], slots: [...slots].sort() };
+  return { settings, leftOut: [...new Set(leftOut)], environment, slots: [...slots].sort() };
 }
 
 export interface SaveBotResult {
@@ -110,6 +135,12 @@ export function saveBotFromPage(modules: ExchangeModule[], body: Record<string, 
   const create = body.create === true;
   if (create && current) throw new BotInputError(`a bot named "${name}" already exists: choose another name, or edit that one`);
   if (!create && !current) throw new BotInputError(`there is no bot named "${name}"`);
+  if (current) {
+    if (startPending(name)) throw new BotInputError(`bot ${name} is being started (a newer bot program is downloaded first): change it when it runs`);
+    // The page sends the whole of a bot. From a page that has not seen the bot as it is now, that would undo what was
+    // changed elsewhere meanwhile (a terminal, an AI tool) — on a running bot, at its next checkpoint.
+    if (body.updatedAt !== current.updatedAt) throw new BotConflictError(`bot ${name} was changed elsewhere since this page read it; the page now shows it as it is — look, and save again`);
+  }
   const strategy = create ? body.strategy : current!.strategy;
   if (typeof strategy !== 'string' || strategy.trim() === '') throw new BotInputError('which strategy? Enter its name (what TRADING_TYPE is set to)');
   try {
@@ -132,6 +163,7 @@ export function saveBotFromPage(modules: ExchangeModule[], body: Record<string, 
 /** Delete a bot that is not running: its definition, settings file, logs and the files it wrote. */
 export function removeBotFromPage(name: unknown): void {
   if (typeof name !== 'string' || !isValidBotName(name) || !findBot(name)) throw new BotInputError(`there is no bot named ${JSON.stringify(name)}`);
+  if (startPending(name)) throw new BotInputError(`bot ${name} is being started (a newer bot program is downloaded first): stop it when it runs, then delete it`);
   if (botStatus(name).state === 'running') throw new BotInputError(`bot ${name} is running: stop it first (2oolkit bot stop ${name} --yes)`);
   deleteBot(name);
 }

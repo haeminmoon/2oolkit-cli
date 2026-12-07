@@ -4,11 +4,13 @@ import * as os from 'os';
 import * as path from 'path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
-import { setConfigValue } from '../../core/config';
+import { setConfigValue, unsetConfigValue } from '../../core/config';
 import { EXCHANGES } from '../../exchanges/registry';
 import { startSetupSession, type SetupSession } from '../../setup/session';
+import { saveBotFromPage } from '../forms';
 import { settingsFile } from '../launch';
 import { fetchRelease, installRuntime } from '../runtime';
+import { botDir } from '../paths';
 import { findBot, listBots } from '../store';
 import { TEST_REPO, fakeReleaseServer, tempHome } from './fixture';
 
@@ -57,6 +59,7 @@ describe.skipIf(!enabled)('bot settings page in headless Chrome', () => {
   const accounts = () => evaluate(`Array.prototype.map.call(document.querySelectorAll('#account-rows .line'), function (line) { var s = line.querySelectorAll('select'); return s[0].value + ':' + s[1].value; })`);
   const press = (bot: string, act: string) => evaluate(`document.querySelector('.bot[data-bot="${bot}"] [data-act="${act}"]').click()`);
   const saved = () => waitFor(`document.querySelectorAll('#msg p.ok').length >= 1 && !document.getElementById('save').disabled`, 'the save to finish');
+  const removeForTest = (name: string) => fs.rmSync(botDir(name), { recursive: true, force: true });
   /** Type into the n-th setting row. */
   const SET = `function type(e, v) { e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); }
                function row(n) { return document.querySelectorAll('#setting-rows .line')[n].querySelectorAll('input'); }`;
@@ -154,29 +157,92 @@ describe.skipIf(!enabled)('bot settings page in headless Chrome', () => {
       window.fetch = function (address, options) { window.__bodies.push(String(address) + ' ' + String((options && options.body) || '')); return real(address, options); };
       document.getElementById('add-bot').click();
       document.getElementById('paste').open = true;
-      document.getElementById('paste-text').value = ${JSON.stringify(`# my setting file\nTRADING_TYPE=DEMO_ARB\nexport COIN="SOL"\nTRADING_MARGIN=50 # comment\nBYBIT_API_KEY=${PASTED_KEY}\nBYBIT_SECRET_KEY=${PASTED_KEY}-secret\nTELEGRAM_BOT_TOKEN=${PASTED_KEY}-token\nPORT=3000\nEMPTY=\n`)};
+      document.getElementById('paste-text').value = ${JSON.stringify(`# my setting file\nTRADING_TYPE=DEMO_ARB\nexport COIN="SOL"\nTRADING_MARGIN=50 # comment\nBYBIT_API_KEY=${PASTED_KEY}\nBYBIT_SECRET_KEY=${PASTED_KEY}-secret\nTELEGRAM_BOT_TOKEN=${PASTED_KEY}-token\nPORT=3000\nEMPTY=\nMY_SIGNER="-----BEGIN PRIVATE KEY-----\nMadeUpLine0001zz==\nMADEUPLINE0002ZZ=\n-----END PRIVATE KEY-----"\nGRID_COUNT="20" # how many\n`)};
       document.getElementById('paste-apply').click();
     })()`);
     await waitFor(`document.getElementById('paste-note').textContent.length > 0 && !document.getElementById('save').disabled`, 'the pasted text to be taken apart');
     expect(await evaluate(`[document.getElementById('bot-strategy').value, document.getElementById('paste-text').value, document.getElementById('paste-note').textContent]`)).toEqual([
       'DEMO_ARB',
       '', // the text, keys and all, is gone from the box
-      'Filled in: 2 settings · Lines not taken: BYBIT_API_KEY, BYBIT_SECRET_KEY, TELEGRAM_BOT_TOKEN (keys come from the account)',
+      'Filled in: 3 settings · Lines not taken: BYBIT_API_KEY, BYBIT_SECRET_KEY, TELEGRAM_BOT_TOKEN, MY_SIGNER (keys come from the account)',
     ]);
-    expect([await settings(), await accounts()]).toEqual([['COIN=SOL', 'TRADING_MARGIN=50'], ['bybit:default']]);
+    // a value in quotes comes without them and without the comment after it, as the CLI reads the same file
+    expect([await settings(), await accounts()]).toEqual([['COIN=SOL', 'TRADING_MARGIN=50', 'GRID_COUNT=20'], ['bybit:default']]);
     await evaluate(`(function () { ${SET} type(document.getElementById('bot-name'), 'arb-sol'); document.getElementById('save').click(); })()`);
     await saved();
-    expect(findBot('arb-sol')).toMatchObject({ strategy: 'DEMO_ARB', settings: { COIN: 'SOL', TRADING_MARGIN: '50' } });
+    expect(findBot('arb-sol')).toMatchObject({ strategy: 'DEMO_ARB', settings: { COIN: 'SOL', TRADING_MARGIN: '50', GRID_COUNT: '20' } });
     // what went to the server: the names of the lines, and then the settings — never a value of a key line
     const bodies = ((await evaluate('window.__bodies')) as string[]).join('\n');
     expect(bodies).toContain('/api/bots/names');
     expect(bodies).toContain('BYBIT_API_KEY');
     expect(bodies).not.toContain(PASTED_KEY);
+    expect(bodies).not.toMatch(/MadeUpLine|MADEUPLINE|BEGIN PRIVATE/); // nor a line of a key that ran over several lines
     expect(await evaluate('document.documentElement.outerHTML')).not.toContain(PASTED_KEY);
     for (const file of fs.readdirSync(home, { recursive: true }) as string[]) {
       const full = path.join(home, file);
       if (fs.statSync(full).isFile() && fs.statSync(full).size < 100_000) expect(fs.readFileSync(full, 'utf8'), file).not.toContain(PASTED_KEY);
     }
+  });
+
+  it('changes nothing behind the person’s back: the account a bot names, its slot, and what was changed elsewhere', async () => {
+    const reload = async () => {
+      await send('Page.reload');
+      await waitFor(`document.readyState === 'complete' && !document.getElementById('app').classList.contains('hidden') && document.querySelectorAll('#bot-list .bot').length >= 2`, 'the reloaded page');
+    };
+    // A bot on the second account of an exchange only (slot "-b"), and a bot whose account then loses a key.
+    setConfigValue('bybit', 'apiKey', 'made-up-bybit-key-id-000333', { profile: 'sub1', secret: true });
+    setConfigValue('bybit', 'secretKey', 'made-up-bybit-secret-000444', { profile: 'sub1', secret: true });
+    saveBotFromPage(EXCHANGES, { name: 'only-b', create: true, strategy: 'DEMO_GRID', accounts: { 'bybit-b': 'sub1' }, settings: { COIN: 'XRP' } });
+    saveBotFromPage(EXCHANGES, { name: 'on-sub1', create: true, strategy: 'DEMO_GRID', accounts: { bybit: 'sub1' }, settings: { COIN: 'ADA' } });
+    await reload();
+
+    // its B account stays B: opened and saved as it is, the keys do not move to other variables
+    await press('only-b', 'edit');
+    expect(await evaluate(`[document.querySelector('#account-rows .slot').textContent, document.querySelector('#account-rows .slot').title]`)).toEqual(['B', 'bybit-b']);
+    await evaluate(`(function () { ${SET} document.getElementById('add-setting').click(); type(row(1)[0], 'LEVERAGE'); type(row(1)[1], '2'); document.getElementById('save').click(); })()`);
+    await saved();
+    expect(findBot('only-b')).toMatchObject({ accounts: { 'bybit-b': { exchange: 'bybit', profile: 'sub1' } }, settings: { COIN: 'XRP', LEVERAGE: '2' } });
+
+    // the account a bot is bound to loses a key: the row still names that account — it is not swapped for the one
+    // that happens to be complete, not at first and not after the editor is drawn again — and the save says why not
+    unsetConfigValue('bybit', 'secretKey', 'sub1');
+    await reload();
+    await press('on-sub1', 'edit');
+    expect(await accounts()).toEqual(['bybit:sub1']);
+    await evaluate(`document.getElementById('add-setting').click()`);
+    expect(await accounts()).toEqual(['bybit:sub1']);
+    await evaluate(`document.getElementById('save').click()`);
+    await waitFor(`document.querySelector('#msg p.bad') && !document.getElementById('save').disabled`, 'the refusal');
+    expect(await evaluate(`document.querySelector('#msg p.bad').textContent`)).toMatch(/bybit:sub1 is missing secretKey/);
+    expect(findBot('on-sub1')!.accounts).toEqual({ bybit: { exchange: 'bybit', profile: 'sub1' } });
+    setConfigValue('bybit', 'secretKey', 'made-up-bybit-secret-000444', { profile: 'sub1', secret: true });
+
+    // changed elsewhere while the page was open on it: the page's old copy is not saved over it, and the page shows the bot as it is
+    await reload();
+    await press('grid-btc', 'edit');
+    saveBotFromPage(EXCHANGES, { name: 'grid-btc', accounts: { bybit: 'default' }, settings: { COIN: 'BTC', TRADING_MARGIN: '999', LEVERAGE: '4' }, updatedAt: findBot('grid-btc')!.updatedAt });
+    // text that was pasted and never used must not survive the save either
+    await evaluate(`(function () { ${SET} document.getElementById('paste').open = true; document.getElementById('paste-text').value = 'BYBIT_SECRET_KEY=${PASTED_KEY}'; type(row(1)[1], '1'); document.getElementById('save').click(); })()`);
+    await waitFor(`document.querySelector('#msg p.bad') && !document.getElementById('save').disabled`, 'the conflict');
+    expect(await evaluate(`[document.querySelector('#msg p.bad').textContent, document.getElementById('paste-text').value]`)).toEqual([expect.stringMatching(/was changed elsewhere since this page read it/), '']);
+    expect(findBot('grid-btc')!.settings).toEqual({ COIN: 'BTC', TRADING_MARGIN: '999', LEVERAGE: '4' });
+    expect(await settings()).toEqual(['COIN=BTC', 'TRADING_MARGIN=999', 'LEVERAGE=4']);
+    await evaluate(`document.getElementById('cancel').click()`);
+
+    // a first answer that fails is said on the page, not left as an empty one
+    const broken = path.join(botDir('on-sub1'), 'bot.json');
+    const kept = fs.readFileSync(broken, 'utf8');
+    fs.writeFileSync(broken, '{ not a bot');
+    await send('Page.reload');
+    await waitFor(`document.readyState === 'complete' && !document.getElementById('final').classList.contains('hidden')`, 'the error');
+    expect(await evaluate(`[document.getElementById('final').textContent.slice(0, 22), document.getElementById('app').classList.contains('hidden')]`)).toEqual(['Something went wrong: ', true]);
+    fs.writeFileSync(broken, kept);
+    removeForTest('only-b');
+    removeForTest('on-sub1');
+    // that page is over (its token is gone with it): the address is opened anew
+    await send('Page.navigate', { url: 'about:blank' });
+    await send('Page.navigate', { url: session.url });
+    await waitFor(`document.readyState === 'complete' && document.getElementById('bot-list') && document.querySelectorAll('#bot-list .bot').length === 3`, 'the page again');
   });
 
   it('deletes a bot after asking, and ends on Done with the names of what changed', async () => {
@@ -196,6 +262,7 @@ describe.skipIf(!enabled)('bot settings page in headless Chrome', () => {
       { name: 'grid-btc', what: 'created' },
       { name: 'grid-eth', what: 'created' },
       { name: 'arb-sol', what: 'removed' },
+      { name: 'only-b', what: 'changed' }, // changed on the page; that it was removed afterwards happened outside of it
     ]);
   });
 });

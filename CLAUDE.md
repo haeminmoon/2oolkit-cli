@@ -289,6 +289,18 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   (`bot-page-live.test.ts` records every request body). A change sends the bot's whole accounts and settings, so what
   is no longer listed is removed. The page is free-form (name = value) because the published bot program has no list
   of its strategies; a catalog, when there is one, still decides what `planBot` accepts.
+- What keeps the bot page from changing a bot behind the person's back (each from a review, each with a test): an
+  account row keeps the profile and the slot it was read with — the one complete account of an exchange is chosen
+  only at the moment the person picks that exchange for its only row, never on a redraw, and never when a pasted
+  file names an environment; a save carries the `updatedAt` the page read and is refused with 409 when the bot was
+  changed elsewhere (the page then shows the bot as it is); a bot whose start waits for a download is `starting` and
+  is neither changed nor deleted, here and in `bot set` / `edit` / `remove` (`startPending`).
+- What may be a key is never a setting, wherever a setting comes from (`looksSecret`, `isCredentialName`,
+  `isEnvironmentVariable` in `plan.ts` / `catalog.ts`; `planBot`, `settingsFromFile` and `sortSettingNames` all use
+  them): a wide list of words at a word boundary, the environment name of any exchange credential, and the names by
+  which the bot program is told an account's environment — that comes from the account. In the page a value that
+  runs over several lines or is a PEM block is a key whatever its name says, and only names that look like setting
+  names are asked about; text that was pasted is emptied on apply, on save, on close and when the page ends.
 - Without a browser the same reading and writing is done in the terminal (owner, 2026-12-07: it has to be as smooth
   on a server): `bot settings <name>` prints the settings as the text of a setting file, `bot edit <name>` opens that
   text in `$VISUAL` / `$EDITOR` and applies it on close (a terminal is required; the file is in the bot's own folder

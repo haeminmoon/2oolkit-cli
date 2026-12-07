@@ -1,7 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 import * as http from 'http';
 import type { AddressInfo } from 'net';
-import { BotInputError, describeBots, removeBotFromPage, saveBotFromPage, sortSettingNames } from '../bot/forms';
+import { BotConflictError, BotInputError, describeBots, removeBotFromPage, saveBotFromPage, sortSettingNames } from '../bot/forms';
 import { renderBotPage } from '../bot/page';
 import { isValidBotName } from '../bot/paths';
 import type { ExchangeModule } from '../core/types';
@@ -158,7 +158,8 @@ export async function startSetupSession(opts: SetupSessionOptions): Promise<Setu
   const kind = opts.kind ?? 'keys';
   const botPreselect = {
     bot: typeof opts.bot === 'string' && isValidBotName(opts.bot) ? opts.bot : undefined,
-    strategy: typeof opts.strategy === 'string' && /^[A-Za-z0-9_ -]{1,64}$/.test(opts.strategy) ? opts.strategy : undefined,
+    // a strategy name and nothing else: what a caller passes here is shown in a field of a page the person trusts
+    strategy: typeof opts.strategy === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(opts.strategy.trim()) ? opts.strategy.trim().toUpperCase().replace(/-/g, '_') : undefined,
   };
   const botChanges = new Map<string, BotChange>();
   const changes = new Map<string, ProfileChange>();
@@ -232,7 +233,7 @@ export async function startSetupSession(opts: SetupSessionOptions): Promise<Setu
     if (kind === 'bots') {
       if (route === 'GET /api/state') return send(res, 200, { version: opts.version, preselect: botPreselect, ...describeBots(opts.modules), expiresAt });
       // The names of a pasted setting file, sorted into settings and what is left out. Names only: the page keeps the values.
-      if (route === 'POST /api/bots/names') return send(res, 200, { ...sortSettingNames((await readJson(req)).names), expiresAt });
+      if (route === 'POST /api/bots/names') return send(res, 200, { ...sortSettingNames((await readJson(req)).names, opts.modules), expiresAt });
       if (route === 'POST /api/bots/save') {
         const result = saveBotFromPage(opts.modules, await readJson(req));
         const before = botChanges.get(result.bot.name)?.what;
@@ -301,6 +302,7 @@ export async function startSetupSession(opts: SetupSessionOptions): Promise<Setu
       } catch (err) {
         if (res.headersSent) return void res.end();
         if (err instanceof HttpProblem) return send(res, err.status, { error: true, message: err.message });
+        if (err instanceof BotConflictError) return send(res, 409, { error: true, message: err.message });
         if (err instanceof SetupInputError || err instanceof BotInputError) return send(res, 400, { error: true, message: err.message });
         // Storage problems (unreadable config, locked keychain) carry a message meant for the user; none holds a value.
         return send(res, 500, { error: true, message: err instanceof Error ? err.message : String(err) });

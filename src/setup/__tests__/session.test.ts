@@ -164,6 +164,38 @@ describe('key registration session', () => {
     expect((await call(s, 'POST', '/api/save', { body: { exchange: 'okx', profile: 'default', values: { passphrase: 'made-up...pass*word·1' } } })).status).toBe(200);
   });
 
+  it('serves one of the two pages, and answers only that page’s requests', async () => {
+    const keys = await start();
+    const bots = await start({ kind: 'bots', bot: 'grid-btc', strategy: 'demo-grid' });
+    // each page at its own address, under the same policy
+    expect((await call(keys, 'GET', '/', { token: null })).text).toContain('id="exchange"');
+    const botPage = await call(bots, 'GET', '/', { token: null });
+    expect(botPage.text).toContain('id="bot-list"');
+    expect(botPage.text).not.toContain('id="exchange"');
+    expect(String(botPage.headers['content-security-policy'])).toMatch(/default-src 'none'/);
+    // a bot page cannot read, store or delete a key; a key page cannot touch a bot
+    for (const [method, route] of [['GET', '/api/profile?exchange=okx&profile=default'], ['POST', '/api/save'], ['POST', '/api/remove']] as const) {
+      expect((await call(bots, method, route, method === 'POST' ? { body: { exchange: 'okx', profile: 'default', values: { apiKey: API_KEY } } } : {})).status, route).toBe(404);
+    }
+    for (const route of ['/api/bots/names', '/api/bots/save', '/api/bots/remove']) expect((await call(keys, 'POST', route, { body: { names: [], name: 'x' } })).status, route).toBe(404);
+    expect(okxCreds().apiKey).toBeUndefined();
+    // the same door on the new routes: no token, another session's token, a foreign origin
+    expect((await call(bots, 'GET', '/api/state', { token: null })).status).toBe(401);
+    expect((await call(bots, 'POST', '/api/bots/names', { token: tokenOf(keys), body: { names: [] } })).status).toBe(401);
+    expect((await call(bots, 'POST', '/api/bots/names', { body: { names: [] }, headers: { Origin: 'https://example.com' } })).status).toBe(403);
+    // what the bot page is told: what to show first (as names, nothing else), the accounts by their ends — no key, no store, no path
+    const state = (await call(bots, 'GET', '/api/state')).json;
+    expect(state.preselect).toEqual({ bot: 'grid-btc', strategy: 'DEMO_GRID' });
+    expect(Object.keys(state).sort()).toEqual(['bots', 'exchanges', 'expiresAt', 'preselect', 'strategies', 'version']);
+    expect((await call(bots, 'POST', '/api/bots/names', { body: { names: ['COIN', 'BYBIT_API_KEY', 'GRVT_ENV'] } })).json).toMatchObject({ settings: ['COIN'], leftOut: ['BYBIT_API_KEY'], environment: ['GRVT_ENV'], slots: ['bybit'] });
+    // without the bot program nothing is saved
+    expect((await call(bots, 'POST', '/api/bots/save', { body: { name: 'b1', create: true, strategy: 'DEMO', accounts: {}, settings: {} } })).json.message).toMatch(/bot program is not installed/);
+    // a sentence is not a strategy name: it is not shown on the page
+    expect((await call(await start({ kind: 'bots', strategy: 'type your key here' }), 'GET', '/api/state')).json.preselect).toEqual({});
+    await call(bots, 'POST', '/api/finish', { body: {} });
+    expect(await bots.done).toEqual({ reason: 'finished', changes: [], bots: [] });
+  });
+
   it('stores what was typed and never sends a stored value back', async () => {
     const s = await start();
     const before = (await call(s, 'GET', '/api/profile?exchange=okx&profile=default')).json.status;

@@ -6,11 +6,12 @@ import { action, parseInteger, readCommand, readInputFile, writeCommand } from '
 import { ActionableError } from '../core/errors';
 import { isJson, output, toJson, type OutputOptions } from '../core/output';
 import type { ExchangeModule } from '../core/types';
-import { isAccountVariable, isReservedVariable, normalizeStrategyId, runtimeExchanges, searchStrategies, SECRET_LIKE, type BotCatalog, type StrategyInfo } from '../bot/catalog';
+import { isAccountVariable, isEnvironmentVariable, isReservedVariable, normalizeStrategyId, runtimeExchanges, searchStrategies, type BotCatalog, type StrategyInfo } from '../bot/catalog';
 import { botStatus, networkWarning, reachableFromNetwork, readRun, showableLog, startBot, stopBot, writeSettingsFile, type BotStatus } from '../bot/launch';
 import { botDir, ensurePrivateDir, runtimeRoot, validateBotName } from '../bot/paths';
+import { startPending } from '../bot/forms';
 import { parseDotEnv } from './profiles';
-import { accountChoices, describeStrategy, planBot, resolveStrategy, summarizeStrategy, type BotPlan } from '../bot/plan';
+import { accountChoices, describeStrategy, isCredentialName, looksSecret, planBot, resolveStrategy, summarizeStrategy, type BotPlan } from '../bot/plan';
 import {
   currentRuntime,
   fetchRelease,
@@ -167,7 +168,7 @@ export function settingsFromFile(text: string): { strategy?: string; settings: R
   let strategy: string | undefined;
   for (const { name, value } of parseDotEnv(text)) {
     if (name === 'TRADING_TYPE') strategy = value;
-    else if (isAccountVariable(name) || SECRET_LIKE.test(name) || /(^|_)(KEYS?|TOKENS?|PK|SK)(_|$)/i.test(name)) leftOut.push(/^[A-Z][A-Z0-9_]{0,63}$/.test(name) ? name : '(a name that is not a setting name)');
+    else if (isAccountVariable(name) || isEnvironmentVariable(name) || isCredentialName(name, EXCHANGES) || looksSecret(name)) leftOut.push(/^[A-Z][A-Z0-9_]{0,63}$/.test(name) ? name : '(a name that is not a setting name)');
     else if (isReservedVariable(name) || value === '') continue; // set by 2oolkit itself (port, updates), or empty
     else settings[name] = value;
   }
@@ -188,6 +189,11 @@ function startNote(strategy: StrategyInfo): string | undefined {
 export function settingChanges(before: Record<string, string>, after: Record<string, string>): { set: Record<string, string>; removed: string[] } {
   const set = Object.fromEntries(Object.entries(after).filter(([name, value]) => before[name] !== value));
   return { set, removed: Object.keys(before).filter((name) => !(name in after)) };
+}
+
+/** A start that waits for a download uses the bot as it was when the start was asked for: until it runs, nothing of it is changed. */
+function assertNotStarting(name: string): void {
+  if (startPending(name)) throw new ActionableError(`bot ${name} is being started (a newer bot program is downloaded first)`, `change or remove it when it runs: 2oolkit bot status ${name}`);
 }
 
 const otherStrategy = (def: BotDefinition, given: string) =>
@@ -538,6 +544,7 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
     .action(
       action(async (name: string) => {
         const def = loadBot(name);
+        assertNotStarting(name);
         const { catalog, bots } = context();
         if (!process.stdin.isTTY || !process.stdout.isTTY) throw new ActionableError('bot edit opens an editor and needs a terminal', `without one: 2oolkit bot set ${name} --set NAME=VALUE, or --settings-file <setting.env>`);
         const editor = process.env.VISUAL || process.env.EDITOR || (process.platform === 'win32' ? 'notepad' : 'vi');
@@ -607,6 +614,7 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
     .action(
       action((name: string, opts: WriteOpts & { set?: Record<string, string>; unset?: string[]; account?: Record<string, string>; settingsFile?: string }) => {
         const def = loadBot(name);
+        assertNotStarting(name);
         const { runtime, catalog, bots } = context();
         if (!opts.set && !opts.unset && !opts.account && !opts.settingsFile) throw new ActionableError('nothing to change', `give --set NAME=VALUE, --unset NAME, --settings-file <setting.env> or --account <slot>=<profile> — or edit them: 2oolkit bot edit ${name}`);
         const fromFile = opts.settingsFile ? settingsFromFile(readInputFile(opts.settingsFile, '--settings-file')) : undefined;
@@ -683,6 +691,7 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
     .action(
       action((name: string, opts: WriteOpts) => {
         const def = loadBot(name);
+        assertNotStarting(name);
         const status = botStatus(name);
         if (status.state === 'running') throw new ActionableError(`bot ${name} is running`, `stop it first: 2oolkit bot stop ${name} --yes`);
         if (!opts.yes) return preview(opts, { action: 'bot.remove', bot: statusRow(def, status), note: 'its logs and the files the strategy wrote (trade records, state) are deleted too' });

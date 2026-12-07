@@ -11,7 +11,7 @@
  * The page starts and stops nothing.
  *
  * Kept as a raw string so the script reaches the browser byte for byte: it must not contain a backtick or a
- * dollar-brace sequence. `bot-page.test.ts` compiles the script and checks that.
+ * dollar-brace sequence. `forms.test.ts` compiles the script and checks that.
  */
 const PAGE = String.raw`<!doctype html>
 <html lang="en">
@@ -59,6 +59,7 @@ button:disabled { opacity:.55; cursor:default; }
 .line { display:flex; gap:8px; align-items:center; margin-bottom:6px; }
 .line > * { flex:1 1 0; min-width:0; }
 .line .eq { flex:0 0 auto; color:var(--muted); }
+.line .slot { flex:0 0 auto; font-size:12px; font-weight:600; padding:1px 7px; border:1px solid var(--line); border-radius:999px; color:var(--muted); }
 .line input.key { flex:0 1 42%; font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:13px; }
 .hint { color:var(--muted); font-size:13px; margin:6px 0 0; overflow-wrap:anywhere; }
 details { margin-top:14px; }
@@ -128,7 +129,7 @@ code { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:13p
       none: '봇 프로그램이 아직 설치되지 않았습니다. 터미널에서 2oolkit bot install --yes 를 실행하거나, AI 도구에 "봇 프로그램 설치해줘"라고 한 뒤 다시 열어 주세요.',
       bots: '봇 목록', runtime: '봇 프로그램 {v}', add_bot: '+ 새 봇 만들기',
       start_hint: '시작과 정지는 AI 도구에 말하거나(예: "{name} 시작해줘") 터미널에서 합니다: 2oolkit bot start {name} --yes',
-      state_running: '실행 중', state_stopped: '정지됨', state_exited: '종료됨', state_new: '시작 전',
+      state_running: '실행 중', state_stopped: '정지됨', state_exited: '종료됨', state_new: '시작 전', state_starting: '시작 준비 중',
       edit: '수정', close: '닫기', copy: '복제', remove: '삭제',
       name: '봇 이름', name_hint: '예: grid-btc (영문 소문자, 숫자, -, _)',
       strategy: '전략 (TRADING_TYPE)', strategy_hint: '봇 프로그램의 전략 이름',
@@ -137,6 +138,7 @@ code { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:13p
       settings: '설정', add_setting: '+ 설정 추가', setting_name: '이름 (예: TRADING_MARGIN)', setting_value: '값',
       paste: 'setting.env 내용 붙여 넣어 채우기', paste_hint: '쓰던 setting.env 내용을 그대로 붙여 넣으세요. 키가 들어 있어도 됩니다: 키 줄은 이 화면 밖으로 나가지 않고 버려집니다.',
       paste_apply: '채우기', pasted: '채웠습니다: 설정 {n}개', pasted_left: '가져오지 않은 줄: {names} (키는 계정에서 가져옵니다)', pasted_none: '설정으로 쓸 줄을 찾지 못했습니다.',
+      pasted_env: '환경을 정하는 줄({names})은 가져오지 않았습니다. 환경은 계정에서 정해집니다: 테스트넷·데모용 파일이라면 그 환경으로 등록한 계정을 직접 골라 주세요.',
       save: '저장', saving: '저장 중…', cancel: '취소', finish: '완료', finished: '완료했습니다. 이 창은 닫아도 됩니다.',
       created: '{name} 봇을 만들었습니다.', changed: '{name} 봇의 설정을 저장했습니다.', removed: '{name} 봇을 삭제했습니다.',
       running_note: '실행 중인 봇은 다음 확인 시점에 새 설정을 읽습니다. 계정을 바꿨다면 다시 시작해야 적용됩니다.',
@@ -144,7 +146,6 @@ code { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:13p
       remove_confirm: '{name} 봇을 삭제할까요? 설정, 로그, 봇이 남긴 파일이 함께 지워집니다.',
       too_many: '{exchange} 계정은 한 봇에 둘까지 쓸 수 있습니다.',
       need_account: '계정 줄마다 거래소와 계정을 골라 주세요.',
-      copy_name: '{name}-2',
       expires: '이 화면은 약 {n}분 뒤 만료됩니다.',
       expired: '이 화면은 만료됐거나 이미 닫혔습니다. AI 도구에 다시 "봇 설정 화면 열어줘"라고 하거나, 터미널에서 2oolkit bot setup 을 실행해 주세요.',
       error: '문제가 생겼습니다: {message}'
@@ -155,7 +156,7 @@ code { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:13p
       none: 'The bot program is not installed yet. Run 2oolkit bot install --yes in a terminal, or ask your AI tool to install it, then open this page again.',
       bots: 'Bots', runtime: 'bot program {v}', add_bot: '+ New bot',
       start_hint: 'Starting and stopping is done by telling your AI tool ("start {name}") or in a terminal: 2oolkit bot start {name} --yes',
-      state_running: 'running', state_stopped: 'stopped', state_exited: 'ended', state_new: 'not started',
+      state_running: 'running', state_stopped: 'stopped', state_exited: 'ended', state_new: 'not started', state_starting: 'starting',
       edit: 'Edit', close: 'Close', copy: 'Copy', remove: 'Delete',
       name: 'Bot name', name_hint: 'e.g. grid-btc (lowercase letters, digits, - and _)',
       strategy: 'Strategy (TRADING_TYPE)', strategy_hint: 'the name of a strategy of the bot program',
@@ -164,6 +165,7 @@ code { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:13p
       settings: 'Settings', add_setting: '+ Add a setting', setting_name: 'name (e.g. TRADING_MARGIN)', setting_value: 'value',
       paste: 'Fill in from a pasted setting.env', paste_hint: 'Paste the setting.env you already use, keys and all: lines that hold keys are dropped here and never leave this page.',
       paste_apply: 'Fill in', pasted: 'Filled in: {n} settings', pasted_left: 'Lines not taken: {names} (keys come from the account)', pasted_none: 'No line that is a setting was found.',
+      pasted_env: 'The lines that choose an environment ({names}) were not taken. The environment comes from the account: if this file is for a testnet or demo, choose an account registered for it yourself.',
       save: 'Save', saving: 'Saving…', cancel: 'Cancel', finish: 'Done', finished: 'Done. You can close this window.',
       created: 'Bot {name} was created.', changed: 'The settings of bot {name} were saved.', removed: 'Bot {name} was deleted.',
       running_note: 'A running bot reads the new settings at its next checkpoint. A changed account takes effect after a restart.',
@@ -171,7 +173,6 @@ code { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:13p
       remove_confirm: 'Delete bot {name}? Its settings, its logs and the files it wrote are deleted too.',
       too_many: 'A bot can use two {exchange} accounts at most.',
       need_account: 'Choose an exchange and an account in every account line.',
-      copy_name: '{name}-2',
       expires: 'This page closes in about {n} min.',
       expired: 'This page has expired or was already closed. Ask your AI tool to open the bot settings again, or run 2oolkit bot setup in a terminal.',
       error: 'Something went wrong: {message}'
@@ -212,6 +213,7 @@ code { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:13p
 
   function final(message) {
     closed = true;
+    $('paste-text').value = ''; // nothing pasted stays behind in a page that is done
     try { sessionStorage.removeItem('2oolkit.bots'); } catch (e) { /* nothing to clear */ }
     $('app').classList.add('hidden');
     $('lead').classList.add('hidden');
@@ -229,7 +231,11 @@ code { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:13p
     return fetch(path, options).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (data) {
         if (res.status === 401) { final(t('expired')); throw new Error('expired'); }
-        if (!res.ok) throw new Error(data.message || ('HTTP ' + res.status));
+        if (!res.ok) {
+          var problem = new Error(data.message || ('HTTP ' + res.status));
+          problem.status = res.status;
+          throw problem;
+        }
         if (data.expiresAt) expiresAt = data.expiresAt;
         return data;
       });
@@ -260,7 +266,41 @@ code { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:13p
   }
 
   // ---- the editor's rows
-  function accountRow(row) {
+  // Which account variable set a row fills: one account of an exchange is "<exchange>"; two are "<exchange>-a" and
+  // "<exchange>-b". A row keeps the slot it was read with (a bot's B account stays B whatever is added or removed);
+  // a new row takes what is free. Returns the slot of every row, or null when an exchange has more than two.
+  function slotsOf(rows) {
+    var groups = {};
+    rows.forEach(function (r, i) { if (r.exchange) (groups[r.exchange] = groups[r.exchange] || []).push(i); });
+    var out = rows.map(function () { return ''; });
+    var fits = true;
+    Object.keys(groups).forEach(function (x) {
+      var at = groups[x];
+      if (at.length > 2) { fits = false; return; }
+      if (at.length === 1) {
+        var own = rows[at[0]].slot;
+        out[at[0]] = own === x || own === x + '-a' || own === x + '-b' ? own : x;
+        return;
+      }
+      var free = [x + '-a', x + '-b'];
+      at.forEach(function (i) { var k = free.indexOf(rows[i].slot); if (k >= 0) { out[i] = rows[i].slot; free.splice(k, 1); } });
+      at.forEach(function (i) { if (!out[i]) out[i] = free.shift(); });
+    });
+    return fits ? out : null;
+  }
+  function readyAccounts(exchange) {
+    var x = exchangeOf(exchange);
+    return x ? x.accounts.filter(function (a) { return a.ready; }) : [];
+  }
+  // The one account an exchange has needs no choosing — when the person has just picked the exchange for the only
+  // row of it. Never for a row that already names an account, and never again on a later redraw.
+  function chooseOnly(row) {
+    var ready = readyAccounts(row.exchange);
+    var rowsOfIt = edit.accounts.filter(function (r) { return r.exchange === row.exchange; }).length;
+    if (!row.profile && ready.length === 1 && rowsOfIt === 1) row.profile = ready[0].profile;
+  }
+
+  function accountRow(row, slot) {
     var line = el('div', 'line');
     var ex = el('select');
     var first = el('option', '', t('pick_exchange'));
@@ -279,6 +319,7 @@ code { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:13p
       var none = el('option', '', !x ? t('pick_account') : x.accounts.length ? t('pick_account') : t('no_account'));
       none.value = '';
       acct.appendChild(none);
+      var listed = false;
       (x ? x.accounts : []).forEach(function (a) {
         var parts = [profileLabel(a.profile)];
         if (a.keyId) parts.push(a.keyId);
@@ -287,16 +328,25 @@ code { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:13p
         if (others.length) parts.push(t('used_by', { bots: others.join(', ') }));
         var o = el('option', '', parts.join(' · '));
         o.value = a.profile;
-        o.disabled = !a.ready;
+        // an account whose keys are missing cannot be chosen — but the one a bot is bound to stays shown as it is
+        o.disabled = !a.ready && a.profile !== row.profile;
+        if (a.profile === row.profile) listed = true;
         acct.appendChild(o);
       });
-      var ready = x ? x.accounts.filter(function (a) { return a.ready; }) : [];
-      // the one account an exchange has needs no choosing
-      if (!row.profile && ready.length === 1) row.profile = ready[0].profile;
-      acct.value = row.profile && ready.some(function (a) { return a.profile === row.profile; }) ? row.profile : '';
-      row.profile = acct.value;
+      if (row.profile && !listed) { // the account a bot names is gone from this computer: said, not replaced
+        var gone = el('option', '', profileLabel(row.profile) + ' · ' + t('not_ready'));
+        gone.value = row.profile;
+        acct.appendChild(gone);
+      }
+      acct.value = row.profile || '';
     }
-    ex.addEventListener('change', function () { row.exchange = ex.value; row.profile = ''; fill(); });
+    ex.addEventListener('change', function () {
+      row.exchange = ex.value;
+      row.profile = '';
+      row.slot = '';
+      chooseOnly(row);
+      renderEditor();
+    });
     acct.addEventListener('change', function () { row.profile = acct.value; });
     fill();
     var del = el('button', '', '×');
@@ -304,6 +354,12 @@ code { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:13p
     del.setAttribute('aria-label', t('remove'));
     del.addEventListener('click', function () { edit.accounts.splice(edit.accounts.indexOf(row), 1); renderEditor(); });
     line.appendChild(ex);
+    var which = /-([ab])$/.exec(slot || '');
+    if (which) {
+      var tag = el('span', 'slot', which[1].toUpperCase());
+      tag.title = slot;
+      line.appendChild(tag);
+    }
     line.appendChild(acct);
     line.appendChild(del);
     return line;
@@ -347,7 +403,8 @@ code { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:13p
     $('bot-strategy').value = edit.strategy;
     var accounts = $('account-rows');
     accounts.textContent = '';
-    edit.accounts.forEach(function (row) { accounts.appendChild(accountRow(row)); });
+    var slots = slotsOf(edit.accounts) || [];
+    edit.accounts.forEach(function (row, i) { accounts.appendChild(accountRow(row, slots[i])); });
     var settings = $('setting-rows');
     settings.textContent = '';
     edit.settings.forEach(function (row) { settings.appendChild(settingRow(row)); });
@@ -379,6 +436,9 @@ code { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:13p
         var button = el('button', b[0] === 'remove' ? 'danger' : '', b[1]);
         button.type = 'button';
         button.setAttribute('data-act', b[0]);
+        // a start that is under way uses the bot as it was asked for: until it runs, it is neither changed nor deleted
+        if (bot.state === 'starting' && b[0] !== 'copy') button.setAttribute('data-locked', '1');
+        button.disabled = button.hasAttribute('data-locked');
         button.addEventListener('click', b[2]);
         row.appendChild(button);
       });
@@ -409,14 +469,18 @@ code { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:13p
   function fromBot(bot, copy) {
     var name = bot.name;
     if (copy) {
-      name = t('copy_name', { name: bot.name }).slice(0, 32);
-      for (var i = 3; state.bots.some(function (b) { return b.name === name; }) && i < 100; i++) name = (bot.name + '-' + i).slice(0, 32);
+      var base = bot.name.slice(0, 28);
+      for (var i = 2; i < 100; i++) {
+        name = base + '-' + i;
+        if (!state.bots.some(function (b) { return b.name === name; })) break;
+      }
     }
     return {
       create: copy,
       name: name,
       strategy: bot.strategy,
-      accounts: Object.keys(bot.accounts).sort().map(function (slot) { return { exchange: bot.accounts[slot].exchange, profile: bot.accounts[slot].profile }; }),
+      updatedAt: bot.updatedAt,
+      accounts: Object.keys(bot.accounts).sort().map(function (slot) { return { slot: slot, exchange: bot.accounts[slot].exchange, profile: bot.accounts[slot].profile }; }),
       settings: Object.keys(bot.settings).map(function (k) { return { name: k, value: bot.settings[k] }; })
     };
   }
@@ -433,17 +497,54 @@ code { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:13p
   }
 
   // ---- a pasted setting file: taken apart here; only the names of its lines are sent
+  // Read the way the CLI reads a setting file: NAME=value lines, a value in quotes (which may run over several
+  // lines) without its quotes, a PEM block as one value, a trailing comment dropped. Whatever belongs to a value
+  // never becomes a "name" of its own.
   function parseEnv(text) {
+    var lines = String(text).split(/\r?\n/);
     var out = [];
-    String(text).split(/\r?\n/).forEach(function (line) {
-      var m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(line);
-      if (!m) return;
-      var value = m[2].trim();
-      var quoted = /^(["'])(.*)\1$/.exec(value);
-      value = quoted ? quoted[2] : value.replace(/\s+#.*$/, '').trim();
-      out.push({ name: m[1], value: value });
-    });
+    for (var i = 0; i < lines.length; i++) {
+      var m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$/.exec(lines[i]);
+      if (!m) continue;
+      var rest = m[2].replace(/^\s+/, '');
+      var quote = rest.charAt(0);
+      if (quote === '"' || quote === "'") {
+        var body = rest.slice(1);
+        var collected = '';
+        var value;
+        var j = i;
+        for (;;) {
+          var end = body.indexOf(quote);
+          if (end >= 0) {
+            var after = body.slice(end + 1).trim();
+            if (after === '' || after.charAt(0) === '#') value = collected + body.slice(0, end);
+            break;
+          }
+          collected += body + '\n';
+          j += 1;
+          if (j >= lines.length) break;
+          body = lines[j];
+        }
+        // no closing quote: none of the lines it ran over is read as a line of its own
+        if (value !== undefined) out.push({ name: m[1], value: value, key: j > i || /-----BEGIN /.test(value) });
+        i = j;
+        continue;
+      }
+      if (/^-----BEGIN [A-Z0-9 ]+-----\s*$/.test(rest.trim())) {
+        var k = i + 1;
+        while (k < lines.length && !/^-----END [A-Z0-9 ]+-----$/.test(lines[k].trim())) k += 1;
+        out.push({ name: m[1], value: '', key: true }); // a key: its lines are skipped
+        i = k;
+        continue;
+      }
+      out.push({ name: m[1], value: rest.replace(/\s+#.*$/, '').trim() });
+    }
     return out;
+  }
+  // What is asked of the server is a setting name as people write one — not a scrap of a key that happened to stand
+  // left of an equals sign.
+  function looksLikeName(name) {
+    return name.length <= 64 && (/^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$/.test(name) || /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/.test(name));
   }
 
   function applyPaste() {
@@ -452,7 +553,13 @@ code { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:13p
     // The text holds keys: it is gone from the page before anything else happens, whatever the answer is.
     $('paste-text').value = '';
     var values = {};
-    pairs.forEach(function (p) { values[p.name] = p.value; });
+    var odd = 0;
+    var keys = []; // a value over several lines, or a PEM block: a key whatever its name says — never a setting, never sent
+    pairs.forEach(function (p) {
+      if (!looksLikeName(p.name)) odd += 1;
+      else if (p.key) keys.push(p.name);
+      else values[p.name] = p.value;
+    });
     var target = edit;
     busy(true);
     api('/api/bots/names', { names: Object.keys(values) }).then(function (res) {
@@ -468,12 +575,18 @@ code { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:13p
       });
       res.slots.forEach(function (slot) {
         var exchange = slot.replace(/-[ab]$/, '');
-        var want = /-b$/.test(slot) ? 2 : 1;
-        var have = edit.accounts.filter(function (r) { return r.exchange === exchange; }).length;
-        for (; have < want; have++) edit.accounts.push({ exchange: exchange, profile: '' });
+        if (edit.accounts.some(function (r) { return r.slot === slot || (r.exchange === exchange && !/-[ab]$/.test(slot)); })) return;
+        var row = { slot: slot, exchange: exchange, profile: '' };
+        edit.accounts.push(row);
+        // A file that says which environment it is for leaves the account to the person: the one registered account
+        // may be for another environment than the file was written for.
+        if (!res.environment.length) chooseOnly(row);
       });
       var notes = [taken ? t('pasted', { n: taken }) : t('pasted_none')];
-      if (res.leftOut.length) notes.push(t('pasted_left', { names: res.leftOut.join(', ') }));
+      var left = res.leftOut.concat(keys);
+      if (odd && left.indexOf('(a name that is not a setting name)') < 0) left.push('(a name that is not a setting name)');
+      if (left.length) notes.push(t('pasted_left', { names: left.join(', ') }));
+      if (res.environment.length) notes.push(t('pasted_env', { names: res.environment.join(', ') }));
       $('paste-note').textContent = notes.join(' · ');
       renderEditor();
     }).catch(fail).then(function () { busy(false); });
@@ -481,7 +594,7 @@ code { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:13p
 
   function busy(on) {
     ['save', 'cancel', 'finish', 'add-bot', 'add-account', 'add-setting', 'paste-apply'].forEach(function (id) { $(id).disabled = on; });
-    Array.prototype.forEach.call(document.querySelectorAll('.bot button'), function (b) { b.disabled = on; });
+    Array.prototype.forEach.call(document.querySelectorAll('.bot button, #editor .line button'), function (b) { b.disabled = on || b.hasAttribute('data-locked'); });
     $('save').textContent = on ? t('saving') : t('save');
   }
 
@@ -491,31 +604,41 @@ code { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:13p
     target.name = target.create ? $('bot-name').value.trim() : target.name;
     target.strategy = target.create ? $('bot-strategy').value.trim() : target.strategy;
     if (target.create && !NAME.test(target.name)) { showMessage([{ text: t('name') + ': ' + t('name_hint'), kind: 'bad' }]); $('bot-name').focus(); return; }
-    // one account of an exchange is its slot; two are "<exchange>-a" and "<exchange>-b", in the order they are listed
     var rows = target.accounts.filter(function (r) { return r.exchange || r.profile; });
     if (rows.some(function (r) { return !r.exchange || !r.profile; })) { showMessage([{ text: t('need_account'), kind: 'bad' }]); return; }
-    var counts = {};
-    rows.forEach(function (r) { counts[r.exchange] = (counts[r.exchange] || 0) + 1; });
-    var crowded = Object.keys(counts).filter(function (x) { return counts[x] > 2; })[0];
-    if (crowded) { showMessage([{ text: t('too_many', { exchange: (exchangeOf(crowded) || { name: crowded }).name }), kind: 'bad' }]); return; }
+    var slots = slotsOf(rows);
+    if (!slots) {
+      var counts = {};
+      rows.forEach(function (r) { counts[r.exchange] = (counts[r.exchange] || 0) + 1; });
+      var crowded = Object.keys(counts).filter(function (x) { return counts[x] > 2; })[0];
+      showMessage([{ text: t('too_many', { exchange: (exchangeOf(crowded) || { name: crowded }).name }), kind: 'bad' }]);
+      return;
+    }
     var accounts = {};
-    var seen = {};
-    rows.forEach(function (r) {
-      seen[r.exchange] = (seen[r.exchange] || 0) + 1;
-      accounts[counts[r.exchange] === 1 ? r.exchange : r.exchange + (seen[r.exchange] === 1 ? '-a' : '-b')] = r.profile;
-    });
+    rows.forEach(function (r, i) { accounts[slots[i]] = r.profile; });
     var settings = {};
     target.settings.forEach(function (r) {
       var name = r.name.trim().toUpperCase();
       if (name && r.value.trim() !== '') settings[name] = r.value.trim();
     });
+    $('paste-text').value = ''; // text that was pasted and not used does not stay behind a saved bot
     busy(true);
-    api('/api/bots/save', { name: target.name, create: target.create, strategy: target.strategy, accounts: accounts, settings: settings }).then(function (res) {
+    api('/api/bots/save', { name: target.name, create: target.create, strategy: target.strategy, accounts: accounts, settings: settings, updatedAt: target.updatedAt }).then(function (res) {
       var lines = [{ text: t(res.created ? 'created' : 'changed', { name: res.bot.name }), kind: 'ok' }];
       res.warnings.forEach(function (w) { lines.push({ text: w, kind: 'note' }); });
       lines.push({ text: res.bot.state === 'running' ? t('running_note') : t('start_note', { name: res.bot.name }), kind: 'note' });
       edit = null;
       return api('/api/state').then(function (data) { state = data; render(); showMessage(lines); });
+    }, function (err) {
+      if (err.status !== 409) throw err;
+      // The bot was changed elsewhere meanwhile: it is shown as it is now, and nothing of the old copy is saved over it.
+      return api('/api/state').then(function (data) {
+        state = data;
+        var now = data.bots.filter(function (b) { return b.name === target.name; })[0];
+        edit = now && now.state !== 'starting' ? fromBot(now, false) : null;
+        render();
+        fail(err);
+      });
     }).catch(fail).then(function () { busy(false); });
   }
 
@@ -570,6 +693,7 @@ code { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:13p
     $('bot-name').addEventListener('input', function () { if (edit) edit.name = $('bot-name').value; });
     $('bot-strategy').addEventListener('input', function () { if (edit) edit.strategy = $('bot-strategy').value; });
     $('paste-apply').addEventListener('click', applyPaste);
+    $('paste').addEventListener('toggle', function () { if (!$('paste').open) $('paste-text').value = ''; });
     $('save').addEventListener('click', save);
     $('cancel').addEventListener('click', function () { openEditor(null); });
     $('finish').addEventListener('click', finish);
@@ -583,7 +707,11 @@ code { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:13p
     render();
     tick();
     setInterval(tick, 15000);
-  }).catch(fail);
+  }).catch(function (err) {
+    // nothing is on the screen yet that an error line could appear in
+    if (!state && !closed) final(t('error', { message: err && err.message ? err.message : String(err) }));
+    else fail(err);
+  });
 })();
 </script>
 </body>

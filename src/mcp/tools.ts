@@ -464,7 +464,7 @@ export function createTools(opts: ToolsOptions): ToolDef[] {
       handler: async (args) => {
         const { bot, strategy } = args;
         if (bot !== undefined && bot !== null && bot !== '' && (typeof bot !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,31}$/.test(bot))) return fail('bot must be a bot name: 1-32 lowercase letters, digits, "_" or "-"');
-        if (strategy !== undefined && strategy !== null && strategy !== '' && (typeof strategy !== 'string' || !/^[A-Za-z0-9_ -]{1,64}$/.test(strategy))) return fail('strategy must be a strategy name such as DEMO_GRID');
+        if (strategy !== undefined && strategy !== null && strategy !== '' && (typeof strategy !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(strategy))) return fail('strategy must be a strategy name such as DEMO_GRID');
         const target = { bot: typeof bot === 'string' && bot !== '' ? bot : undefined, strategy: typeof strategy === 'string' && strategy !== '' ? strategy : undefined };
         let opened: { expiresInMinutes: number; pageLoaded: boolean };
         try {

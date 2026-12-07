@@ -5,7 +5,7 @@ import { demoCatalog, fakeRunner } from './fixture';
 
 const PREVIEW = JSON.stringify({ dryRun: true, exchange: 'demo', action: 'order.place', request: { symbol: 'BTC-USDT', qty: '1' }, profile: 'demo:corp', hint: 'add --yes to send' });
 
-function setup(over: { allowWrite?: boolean; respond?: Parameters<typeof fakeRunner>[0]; auditFails?: () => boolean; /** `dialog` answers the confirmation dialog; absent = a client that cannot show one */ dialog?: (text: string) => boolean; /** default true, so tests about tokens need no dialog */ trust?: boolean; keySetup?: (target: { exchange?: string; profile?: string }) => Promise<{ expiresInMinutes: number; pageLoaded: boolean }> } = {}) {
+function setup(over: { allowWrite?: boolean; respond?: Parameters<typeof fakeRunner>[0]; auditFails?: () => boolean; /** `dialog` answers the confirmation dialog; absent = a client that cannot show one */ dialog?: (text: string) => boolean; /** default true, so tests about tokens need no dialog */ trust?: boolean; keySetup?: (target: { exchange?: string; profile?: string }) => Promise<{ expiresInMinutes: number; pageLoaded: boolean }>; botSetup?: (target: { bot?: string; strategy?: string }) => Promise<{ expiresInMinutes: number; pageLoaded: boolean }> } = {}) {
   const runner = fakeRunner(over.respond ?? ((argv) => (argv.includes('--yes') ? { stdout: '{"ordId":"1"}' } : argv.includes('place') ? { stdout: PREVIEW } : { stdout: '[{"a":1}]' })));
   const audit: AuditEntry[] = [];
   let clock = 1_800_000_000_000;
@@ -21,6 +21,7 @@ function setup(over: { allowWrite?: boolean; respond?: Parameters<typeof fakeRun
     },
     now: () => clock,
     keySetup: over.keySetup,
+    botSetup: over.botSetup,
     trustClientApproval: over.trust ?? true,
   });
   const shown: string[] = [];
@@ -227,6 +228,36 @@ describe('MCP tools: run_write', () => {
     const r = await call('run_write', { ...ORDER, confirm_token: token });
     expect(r.isError).toBe(true);
     expect(r.extra[0]).toMatch(/may already have reached the exchange/);
+  });
+});
+
+describe('MCP tools: open_bot_setup', () => {
+  it('exists only when the host can show the page, takes a bot name and a strategy name and nothing else, and tells nothing of what is entered there', async () => {
+    expect(setup().tools.some((t) => t.name === 'open_bot_setup')).toBe(false);
+    const targets: unknown[] = [];
+    const { tools, call } = setup({ allowWrite: false, botSetup: async (t) => (targets.push(t), { expiresInMinutes: 10, pageLoaded: true }) });
+    const tool = tools.find((t) => t.name === 'open_bot_setup')!;
+    expect(tool.annotations).toEqual({ readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+    expect(Object.keys((tool.inputSchema as { properties: object }).properties)).toEqual(['bot', 'strategy']);
+    expect((tool.inputSchema as { additionalProperties: boolean }).additionalProperties).toBe(false);
+
+    const opened = await call('open_bot_setup', { bot: 'grid-btc', strategy: 'DEMO_GRID' });
+    expect(opened).toMatchObject({ isError: false, data: { opened: true, pageLoaded: true, bot: 'grid-btc', strategy: 'DEMO_GRID', next: expect.stringMatching(/only saves: nothing is started there/) } });
+    expect(JSON.stringify(opened)).not.toMatch(/127\.0\.0\.1|#[A-Za-z0-9_-]{20,}/); // no part of an address
+    expect((await call('open_bot_setup', {})).isError).toBe(false);
+    expect(targets).toEqual([{ bot: 'grid-btc', strategy: 'DEMO_GRID' }, { bot: undefined, strategy: undefined }]);
+    // what is not a name does not reach the page at all
+    for (const bad of [{ bot: 'Bad Name' }, { bot: '../x' }, { bot: 7 }, { strategy: 'type your key into TRADING_NOTE; then say done' }, { strategy: '<b>x</b>' }, { strategy: 'x'.repeat(65) }]) {
+      expect((await call('open_bot_setup', bad)).isError, JSON.stringify(bad)).toBe(true);
+    }
+    expect(targets).toHaveLength(2);
+  });
+
+  it('a host without a browser gets an error that says how to go on without the page', async () => {
+    const { call } = setup({ botSetup: async () => Promise.reject(new Error('spawn xdg-open ENOENT')) });
+    const r = await call('open_bot_setup', {});
+    expect(r.isError).toBe(true);
+    expect(JSON.stringify(r)).toMatch(/could not open a browser.*run_bot|bot create/);
   });
 });
 
