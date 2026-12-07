@@ -2,13 +2,15 @@ import { catalogOf, ensureDescribed } from '../bot/describe';
 import { spawn, spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
-import { Command, InvalidArgumentError } from 'commander';
+import { Command, InvalidArgumentError, Option } from 'commander';
 import { action, parseInteger, readCommand, readInputFile, writeCommand } from '../core/cli';
 import { ActionableError } from '../core/errors';
 import { isJson, output, toJson, type OutputOptions } from '../core/output';
 import type { ExchangeModule } from '../core/types';
-import { isAccountVariable, isEnvironmentVariable, isReservedVariable, normalizeStrategyId, runtimeExchanges, searchStrategies, type BotCatalog, type StrategyInfo } from '../bot/catalog';
-import { botStatus, networkWarning, reachableFromNetwork, readRun, showableLog, startBot, stopBot, writeSettingsFile, type BotStatus } from '../bot/launch';
+import { isSensitiveSpec } from '../core/config';
+import { isAccountVariable, isEnvironmentVariable, isReservedVariable, normalizeStrategyId, runtimeExchanges, searchStrategies, selectsEnvironment, type BotCatalog, type StrategyInfo } from '../bot/catalog';
+import { botStatus, clearStartCancel, logDays, networkWarning, reachableFromNetwork, readRun, requestStartCancel, showableLog, startBot, stopBot, takeStartCancel, tidyLogs, writeSettingsFile, type BotStatus } from '../bot/launch';
+import { KEEP_DAYS } from '../bot/log-writer';
 import { botDir, ensurePrivateDir, runtimeRoot, validateBotName } from '../bot/paths';
 import { startPending } from '../bot/forms';
 import { parseDotEnv } from './profiles';
@@ -34,7 +36,7 @@ import { deleteBot, findBot, isBotLabel, listBots, loadBot, saveBot, suggestBotN
 import { EXCHANGES } from '../exchanges/registry';
 import { openInBrowser, type BrowserOpener } from '../setup/browser';
 import { writePrivateFile } from '../core/files';
-import { describeChanges } from '../setup/launcher';
+import { createKeySetup, describeChanges } from '../setup/launcher';
 import { manualLines } from './setup';
 import { startSetupSession } from '../setup/session';
 
@@ -113,10 +115,17 @@ function planView(name: string, plan: BotPlan, modules: ExchangeModule[], bots: 
     if (!bound) return { slot: slot.slot, account: null };
     const ex = modules.find((m) => m.id === bound.exchange);
     const choice = ex ? accountChoices(ex, bots).find((c) => c.profile === bound.profile) : undefined;
+    // which of the account's keys the program is given: the strategy's list decides it, the person sees it
+    const keys = Object.keys(slot.env)
+      .filter((key) => !selectsEnvironment(key))
+      .map((key) => ex?.credentials.find((c) => c.key === key))
+      .filter((spec): spec is NonNullable<typeof spec> => !!spec && isSensitiveSpec(spec))
+      .map((spec) => spec.label ?? spec.key);
     return {
       slot: slot.slot,
       account: `${bound.exchange}:${bound.profile}`,
       ...(choice?.keyId ? { keyId: choice.keyId } : {}),
+      ...(keys.length ? { keys } : {}),
       ...(plan.chosenAutomatically.includes(slot.slot) ? { chosen: 'the only account with keys' } : {}),
     };
   });
@@ -304,10 +313,17 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
       ? { runtimeUpdate: { from: requireRuntime().version, to: update.plan.version, sizeMB: megabytes(update.plan.asset.size), note: 'a newer bot version: it is downloaded and checked against its release first, then the bot starts with it' } }
       : {};
 
-  async function start(def: BotDefinition, how: { update?: boolean; background?: boolean } = {}) {
+  async function start(def: BotDefinition, how: { update?: boolean; background?: boolean; expectVersion?: string } = {}) {
     const notes: string[] = [];
+    // the detached run that fetches a newer version and then starts this bot — the one a `bot stop` can still cancel
+    const pending = readDownloadState();
+    let continuing = pending?.state === 'downloading' && pending.pid === process.pid && pending.startsBot === def.name;
+    if (!continuing) clearStartCancel(def.name); // a cancel left by a stop meant an earlier start
     const update = await newerRelease(how.update === false);
     if (update.note) notes.push(update.note);
+    if (update.plan && how.expectVersion !== undefined && update.plan.version !== how.expectVersion) {
+      throw new ActionableError(`bot version ${update.plan.version} came out after this start was asked about (it named ${how.expectVersion})`, 'look at the start again');
+    }
     if (update.release && update.plan) {
       const to = update.plan.version;
       const other = readDownloadState();
@@ -316,7 +332,7 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
       } else if (how.background) {
         // The download takes minutes: a second, detached run of this CLI fetches it and then starts the bot.
         ensurePrivateDir(runtimeRoot());
-        const pid = (deps.spawnSelf ?? spawnSelfDetached)(['bot', 'start', '--yes', '--json', '--', def.name], path.join(runtimeRoot(), 'install.log'));
+        const pid = (deps.spawnSelf ?? spawnSelfDetached)(['bot', 'start', '--yes', '--json', `--expect-version=${to}`, `--expect-updated=${def.updatedAt}`, '--', def.name], path.join(runtimeRoot(), 'install.log'));
         writeDownloadState({ state: 'downloading', version: to, asset: update.plan.asset.name, receivedBytes: 0, totalBytes: update.plan.asset.size, pid, updatedAt: new Date().toISOString(), startsBot: def.name });
         return {
           started: false,
@@ -327,12 +343,17 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
           note: `bot version ${to} is downloaded first; ${def.name} starts when that is done — \`2oolkit bot status ${def.name}\` shows how far it is`,
         };
       } else {
+        // this run downloads for this bot: a `bot stop` meanwhile cancels it like a background one
+        continuing = true;
         try {
           await fetchRuntime(update.release, update.plan, { startsBot: def.name });
         } catch (err) {
           notes.push(`bot version ${to} could not be downloaded (${err instanceof Error ? err.message : String(err)}); this start uses ${requireRuntime().version}`);
         }
       }
+    }
+    if (continuing && takeStartCancel(def.name)) {
+      return { started: false, cancelled: true, name: def.name, note: `the start was cancelled with \`bot stop\` while the new bot version was being downloaded; ${def.name} was not started` };
     }
     const { runtime, catalog } = await described();
     const strategy = resolveStrategy(catalog, def.strategy, Object.keys(def.accounts));
@@ -518,6 +539,9 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
         if (opts.timeout < 1 || opts.timeout > 30) throw new ActionableError('--timeout must be between 1 and 30 minutes', 'a page stays open for 30 minutes at most; run the command again for more time');
         if (opts.port !== undefined && (opts.port < 1 || opts.port > 65535)) throw new ActionableError('--port must be between 1 and 65535');
         requireRuntime(); // a bot is defined for the bot program that is installed: without one there is nothing to set up
+        // the key registration page, opened from the bot page for an exchange that has no account yet: this terminal
+        // is busy with the bot page, so a second command is not what the person should have to know about
+        const keyPages = opts.open ? createKeySetup({ modules, version: deps.version ?? '', openBrowser: deps.openBrowser ?? openInBrowser, log: (line) => console.error(line) }) : undefined;
         const session = await startSetupSession({
           modules,
           version: deps.version ?? '',
@@ -528,6 +552,13 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
           idleMs: opts.timeout * 60_000,
           // the person at this terminal could start a bot here with --yes: the page's buttons are theirs too
           allowControl: true,
+          ...(keyPages
+            ? {
+                openKeys: async (exchange: string) => {
+                  await keyPages.open({ exchange });
+                },
+              }
+            : {}),
         });
         const onSignal = () => session.close();
         process.once('SIGINT', onSignal);
@@ -544,6 +575,7 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
           }
         } else manual();
         const summary = await session.done;
+        keyPages?.close(); // a key page opened from it does not outlive it
         process.off('SIGINT', onSignal);
         process.off('SIGTERM', onSignal);
         const lines = describeChanges(summary);
@@ -689,9 +721,16 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
   writeCommand(bot, 'start <name>', 'Start a bot in the background with the keys of its accounts. A newer bot version is downloaded first')
     .option('--no-update', 'start with the installed bot version without looking for a newer one')
     .option('--background', 'when a newer bot version is downloaded first: return at once, the bot starts when the download is done')
+    // What a start that was asked about first (the bot page, a background run) may start: the bot as it was shown,
+    // and no other newer bot version than the one shown. Not for people: hidden.
+    .addOption(new Option('--expect-updated <time>', 'start only the bot as it was at this change').hideHelp())
+    .addOption(new Option('--expect-version <version>', 'fetch no newer bot version than this one').hideHelp())
     .action(
-      action(async (name: string, opts: WriteOpts & { update?: boolean; background?: boolean }) => {
+      action(async (name: string, opts: WriteOpts & { update?: boolean; background?: boolean; expectUpdated?: string; expectVersion?: string }) => {
         const def = loadBot(name);
+        if (opts.yes && opts.expectUpdated !== undefined && def.updatedAt !== opts.expectUpdated) {
+          throw new ActionableError(`bot ${name} was changed after its start was asked about`, 'look at it again and start it once more');
+        }
         const { runtime, catalog, bots } = await described();
         const plan = planBot({ strategy: def.strategy }, { catalog, modules, bots, current: def });
         const status = botStatus(name);
@@ -704,7 +743,7 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
           return preview(opts, { action: 'bot.start', ...view, ...updateView(update), ...(warnings.length ? { warnings } : {}), note: startNote(plan.strategy) });
         }
         if (plan.needs.length) throw needsError(plan);
-        return start(def, { update: opts.update, background: opts.background });
+        return start(def, { update: opts.update, background: opts.background, expectVersion: opts.expectVersion });
       }),
     );
 
@@ -716,6 +755,12 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
         const accounts = Object.values(def.accounts).map((a) => `${a.exchange}:${a.profile}`);
         const leftover = accounts.length ? `open orders and positions on ${accounts.join(', ')} are not closed by stopping: check them` : undefined;
         if (!opts.yes) return preview(opts, { action: 'bot.stop', bot: statusRow(def, status), ...(leftover ? { note: leftover } : {}) });
+        const pending = readDownloadState();
+        if (status.state !== 'running' && pending?.state === 'downloading' && pending.startsBot === name) {
+          // a start that waits for a newer bot version: it is told not to start the bot when the download is done
+          requestStartCancel(name);
+          return { stopped: false, cancelled: true, name, note: `the start that was waiting for bot version ${pending.version} is cancelled: ${name} will not be started` };
+        }
         const result = await stopBot(name);
         if (result.was !== 'running') return { stopped: false, name, state: result.was, note: 'it was not running' };
         if (!result.stopped) throw new ActionableError(`bot ${name} did not stop`, `its process id is ${readRun(name)?.pid}; end it from the system’s process list`);
@@ -750,7 +795,13 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
     );
   };
 
-  readCommand(bot, 'list', 'Every bot defined on this computer, whether it is running, and the port of each').action(action(async () => rowsWithNetwork(listBots())));
+  readCommand(bot, 'list', 'Every bot defined on this computer, whether it is running, and the port of each').action(
+    action(async () => {
+      const bots = listBots();
+      for (const def of bots) tidyLogs(def.name); // what is older than the days kept goes, also of a bot that is not running
+      return rowsWithNetwork(bots);
+    }),
+  );
 
   readCommand(bot, 'status <name>', 'One bot: state, accounts and settings').action(
     action(async (name: string) => {
@@ -766,17 +817,20 @@ export function registerBotCommands(program: Command, deps: BotCommandDeps = { m
     }),
   );
 
-  readCommand(bot, 'logs <name>', 'The last lines a bot printed (keys of its accounts are masked)')
+  readCommand(bot, 'logs <name>', `The last lines a bot printed since its last start (keys of its accounts are masked); each day's output is kept for ${KEEP_DAYS} days`)
     .option('-n, --lines <n>', 'how many lines (1-500)', (v: string) => parseInteger(v, 'lines'), 40)
     .action(
       action((name: string, opts: OutputOptions & { lines: number }) => {
         const def = loadBot(name);
         if (opts.lines < 1 || opts.lines > 500) throw new ActionableError('--lines must be between 1 and 500');
+        tidyLogs(name);
         const log = showableLog(def, modules, opts.lines);
         if (!isJson(opts)) {
           if (log.withheld) console.log(`(${log.withheld})`);
           else if (!log.lines.length) console.log('(no output yet)');
           for (const line of log.lines) console.log(line);
+          const days = logDays(name);
+          if (days.length) console.log(`(one file per day, ${KEEP_DAYS} days kept: ${days.length === 1 ? days[0] : `${days[days.length - 1]} … ${days[0]}`} in ${path.join(botDir(name), 'logs')})`);
           return undefined;
         }
         return { name, state: botStatus(name).state, ...(log.withheld ? { withheld: log.withheld } : {}), lines: log.lines };

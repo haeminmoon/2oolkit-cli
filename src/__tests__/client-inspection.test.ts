@@ -3,6 +3,11 @@ import bs58 from 'bs58';
 import nacl from 'tweetnacl';
 import { describe, expect, it } from 'vitest';
 import * as lib from '../lib';
+import { deriveApiKeyPair } from '../exchanges/arcus/signing';
+import { GrvtWsClient } from '../exchanges/grvt/ws';
+import { MemoryTokenStore as KiwoomMemoryStore } from '../exchanges/kiwoom/token';
+import { PacificaWsClient } from '../exchanges/pacifica/ws';
+import { MemoryTokenStore as TossMemoryStore, TossTokenManager } from '../exchanges/toss/token';
 
 /**
  * A program that uses the clients as a library logs objects now and then. Printing a client — `console.log(client)`,
@@ -73,4 +78,51 @@ describe('printing a client does not print its keys', () => {
       for (const secret of secrets) expect(json.includes(secret), `JSON.stringify shows a key of ${name}`).toBe(false);
     });
   }
+});
+
+/**
+ * What a client gets with its keys once it has been used — a bearer token, a session cookie, a secret derived from a
+ * wallet key — is a key as well: printing the client afterwards must not print it either.
+ */
+describe('printing a client after it was used does not print what it got with its keys', () => {
+  const TOKEN = 'made-up-bearer-token-0123456789abcdef';
+  const shows = (x: unknown) => {
+    let json = '';
+    try {
+      json = JSON.stringify(x) ?? '';
+    } catch {
+      json = '';
+    }
+    return `${util.inspect(x, { depth: 8, breakLength: Infinity, maxArrayLength: 100 })}\n${json}`;
+  };
+
+  it('the token stores of the brokerages (Kiwoom, Toss), with a token in them', () => {
+    const kiwoom = new KiwoomMemoryStore();
+    kiwoom.save('x', { token: TOKEN, tokenType: 'Bearer', expiresDt: '20991231000000', expiresAt: 4e12 } as never);
+    const toss = new TossMemoryStore();
+    toss.save({ clientId: 'k', accessToken: TOKEN, tokenType: 'Bearer', expiresAt: 4e12, issuedAt: 0 });
+    for (const store of [kiwoom, toss]) expect(shows(store)).not.toContain(TOKEN);
+    expect(kiwoom.load('x')?.token).toBe(TOKEN); // still there for the code that uses it
+  });
+
+  it('the Toss token manager after it issued a token', async () => {
+    const manager = new TossTokenManager({ clientId: 'k', clientSecret: SECRET, baseUrl: 'https://example.invalid', issue: (async () => ({ access_token: TOKEN, token_type: 'Bearer', expires_in: 3600 })) as never });
+    expect(await manager.getToken()).toBe(TOKEN);
+    expect(shows(manager)).not.toContain(TOKEN);
+    expect(shows(manager)).not.toContain(SECRET);
+  });
+
+  it('WebSocket clients that carry a session cookie or an API key', () => {
+    expect(shows(new GrvtWsClient({ url: 'ws://127.0.0.1:1', headers: { Cookie: `gravity=${TOKEN}` } }))).not.toContain(TOKEN);
+    expect(shows(new PacificaWsClient({ apiKey: TOKEN }))).not.toContain(TOKEN);
+  });
+
+  it('a Backpack broker key, and an Arcus trading secret derived from the wallet key', () => {
+    expect(shows(new L.BackpackClient({ apiKey: 'k', secretKey: BASE64 }, { brokerKey: TOKEN }))).not.toContain(TOKEN);
+    const arcus = new L.ArcusClient({ walletPrivateKey: HEX });
+    const derived = deriveApiKeyPair(HEX).secretKey;
+    expect(arcus.getApiKey()).toMatch(/^[0-9a-f]{64}$/); // the secret was derived
+    expect(shows(arcus)).not.toContain(derived);
+    expect(shows(arcus)).not.toContain(derived.replace(/^0x/, ''));
+  });
 });

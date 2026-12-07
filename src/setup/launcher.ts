@@ -47,8 +47,14 @@ export interface KeySetupOptions {
   start?: (opts: SetupSessionOptions) => Promise<SetupSession>;
   /** How long to wait for the page's first request before reporting that it has not loaded (yet). */
   loadWaitMs?: number;
-  /** Bot page: see `SetupSessionOptions.allowControl`. */
-  allowControl?: boolean;
+  /** Bot page: see `SetupSessionOptions.allowControl`. Asked when each page opens (whether the AI tool can show a dialog is known only then). */
+  allowControl?: boolean | (() => boolean);
+  /** Bot page: see `SetupSessionOptions.approve`. */
+  approve?: SetupSessionOptions['approve'];
+  /** Bot page: see `SetupSessionOptions.controlOff`. Asked when each page opens. */
+  controlOff?: () => SetupSessionOptions['controlOff'];
+  /** Bot page: see `SetupSessionOptions.openKeys`. */
+  openKeys?: SetupSessionOptions['openKeys'];
   /** Bot page: see `SetupSessionOptions.onControl`. */
   onControl?: SetupSessionOptions['onControl'];
 }
@@ -66,7 +72,19 @@ export function createKeySetup(opts: KeySetupOptions): KeySetup {
   const what = opts.kind === 'bots' ? 'bot settings' : 'key registration';
   const openOne = async (target: SetupTarget): Promise<KeySetupResult> => {
     current?.close();
-    const session = await start({ modules: opts.modules, version: opts.version, ...(opts.kind ? { kind: opts.kind } : {}), ...(opts.allowControl ? { allowControl: true } : {}), ...(opts.onControl ? { onControl: opts.onControl } : {}), ...target });
+    const control = typeof opts.allowControl === 'function' ? opts.allowControl() : opts.allowControl === true;
+    const off = control ? undefined : opts.controlOff?.();
+    const session = await start({
+      modules: opts.modules,
+      version: opts.version,
+      ...(opts.kind ? { kind: opts.kind } : {}),
+      ...(control ? { allowControl: true } : {}),
+      ...(control && opts.approve ? { approve: opts.approve } : {}),
+      ...(off ? { controlOff: off } : {}),
+      ...(opts.onControl ? { onControl: opts.onControl } : {}),
+      ...(opts.openKeys ? { openKeys: opts.openKeys } : {}),
+      ...target,
+    });
     current = session;
     void session.done.then((summary) => {
       if (current === session) current = undefined;

@@ -1,7 +1,7 @@
 import { ActionableError } from '../core/errors';
 import type { ExchangeModule } from '../core/types';
 import { isAccountVariable, isEnvironmentVariable, isReservedVariable, runtimeExchanges, runtimeSlotOfVariable, type BotCatalog, type SettingInfo } from './catalog';
-import { botStatus, maskValues, readLog, readRun, writeSettingsFile, type BotState } from './launch';
+import { botStatus, maskValues, readLog, readRun, tidyLogs, writeSettingsFile, type BotState } from './launch';
 import { isValidBotName } from './paths';
 import { accountChoices, isCredentialName, looksSecret, planBot, type AccountChoice } from './plan';
 import { catalogOf as strategiesOf } from './describe';
@@ -98,6 +98,7 @@ const rowOf = (def: BotDefinition): BotRow => ({
 export function describeBots(modules: ExchangeModule[]): BotsState {
   const { runtime, catalog } = catalogOf();
   const bots = listBots();
+  for (const def of bots) tidyLogs(def.name); // output older than the days kept goes, also of a bot that is not running
   // the exchanges the program's own list takes accounts of, and those it takes without a list
   const named = catalog && !catalog.absent ? catalog.strategies.flatMap((s) => s.accounts.map((a) => a.exchange)) : [];
   const exchanges = [...new Set([...runtimeExchanges(), ...named])]

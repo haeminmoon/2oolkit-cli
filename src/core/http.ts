@@ -28,16 +28,22 @@ export const DEFAULT_TIMEOUT_MS = 30_000;
 
 /** Error for any non-2xx response. `body` is the parsed JSON when possible, else the raw text. */
 export class HttpError extends Error {
+  /**
+   * The address without its query: a signed request carries its signature (and some a listen key) there, and an
+   * error object is what a program logs whole.
+   */
+  public readonly url: string;
   constructor(
     public readonly status: number,
     public readonly method: string,
-    public readonly url: string,
+    url: string,
     public readonly body: unknown,
     /** Response headers (Retry-After, rate-limit counters, …). */
     public readonly headers?: Headers,
   ) {
     super(`HTTP ${status} ${method} ${stripQuery(url)}: ${summarize(body)}`);
     this.name = 'HttpError';
+    this.url = stripQuery(url);
   }
 }
 

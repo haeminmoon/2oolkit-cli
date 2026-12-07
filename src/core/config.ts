@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import * as util from 'util';
 import { ActionableError, MissingCredentialsError } from './errors';
 import { rememberSecret } from './redaction';
 import { keychainAccount, markStore, secretBackend, secretDelete, secretGet, secretHas, secretSet, storeMark } from './secrets';
@@ -316,6 +317,11 @@ export function resolveCredentials(exchange: string, specs: CredentialSpec[], pr
       },
     });
   }
+  // Printed or serialised as a whole (a library user's debug line, an error handler that dumps its context), the
+  // object shows which settings it has and the plain ones — never a key, and without fetching one from the store.
+  const shown = () => Object.fromEntries(specs.map((spec) => [spec.key, isSensitiveSpec(spec) ? '[hidden]' : (Object.getOwnPropertyDescriptor(out, spec.key)?.value as string | undefined)]));
+  Object.defineProperty(out, util.inspect.custom, { value: shown, enumerable: false });
+  Object.defineProperty(out, 'toJSON', { value: shown, enumerable: false });
   return out;
 }
 

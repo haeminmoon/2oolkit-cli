@@ -320,16 +320,19 @@ function push(remote, { git, names, blob, extra, baseline }) {
     }
     const who = [];
     const content = [];
+    const known = baseline(() => blob(localSha, BASELINE_FILE).toString('utf8'));
     // an annotated tag has an author of its own
     try {
       if (git('cat-file', '-t', localRef).toString('utf8').trim() === 'tag') {
-        const tagger = /^tagger .*<([^>]*)>/m.exec(git('cat-file', 'tag', localRef).toString('utf8'))?.[1];
+        const tag = git('cat-file', 'tag', localRef).toString('utf8');
+        const tagger = /^tagger .*<([^>]*)>/m.exec(tag)?.[1];
         if (tagger && !allowed.test(tagger)) who.push(`  ${localRef}  tagged as ${domain(tagger)}`);
+        const text = tag.slice(tag.indexOf('\n\n') + 2);
+        for (const f of scanFile('(tag message)', text.replace(/\b[0-9a-f]{40}\b/g, ''), { known, extra })) content.push({ where: localRef, ...f });
       }
     } catch {
       // not a tag object
     }
-    const known = baseline(() => blob(localSha, BASELINE_FILE).toString('utf8'));
     for (const commit of commits) {
       const [authorEmail, committerEmail, subject, ...body] = git('show', '-s', '--format=%ae%n%ce%n%s%n%b', commit).toString('utf8').split('\n');
       const short = commit.slice(0, 7);
@@ -338,6 +341,10 @@ function push(remote, { git, names, blob, extra, baseline }) {
         const co = /^co-authored-by:.*<([^>]*)>/i.exec(line)?.[1];
         if (co && !coAllowed(co)) who.push(`  ${short}  co-authored by ${domain(co)}  ${subject}`);
       }
+      // the message is published with the commit: a key, a home path or an address pasted into it as well
+      // (a commit id — `git revert` writes one — is the repository's own, not a key)
+      const message = [subject, ...body].filter((line) => !/^co-authored-by:/i.test(line)).join('\n').replace(/\b[0-9a-f]{40}\b/g, '');
+      for (const f of scanFile('(commit message)', message, { known, extra })) content.push({ where: short, ...f });
       // what the commit adds or changes, as the commit holds it
       let files;
       try {

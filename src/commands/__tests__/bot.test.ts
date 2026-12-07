@@ -6,7 +6,7 @@ import { addOkxProfile, fakeReleaseServer, KEYS, tempHome, TEST_REPO, writeCatal
 import { botStatus, settingsFile, stopBot } from '../../bot/launch';
 import { botDir } from '../../bot/paths';
 import { setConfigValue } from '../../core/config';
-import { currentRuntime, readDownloadState, runtimePinned } from '../../bot/runtime';
+import { currentRuntime, readDownloadState, runtimePinned, writeDownloadState } from '../../bot/runtime';
 import { findBot, listBots } from '../../bot/store';
 import { EXCHANGES } from '../../exchanges/registry';
 import { buildProgram } from '../../index';
@@ -203,7 +203,7 @@ describe('2oolkit bot: a bot from definition to removal', () => {
 
     expect((await bot('list', '--json')).json()).toMatchObject([{ name: 'grid1', strategy: 'DEMO_GRID', state: 'running', accounts: 'okx=okx:sub1', runtime: '9.9.9' }]);
     expect((await bot('status', 'grid1', '--json')).json()).toMatchObject({ state: 'running', settings: { COIN: 'BTC' }, port: expect.any(Number) });
-    await vi.waitFor(async () => expect((await bot('logs', 'grid1', '--json')).json().lines).toContain('debug OKX_SECRET_KEY=[redacted]'), { timeout: 5_000 });
+    await vi.waitFor(async () => expect(((await bot('logs', 'grid1', '--json')).json().lines as string[]).map((l) => l.replace(/^\d\d:\d\d:\d\d /, ''))).toContain('debug OKX_SECRET_KEY=[redacted]'), { timeout: 5_000 });
     const shown = (await bot('logs', 'grid1')).text + (await bot('status', 'grid1')).text;
     const stored = ['bot.json', 'run.json', 'work/setting.env'].map((f) => fs.readFileSync(path.join(botDir('grid1'), f), 'utf8')).join('\n');
     for (const secret of ALL_SECRETS) expect(shown + stored).not.toContain(secret);
@@ -315,7 +315,9 @@ describe('2oolkit bot: a bot from definition to removal', () => {
       await create();
       newer();
       expect((await bot('start', 'grid1', '--yes', '--background', '--json')).json()).toMatchObject({ started: false, updating: true, name: 'grid1', runtime: '9.9.10' });
-      expect(spawned).toEqual([{ args: ['bot', 'start', '--yes', '--json', '--', 'grid1'], logFile: path.join(home, 'bots', 'runtime', 'install.log') }]);
+      // the detached run fetches the version that was shown and no other, for the bot as it is now
+      const updatedAt = findBot('grid1')!.updatedAt;
+      expect(spawned).toEqual([{ args: ['bot', 'start', '--yes', '--json', '--expect-version=9.9.10', `--expect-updated=${updatedAt}`, '--', 'grid1'], logFile: path.join(home, 'bots', 'runtime', 'install.log') }]);
       expect(server.downloads()).toBe(0);
       expect(botStatus('grid1').state).not.toBe('running');
       expect((await bot('status', 'grid1', '--json')).json()).toMatchObject({ state: 'updating', update: expect.stringMatching(/bot version 9\.9\.10 is being downloaded \(0%\)/) });
@@ -325,6 +327,30 @@ describe('2oolkit bot: a bot from definition to removal', () => {
       expect(meanwhile).toMatchObject({ started: true, runtime: '9.9.9' });
       expect(meanwhile.notes.join(' ')).toMatch(/bot version 9\.9\.10 is being downloaded \(0%\); this start uses 9\.9\.9, the next one the new version/);
       expect(spawned).toHaveLength(1);
+    });
+
+    it('a start that waits for a newer bot program is cancelled by bot stop — the one at a terminal and the one in the background', async () => {
+      await create();
+      // a terminal: the download runs in this call; it is slow, and the bot is stopped meanwhile
+      const next = fakeReleaseServer({ version: '9.9.10', withCatalog: true });
+      server = { ...next, fetchImpl: async (url, init) => (url.includes('/releases/download/') && !url.endsWith('.json') ? new Promise((r) => setTimeout(r, 1_200)).then(() => next.fetchImpl(url, init)) : next.fetchImpl(url, init)) };
+      const starting = bot('start', 'grid1', '--yes', '--json');
+      await vi.waitFor(() => expect(readDownloadState()).toMatchObject({ state: 'downloading', startsBot: 'grid1' }), { timeout: 5_000 });
+      const stopped = (await bot('stop', 'grid1', '--yes', '--json')).json();
+      expect(stopped).toMatchObject({ stopped: false, cancelled: true, name: 'grid1' });
+      await starting;
+      expect(JSON.parse(out[out.length - 1])).toMatchObject({ started: false, cancelled: true, name: 'grid1' });
+      expect(botStatus('grid1').state).not.toBe('running');
+      expect(fs.existsSync(path.join(botDir('grid1'), 'start.cancel'))).toBe(false); // used up
+      // a cancel that nothing took (the run had died) does not cancel the next start
+      fs.writeFileSync(path.join(botDir('grid1'), 'start.cancel'), 'left over\n');
+      expect((await bot('start', 'grid1', '--yes', '--json')).json()).toMatchObject({ started: true });
+      await stop();
+      // the background run: this process plays it (the download state names it), and finds the cancel before the start
+      writeDownloadState({ state: 'downloading', version: '9.9.10', asset: 'x', receivedBytes: 0, totalBytes: 1, pid: process.pid, updatedAt: new Date().toISOString(), startsBot: 'grid1' });
+      expect((await bot('stop', 'grid1', '--yes', '--json')).json()).toMatchObject({ cancelled: true });
+      expect((await bot('start', 'grid1', '--yes', '--no-update', '--json')).json()).toMatchObject({ started: false, cancelled: true });
+      expect(botStatus('grid1').state).not.toBe('running');
     });
 
     it('--background with nothing newer starts the bot in the same call', async () => {
@@ -339,7 +365,7 @@ describe('2oolkit bot: a bot from definition to removal', () => {
     const r = await bot('create', 'bad', '-s', 'DEMO_GRID', '-a', 'okx=main', '--set', 'COIN=BTC', '--set', 'EXIT_CODE=3', '--start', '--yes', '--json');
     expect(r.code).toBe(1);
     expect(r.json()).toMatchObject({ created: true, started: false, reason: 'the bot ended right after starting (exit code 3)' });
-    expect(r.json().lastLines).toContain('rejected setting');
+    expect((r.json().lastLines as string[]).map((l) => l.replace(/^\d\d:\d\d:\d\d /, ''))).toContain('rejected setting');
     for (const secret of ALL_SECRETS) expect(r.text).not.toContain(secret);
     expect((await bot('status', 'bad', '--json')).json()).toMatchObject({ state: 'exited', note: expect.stringMatching(/ended on its own/) });
   });

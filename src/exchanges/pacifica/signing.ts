@@ -36,7 +36,13 @@ export function keypairFromSecret(secret: string): Ed25519Keypair {
   const s = secret.trim();
   let bytes: Uint8Array;
   if (s.startsWith('[')) {
-    const arr = JSON.parse(s) as number[];
+    let arr: number[];
+    try {
+      arr = JSON.parse(s) as number[];
+    } catch {
+      // JSON.parse quotes the text around a mistake: that text is the key
+      throw new Error('Invalid keypair JSON: not a JSON array of bytes');
+    }
     if (!Array.isArray(arr) || arr.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
       throw new Error('Invalid keypair JSON: expected an array of bytes');
     }

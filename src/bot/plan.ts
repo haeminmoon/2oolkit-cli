@@ -1,7 +1,7 @@
-import { DEFAULT_PROFILE, credentialSource, isSensitiveSpec, isValidProfileName, listProfiles, maskId, resolveCredentials } from '../core/config';
+import { DEFAULT_PROFILE, credentialSource, isSensitiveSpec, isValidProfileName, listProfiles, loadConfigFile, maskId, profileSection, resolveCredentials } from '../core/config';
 import { ActionableError } from '../core/errors';
 import type { CredentialSpec, ExchangeModule } from '../core/types';
-import { type AccountSlot, type BotCatalog, credentialDestinationProblem, environmentNotDelivered, findStrategy, isAccountVariable, isEnvironmentVariable, isReservedVariable, searchStrategies, SECRET_LIKE as SECRET_NAME, selectsEnvironment, type SettingInfo, type StrategyInfo, strategyWithoutCatalog } from './catalog';
+import { type AccountSlot, type BotCatalog, credentialDestinationProblem, environmentNotDelivered, findStrategy, isAccountVariable, isEnvironmentVariable, isReservedVariable, listedLooksSecret, looksSecretName, searchStrategies, selectsEnvironment, type SettingInfo, type StrategyInfo, strategyWithoutCatalog } from './catalog';
 import type { BotDefinition } from './store';
 
 /**
@@ -35,7 +35,9 @@ function isReady(ex: ExchangeModule, profile: string): { ready: boolean; missing
 
 /** The profiles of one exchange that could fill a slot: `default` when it holds anything, plus every named profile. */
 export function accountChoices(ex: ExchangeModule, bots: BotDefinition[] = []): AccountChoice[] {
-  const stored = listProfiles().filter((p) => p.exchange === ex.id);
+  // a profile whose settings were all removed one by one is left as an empty section: it is no account to offer
+  const config = loadConfigFile();
+  const stored = listProfiles(config).filter((p) => p.exchange === ex.id && Object.keys(config[profileSection(ex.id, p.profile)] ?? {}).length > 0);
   const names = stored.filter((p) => p.profile !== DEFAULT_PROFILE).map((p) => p.profile);
   const defaultHasSomething = stored.some((p) => p.profile === DEFAULT_PROFILE) || ex.credentials.some((c) => c.required && credentialSource(ex.id, c, DEFAULT_PROFILE) === 'env');
   return [...(defaultHasSomething ? [DEFAULT_PROFILE] : []), ...names.sort()].map((profile) => {
@@ -84,18 +86,9 @@ export interface BotPlan {
 }
 
 const VARIABLE = /^[A-Z][A-Z0-9_]{0,63}$/;
-/** A name that may hold a secret, for a setting no catalog lists: the catalog's rule, plus KEY, TOKEN, PK or SK as a word. */
-/**
- * For a name no catalog lists the net is wide: a setting is stored in plain files, shown in previews and returned
- * to an AI tool, so whatever may be a key, a password, a seed, a login or an address that carries one is not taken
- * as a setting. A word of the list counts at a word boundary and may carry a number (`KEY1`, `SECRET2`).
- */
-const SECRET_WORD =
-  /(^|_)(KEYS?|APPKEY|APIKEY|TOKENS?|PK|SK|PEM|CERT|PASS|PASSPHASE|PWD|PIN|SEED|JWT|AUTH|OTP|TOTP|2FA|SESSION|SIGNATURE|WEBHOOK|WALLET|LOGIN)\d*(_|$)/i;
-const SECRET_ADDRESS = /(^|_)(RPC|WEBHOOK|WS|WSS)_?(URL|URI)$/i;
-const SECRET_LIKE = { test: (name: string) => SECRET_NAME.test(name) || SECRET_WORD.test(name) || SECRET_ADDRESS.test(name) };
+const SECRET_LIKE = { test: (name: string) => looksSecretName(name) };
 /** Whether a setting name says that it may hold a secret: such a setting is never taken, wherever it comes from. */
-export const looksSecret = (name: string): boolean => SECRET_LIKE.test(name);
+export const looksSecret = (name: string): boolean => looksSecretName(name);
 
 /**
  * Whether a name is the environment name of an exchange credential of this program (`OKX_API_KEY`, `KIWOOM_APPKEY`,
@@ -134,7 +127,7 @@ function moduleOf(modules: ExchangeModule[], slot: AccountSlot, strategy: Strate
   const unknown = Object.keys(slot.env).filter((key) => !ex.credentials.some((c) => c.key === key));
   if (unknown.length) throw new ActionableError(`strategy ${strategy.id} expects ${slot.exchange} settings this version of 2oolkit does not have: ${unknown.join(', ')}`, 'update 2oolkit');
   for (const [key, variable] of Object.entries(slot.env)) {
-    const problem = credentialDestinationProblem(ex.id, ex.credentials.find((c) => c.key === key)!, variable);
+    const problem = credentialDestinationProblem(ex.id, ex.credentials.find((c) => c.key === key)!, variable, ex.credentials);
     if (problem) throw new ActionableError(`the strategy catalog is not usable for ${strategy.id}: ${problem}`, 'install the runtime again with the catalog of its own release (2oolkit bot install)');
   }
   return ex;
@@ -251,7 +244,8 @@ export function planBot(request: BotRequest, ctx: { catalog: BotCatalog; modules
     if (isCredentialName(name, ctx.modules)) throw new ActionableError(`${name} is a key or an account setting of an exchange: it comes from the account (profile), not from a setting`, 'choose the account with --account <slot>=<profile>');
     if (isEnvironmentVariable(name)) throw new ActionableError(`${name} says which environment an account is for: that comes from the account, not from a setting`, 'use an account (profile) that is registered for that environment');
     const info = known.get(name);
-    if (strategy.unmanagedSecrets.includes(name) || (!info && SECRET_LIKE.test(name))) throw new ActionableError(`${name} is a secret: it cannot be passed as a setting`, 'secrets other than exchange keys are not supported yet');
+    // whether the list knows it or not: a list cannot make a key a setting (parseCatalog refuses that too)
+    if (strategy.unmanagedSecrets.includes(name) || (info ? listedLooksSecret(name) : SECRET_LIKE.test(name))) throw new ActionableError(`${name} is a secret: it cannot be passed as a setting`, 'secrets other than exchange keys are not supported yet');
     if (!info) {
       if (!strategy.openSettings) {
         const prefix = name.split('_')[0];

@@ -1,5 +1,5 @@
 import type { Command } from 'commander';
-import { action, confirmWrite, readCommand, writeCommand } from '../../../core/cli';
+import { action, confirmWrite, readCommand, secretOption, writeCommand } from '../../../core/cli';
 import { ActionableError } from '../../../core/errors';
 import { ID, int, json, oneOfLower, privateClient, send, view, withExtra } from './shared';
 
@@ -25,7 +25,7 @@ export function registerSubaccount(cmd: Command): void {
   writeCommand(sub, 'create', 'Create a sub UID')
     .requiredOption('--username <name>', '6-16 chars, letters and digits')
     .option('--type <type>', 'normal | custodial', oneOfLower(['normal', 'custodial'] as const, 'type'), 'normal')
-    .option('--password <password>', '8-30 chars incl. digits, upper and lower case')
+    .option('--password <password>', '8-30 chars incl. digits, upper and lower case ("-" reads it from standard input)')
     .option('--quick-login', 'enable quick login')
     .option('--note <note>', 'remark')
     .action(
@@ -33,7 +33,7 @@ export function registerSubaccount(cmd: Command): void {
         const req = withExtra({
           username: opts.username,
           memberType: (opts.type === 'custodial' ? 6 : 1) as 1 | 6,
-          password: opts.password,
+          password: secretOption(opts.password, '--password'),
           switch: opts.quickLogin ? (1 as const) : undefined,
           note: opts.note,
         });

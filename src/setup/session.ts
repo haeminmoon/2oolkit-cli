@@ -6,7 +6,9 @@ import { BotConflictError, BotInputError, assertUnchanged, describeBots, monitor
 import { ensureDescribed } from '../bot/describe';
 import { renderBotPage } from '../bot/page';
 import { currentRuntime } from '../bot/runtime';
+import { botStatus } from '../bot/launch';
 import { isValidBotName } from '../bot/paths';
+import { findBot } from '../bot/store';
 import type { ExchangeModule } from '../core/types';
 import { SetupInputError, applySave, checkProfile, describeExchanges, findModule, profileStatus, removeProfile, storeInfo } from './forms';
 import { pagePolicy, renderPage } from './page';
@@ -50,13 +52,27 @@ export interface SetupSessionOptions {
    * a read-only server opens a page that shows bots and changes settings, but starts and stops nothing.
    */
   allowControl?: boolean;
+  /**
+   * Bot page opened by the MCP server: a start, a stop and a change to a running bot are done only after the person
+   * approved them in the AI tool's own dialog, which the model cannot answer — a model that drives a browser could
+   * press the page's buttons, both the button and the page's question. Resolves to whether they approved.
+   */
+  approve?: (question: string, detail: Record<string, unknown>) => Promise<boolean>;
+  /** Bot page: why Start and Stop are off, for the page to say — a read-only server, or an AI tool without that dialog. */
+  controlOff?: 'read-only' | 'no-dialog';
+  /**
+   * Bot page: open the key registration page for an exchange, in a session of its own — a strategy needs an account
+   * that is not registered yet, and the terminal that opened this page is busy with it. Not set where no browser can
+   * be opened (`--no-open`): the page then says which command registers the keys.
+   */
+  openKeys?: (exchange: string) => Promise<void>;
   /** Bot page: how a bot is started and stopped (default: this program's own `bot start` / `bot stop`). */
   botControl?: BotControl;
   /**
    * Bot page: told of every start and stop before it is done (`execute`) and after (`result`). The MCP server writes
    * them to its audit log, as it does for `run_bot`; if that cannot be written, nothing is done.
    */
-  onControl?: (event: { step: 'execute' | 'result'; action: 'start' | 'stop'; bot: string; ok?: boolean }) => void;
+  onControl?: (event: { step: 'execute' | 'result'; action: 'start' | 'stop' | 'change'; bot: string; ok?: boolean }) => void;
   /** Time without any request after which the session ends. */
   idleMs?: number;
   /** Longest a session may last, whatever the activity. */
@@ -76,7 +92,7 @@ export interface ProfileChange {
   removed: boolean;
 }
 
-export type BotAction = 'created' | 'changed' | 'removed' | 'started' | 'stopped';
+export type BotAction = 'created' | 'changed' | 'removed' | 'started' | 'stopped' | 'cancelled';
 
 export interface BotChange {
   name: string;
@@ -119,7 +135,11 @@ function questionOf(preview: Record<string, unknown>): string {
   const picked = { ready: preview.ready === true, dryRun: preview.dryRun === true, bot: preview.bot ?? null, needs: preview.needs ?? null, notSet: preview.notSet ?? null, update: update?.to ?? null, warnings };
   return createHash('sha256').update(JSON.stringify(picked)).digest('hex');
 }
-const hasUpdate = (preview: Record<string, unknown>) => typeof (preview.runtimeUpdate as { to?: unknown } | undefined)?.to === 'string';
+/** The newer bot program a start would fetch first, as the question showed it. */
+const updateOf = (preview: Record<string, unknown>): string | undefined => {
+  const to = (preview.runtimeUpdate as { to?: unknown } | undefined)?.to;
+  return typeof to === 'string' && /^\d+\.\d+\.\d+$/.test(to) ? to : undefined;
+};
 
 
 const digest = (s: string) => createHash('sha256').update(s).digest();
@@ -204,7 +224,11 @@ export async function startSetupSession(opts: SetupSessionOptions): Promise<Setu
   const allowControl = kind === 'bots' && opts.allowControl === true;
   const masks: MaskCache = new Map();
   // What a start was asked about, per bot: the person's yes is to that, and a start is made only while it still holds.
-  const asked = new Map<string, { digest: string; update: boolean; at: number }>();
+  const asked = new Map<string, { digest: string; update?: string; at: number }>();
+  /** Asked in the AI tool's dialog where the MCP server opened the page; a yes everywhere else (the person pressed the button). */
+  const approved = async (question: string, detail: Record<string, unknown>): Promise<void> => {
+    if (opts.approve && !(await opts.approve(question, detail))) throw new HttpProblem(403, 'not done: it was not approved in the AI tool’s dialog');
+  };
   const QUESTION_MS = 5 * 60_000;
   // Starts and stops under way: the session's end waits for them, so that what they did is in its summary.
   let inFlight = 0;
@@ -295,12 +319,43 @@ export async function startSetupSession(opts: SetupSessionOptions): Promise<Setu
       if (route === 'GET /api/state') {
         const runtime = currentRuntime();
         if (runtime) await ensureDescribed(runtime); // the first time for that program only
-        return send(res, 200, { version: opts.version, preselect: botPreselect, control: allowControl, ...describeBots(opts.modules), expiresAt });
+        return send(res, 200, { version: opts.version, preselect: botPreselect, control: allowControl, ...(allowControl && opts.approve ? { approval: 'dialog' } : {}), ...(!allowControl && opts.controlOff ? { controlOff: opts.controlOff } : {}), ...(opts.openKeys ? { keys: true } : {}), ...describeBots(opts.modules), expiresAt });
+      }
+      // The key registration page for one exchange, opened beside this one. It takes no key and returns none: it is
+      // the page a person would open with `2oolkit setup <exchange>`.
+      if (opts.openKeys && route === 'POST /api/keys/open') {
+        const exchange = (await readJson(req)).exchange;
+        const ex = typeof exchange === 'string' ? opts.modules.find((m) => m.id === exchange) : undefined;
+        if (!ex) throw new HttpProblem(400, `unknown exchange ${JSON.stringify(exchange)}`);
+        await opts.openKeys(ex.id);
+        return send(res, 200, { opened: true, expiresAt });
       }
       // The names of a pasted setting file, sorted into settings and what is left out. Names only: the page keeps the values.
       if (route === 'POST /api/bots/names') return send(res, 200, { ...sortSettingNames((await readJson(req)).names, opts.modules), expiresAt });
       if (route === 'POST /api/bots/save') {
-        const result = saveBotFromPage(opts.modules, await readJson(req), { changeRunning: allowControl });
+        const body = await readJson(req);
+        // A change to a running bot changes what it trades at its next checkpoint: where the MCP server opened the
+        // page, the person approves it in the AI tool's dialog first, and it is in the audit log like a start.
+        const running = allowControl && opts.approve !== undefined && typeof body.name === 'string' && isValidBotName(body.name) && findBot(body.name) !== undefined && botStatus(body.name).state === 'running';
+        if (running) {
+          inFlight += 1;
+          try {
+            await approved(`change the settings of running bot ${String(body.name)}?`, { bot: body.name, accounts: body.accounts, settings: body.settings, note: 'the bot reads changed settings at its next checkpoint; other accounts take effect after a restart' });
+            opts.onControl?.({ step: 'execute', action: 'change', bot: String(body.name) });
+          } finally {
+            inFlight -= 1;
+          }
+        }
+        // where the dialog is the condition, a bot that was not running when that was looked at is not changed
+        // while it runs (it may have been started in between): only a change that was asked about reaches a running bot
+        let result: ReturnType<typeof saveBotFromPage>;
+        try {
+          result = saveBotFromPage(opts.modules, body, { changeRunning: allowControl && (opts.approve === undefined || running) });
+        } catch (err) {
+          if (running) opts.onControl?.({ step: 'result', action: 'change', bot: String(body.name), ok: false });
+          throw err;
+        }
+        if (running) opts.onControl?.({ step: 'result', action: 'change', bot: result.bot.name, ok: true });
         did(result.bot.name, result.created ? 'created' : 'changed');
         return send(res, 200, { ...result, expiresAt });
       }
@@ -314,7 +369,7 @@ export async function startSetupSession(opts: SetupSessionOptions): Promise<Setu
         const body = await readJson(req);
         const def = assertUnchanged(body.name, body.updatedAt);
         const preview = await control.preview(def.name);
-        asked.set(def.name, { digest: questionOf(preview), update: hasUpdate(preview), at: now() });
+        asked.set(def.name, { digest: questionOf(preview), update: updateOf(preview), at: now() });
         return send(res, 200, { preview, updatedAt: def.updatedAt, expiresAt });
       }
       if (allowControl && (route === 'POST /api/bots/start' || route === 'POST /api/bots/stop')) {
@@ -323,21 +378,28 @@ export async function startSetupSession(opts: SetupSessionOptions): Promise<Setu
         inFlight += 1;
         try {
           let name: string;
-          let update = true;
+          let how: { update?: string; updatedAt?: string } = {};
           if (starts) {
-            name = assertUnchanged(body.name, body.updatedAt).name;
+            const def = assertUnchanged(body.name, body.updatedAt);
+            name = def.name;
             const question = asked.get(name);
             asked.delete(name); // one yes, one start
             if (!question || now() - question.at > QUESTION_MS) throw new BotConflictError(`the question for bot ${name} is no longer open: press Start again`);
             const again = await control.preview(name);
             if (questionOf(again) !== question.digest) throw new BotConflictError(`what a start of bot ${name} would do has changed since the question (its accounts, its settings or the bot program): look at it again`);
-            update = question.update;
-          } else name = monitorBot(opts.modules, body.name, 0).name;
+            await approved(`start bot ${name}?`, again);
+            // the bot as it was asked about, and no other newer bot program than the one shown: checked by the start itself
+            how = { ...(question.update ? { update: question.update } : {}), updatedAt: def.updatedAt };
+          } else {
+            name = monitorBot(opts.modules, body.name, 0).name;
+            await approved(`stop bot ${name}?`, { bot: name, note: 'open orders and positions stay as they are; a start that waits for a newer bot program is cancelled' });
+          }
           opts.onControl?.({ step: 'execute', action: starts ? 'start' : 'stop', bot: name });
-          const result = await (starts ? control.start(name, { update }) : control.stop(name));
-          opts.onControl?.({ step: 'result', action: starts ? 'start' : 'stop', bot: name, ok: result.started === true || result.updating === true || result.stopped === true });
+          const result = await (starts ? control.start(name, how) : control.stop(name));
+          opts.onControl?.({ step: 'result', action: starts ? 'start' : 'stop', bot: name, ok: result.started === true || result.updating === true || result.stopped === true || result.cancelled === true });
           if (result.started === true || result.updating === true) did(name, 'started');
           if (result.stopped === true) did(name, 'stopped');
+          if (result.cancelled === true) did(name, 'cancelled');
           touch(); // a start waits for the bot's first seconds: the page was in use all that time
           return send(res, 200, { result, bot: monitorBot(opts.modules, name, 0), expiresAt });
         } finally {
@@ -396,6 +458,10 @@ export async function startSetupSession(opts: SetupSessionOptions): Promise<Setu
           res.once('close', () => end('expired'));
           throw new HttpProblem(401, 'this page has expired');
         }
+        // The page listens on 127.0.0.1; a connection from another loopback address (127.0.0.2, …) is another
+        // program's way around the table lookup below, never a browser's.
+        const from = req.socket.remoteAddress;
+        if (from !== '127.0.0.1' && from !== '::ffff:127.0.0.1') throw new HttpProblem(403, 'this page answers only to the user who started it');
         if (!peerCheck(req.socket.remotePort ?? 0, port)) throw new HttpProblem(403, 'this page answers only to the user who started it');
         // A page reaching this port through a DNS name it controls (rebinding) states that name here.
         if (req.headers.host !== host) throw new HttpProblem(403, 'unexpected Host header');

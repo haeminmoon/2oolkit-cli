@@ -137,3 +137,61 @@ describe('MCP server: stdio transport', () => {
     expect(out).toEqual([{ jsonrpc: '2.0', id: 1, result: { content: [{ type: 'text', text: 'cancelled' }], isError: true } }]);
   });
 });
+
+describe('MCP server: asking the person outside a tool call (the bot page)', () => {
+  it('shows the dialog only where the client can, and anything but an explicit accept is a no', async () => {
+    const s = server();
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const seen: Array<Record<string, unknown>> = [];
+    let buffered = '';
+    output.on('data', (d: Buffer) => {
+      buffered += d.toString('utf8');
+      for (let at = buffered.indexOf('\n'); at >= 0; at = buffered.indexOf('\n')) {
+        seen.push(JSON.parse(buffered.slice(0, at)));
+        buffered = buffered.slice(at + 1);
+      }
+    });
+    const send = (msg: unknown) => input.write(`${JSON.stringify(msg)}\n`);
+    const next = async (pick: (m: Record<string, unknown>) => boolean) => {
+      for (let i = 0; i < 200; i += 1) {
+        const found = seen.find(pick);
+        if (found) return found;
+        await new Promise((r) => setTimeout(r, 5));
+      }
+      throw new Error('no such message');
+    };
+    const serving = s.serve(input, output);
+    // before the client said what it can: no dialog, so no
+    expect(s.canAskPerson()).toBe(false);
+    expect(await s.askPerson('start bot b1?')).toBe(false);
+    send(req(1, 'initialize', { protocolVersion: PROTOCOL_VERSIONS[0], capabilities: { elicitation: {} }, clientInfo: { name: 'c', version: '1' } }));
+    await next((m) => m.id === 1);
+    expect(s.canAskPerson()).toBe(true);
+    for (const [action, approved] of [['accept', true], ['decline', false], ['cancel', false]] as const) {
+      const answer = s.askPerson(`start bot b1? (${action})`);
+      const ask = await next((m) => m.method === 'elicitation/create' && (m.params as { message: string }).message === `start bot b1? (${action})`);
+      send({ jsonrpc: '2.0', id: ask.id, result: { action } });
+      expect(await answer, action).toBe(approved);
+    }
+    // the client goes away while the dialog is open: no
+    const pending = s.askPerson('stop bot b1?');
+    await next((m) => m.method === 'elicitation/create' && (m.params as { message: string }).message === 'stop bot b1?');
+    input.end();
+    await serving;
+    expect(await pending).toBe(false);
+  });
+
+  it('a client that cannot show a dialog is never asked: the answer is no', async () => {
+    const s = server();
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const serving = s.serve(input, output);
+    input.write(`${JSON.stringify(req(1, 'initialize', { protocolVersion: PROTOCOL_VERSIONS[0], capabilities: {} }))}\n`);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(s.canAskPerson()).toBe(false);
+    expect(await s.askPerson('start bot b1?')).toBe(false);
+    input.end();
+    await serving;
+  });
+});

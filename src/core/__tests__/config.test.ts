@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import * as util from 'util';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   CUSTOM_HOSTS_ENV,
@@ -197,5 +198,26 @@ describe('settings that say where requests go', () => {
     saveConfigFile({ okx: { baseUrl: 'http://attacker.example', apiKey: 'a' }, 'okx:eu': { baseUrl: 'https://eea.okx.com' } });
     expect(() => resolveCredentials('okx', specs)).toThrow(/is not an https or wss address/);
     expect(resolveCredentials('okx', specs, 'eu').baseUrl).toBe('https://eea.okx.com');
+  });
+});
+
+describe('a credentials object printed as a whole', () => {
+  it('shows which settings it has and the plain ones — never a key', () => {
+    // made-up values
+    setConfigValue('demo', 'apiKey', 'made-up-api-key-id-0042', { profile: 'p1', secret: true });
+    setConfigValue('demo', 'secretKey', 'made-up-secret-value-0043', { profile: 'p1', secret: true });
+    setConfigValue('demo', 'region', 'kr', { profile: 'p1' });
+    const specs: CredentialSpec[] = [
+      { key: 'apiKey', env: 'DEMO_API_KEY', description: '', required: true, secret: true },
+      { key: 'secretKey', env: 'DEMO_SECRET_KEY', description: '', required: true, secret: true },
+      { key: 'region', env: 'DEMO_REGION', description: '' },
+    ];
+    const creds = resolveCredentials('demo', specs, 'p1');
+    const printed = `${util.inspect(creds)}\n${JSON.stringify(creds)}`;
+    for (const value of ['made-up-api-key-id-0042', 'made-up-secret-value-0043']) expect(printed).not.toContain(value);
+    expect(JSON.parse(JSON.stringify(creds))).toEqual({ apiKey: '[hidden]', secretKey: '[hidden]', region: 'kr' });
+    // the code that uses it gets the values, a copy of it too
+    expect([creds.apiKey, creds.secretKey, creds.region]).toEqual(['made-up-api-key-id-0042', 'made-up-secret-value-0043', 'kr']);
+    expect({ ...creds }.secretKey).toBe('made-up-secret-value-0043');
   });
 });

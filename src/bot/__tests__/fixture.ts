@@ -119,7 +119,10 @@ function fakeRuntimeScript(here: string, describe: Describe = 'none'): string {
         ? `process.stdout.write(JSON.stringify({ format: 1, version: '0.0.1', strategies: [{ id: 'DEMO_BAD', kind: 'trading', accounts: [], settings: [{ name: 'NODE_OPTIONS' }] }, ...${JSON.stringify(testCatalog().strategies)}] }) + '\\n'); process.exit(0);`
         : describe === 'hang'
           ? `setInterval(() => {}, 1000);`
-          : `console.error('TRADING_TYPE is not set. Set TRADING_TYPE in setting.env.'); process.exit(1);`;
+          : describe === 'escape'
+            ? // never answers, and leaves a program of its own (in a session of its own, so ending this one's group does not end it) that holds its output open for a while
+              `require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 8000)'], { detached: true, stdio: ['ignore', 'inherit', 'ignore'] }).unref(); setInterval(() => {}, 1000);`
+            : `console.error('TRADING_TYPE is not set. Set TRADING_TYPE in setting.env.'); process.exit(1);`;
   return `const fs = require('fs');
 const path = require('path');
 if (process.argv.includes('--describe-strategies')) { ${answer} }
@@ -142,7 +145,7 @@ setInterval(() => {}, 1000);
 }
 
 /** How the stand-in answers `--describe-strategies`: as a program from before it (`none`), or see `fakeRuntimeScript`. */
-export type Describe = 'none' | 'list' | 'malformed' | 'hang';
+export type Describe = 'none' | 'list' | 'malformed' | 'hang' | 'escape';
 
 /**
  * Windows starts only real executables, so there the stand-in is a few lines of C# compiled on the spot (the compiler

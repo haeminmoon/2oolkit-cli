@@ -14,6 +14,8 @@ describe('characters a terminal would act on are shown as text', () => {
     expect(showControls(`a${ch(8)}b${ch(0)}c${ch(0x7f)}d`)).toBe('a\\u0008b\\u0000c\\u007fd');
     expect(showControls(`x${ch(0x9b)}31m`)).toBe('x\\u009b31m'); // the one-character form of ESC [
     expect(showControls(`safe${ch(0x202e)}exe.txt`)).toBe('safe\\u202eexe.txt'); // right-to-left override
+    // direction marks and characters that show as nothing: a name that looks like another
+    for (const code of [0x061c, 0x200b, 0x200c, 0x200d, 0x200e, 0x200f, 0xfeff]) expect(showControls(`BTC${ch(code)}USDT`)).toBe(`BTC\\u${code.toString(16).padStart(4, '0')}USDT`);
     expect(showControls(`one${ch(0x2028)}two${ch(0x2029)}three`)).toBe('one\\u2028two\\u2029three');
     expect(showControls(`shown${ch(13)}hidden`)).toBe('shown\\u000dhidden'); // a carriage return that rewrites the line
   });

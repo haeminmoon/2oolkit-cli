@@ -42,6 +42,8 @@ export interface FieldInfo {
   required: boolean;
   /** Shown for every account. Any other setting is shown only where it holds a value; it is set in a terminal (`2oolkit config set`). */
   main: boolean;
+  /** Shown as it is and never changed from the page (`isTerminalOnly`). */
+  locked?: boolean;
   default?: string;
 }
 
@@ -135,6 +137,16 @@ export function isMainField(ex: ExchangeModule, spec: CredentialSpec): boolean {
   return !listed && !!spec.secret;
 }
 
+/**
+ * Settings the page never changes, whatever a request to it says: which environment an account is for (a test
+ * account turned live), where its requests go, a key read from a file, and what is attached to orders or paid to
+ * someone else (builder, broker, referral and partner fees and the approval of them). They are set in a terminal
+ * (`2oolkit config set`); the page shows one only where it holds a value, and then as it is.
+ */
+export function isTerminalOnly(spec: CredentialSpec): boolean {
+  return /^(env|environment|testnet|demo)$/i.test(spec.key) || spec.endpoint !== undefined || /builder|broker|referral|integrator|autoSetup|path$|file$/i.test(spec.key);
+}
+
 /** Where secrets end up, for the page's explanation. */
 export function storeInfo(): { backend: SecretBackend; path: string } {
   return { backend: secretBackend(), path: getConfigPath() };
@@ -160,6 +172,7 @@ export function describeExchanges(modules: ExchangeModule[]): ExchangeInfo[] {
         kind: fieldKind(spec),
         required: !!spec.required,
         main: isMainField(ex, spec),
+        ...(isTerminalOnly(spec) ? { locked: true } : {}),
         ...(spec.default !== undefined ? { default: spec.default } : {}),
       })),
     };
@@ -216,9 +229,14 @@ function messageOf(err: unknown): { message: string; hint?: string } {
 export function applySave(ex: ExchangeModule, profile: string, values: unknown, clear: unknown): SaveResult {
   if (values !== undefined && (values === null || typeof values !== 'object' || Array.isArray(values))) throw new SetupInputError('values must be an object of setting → value');
   if (clear !== undefined && (!Array.isArray(clear) || clear.some((k) => typeof k !== 'string'))) throw new SetupInputError('clear must be a list of setting names');
+  // Only what the page shows can be changed through it: a main setting, or one that holds a value — never one that is
+  // set in a terminal. A request that names another (a script with the page's token) changes nothing.
+  const held = profileStatus(ex, profile).fields;
   const specOf = (key: string): CredentialSpec => {
     const spec = ex.credentials.find((c) => c.key === key);
     if (!spec) throw new SetupInputError(`${ex.id} has no setting "${key}"`);
+    const shown = isMainField(ex, spec) || ['config', 'keychain', 'dpapi', 'env'].includes(String(held[key]?.source));
+    if (isTerminalOnly(spec) || !shown) throw new SetupInputError(`${key} is not changed on this page: set it in a terminal with 2oolkit config set ${ex.id} ${key}${profile === 'default' ? '' : ` --profile ${profile}`}`);
     return spec;
   };
 

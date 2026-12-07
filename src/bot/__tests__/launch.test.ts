@@ -13,6 +13,8 @@ import type { InstalledRuntime } from '../runtime';
 import { saveBot, type BotDefinition } from '../store';
 import { addOkxProfile, installFakeRuntime, KEYS, tempHome, testCatalog } from './fixture';
 
+/** A line as the bot printed it: without the time the log writer put in front. */
+const untimed = (lines: string[]) => lines.map((line) => line.replace(/^\d\d:\d\d:\d\d /, ''));
 const catalog = parseCatalog(testCatalog(), 'test catalog');
 const strategy = (id: string) => requireStrategy(catalog, id);
 const definition = (over: Partial<BotDefinition> = {}): BotDefinition => ({
@@ -108,6 +110,13 @@ describe('bot launch: what the process is given', () => {
     const hexKey = `0x${'1a2b3c4d'.repeat(8)}`;
     expect(redact(`key ${hexKey.slice(2)} / ${hexKey}`, [hexKey])).toBe('key [redacted] / [redacted]');
     expect(redact(`key 0x${'5e6f7a8b'.repeat(8)}`, ['5e6f7a8b'.repeat(8)])).toBe('key [redacted]');
+    // in capitals, and as Node prints a Buffer of the key's bytes
+    expect(redact(`key ${hexKey.slice(2).toUpperCase()}`, [hexKey])).toBe('key [redacted]');
+    expect(redact(`key ${require('util').inspect(Buffer.from(hexKey.slice(2), 'hex'))}`, [hexKey])).toBe('key <Buffer [redacted]>');
+    expect(redact(`key ${require('util').inspect(Buffer.from(secret, 'utf8'))}`, [secret])).not.toMatch(/6d 61 64 65/);
+    // longer than the 50 bytes Node prints of a Buffer (made-up, 68 characters)
+    const long = `made-up-${'secret-value-'.repeat(4)}000000000000`;
+    expect(redact(`key ${require('util').inspect(Buffer.from(long, 'utf8'))}`, [long])).not.toMatch(/6d 61 64 65/);
   });
 
   it('without a catalog: each named account is given under the variables the program reads, two of one exchange as _A and _B', () => {
@@ -141,12 +150,38 @@ describe('bot launch: what the process is given', () => {
     expect(() => buildLaunch(def, strategyWithoutCatalog('DEMO_PAIR', Object.keys(def.accounts)), EXCHANGES, { port: 5, base: {} })).toThrow(/different values for GRVT_ENV/);
   });
 
+  it('tells the program an account’s environment in the form it reads, and refuses a form that cannot be read', () => {
+    // made-up Bybit keys; a switch this program reads as "yes" in any of its forms
+    setConfigValue('bybit', 'apiKey', 'made-up-bybit-key-0004', { profile: 't', secret: true });
+    setConfigValue('bybit', 'secretKey', 'made-up-bybit-secret-0005', { profile: 't', secret: true });
+    const def = definition({ strategy: 'DEMO_ONE', accounts: { bybit: { exchange: 'bybit', profile: 't' } } });
+    const launch = () => buildLaunch(def, strategyWithoutCatalog('DEMO_ONE', ['bybit']), EXCHANGES, { port: 5, base: {} }).env.BYBIT_TESTNET;
+    for (const [given, delivered] of [['1', 'true'], ['yes', 'true'], ['True', 'true'], [' on ', 'true'], ['0', 'false'], ['off', 'false']]) {
+      setConfigValue('bybit', 'testnet', given, { profile: 't' });
+      expect(launch(), given).toBe(delivered); // a program that compares with "true" reads all of them right
+    }
+    setConfigValue('bybit', 'testnet', 'maybe', { profile: 't' });
+    expect(launch).toThrow(/bybit:t\.testnet must be true or false/);
+    // a named environment as the exchange module names it
+    for (const profile of ['one', 'two']) {
+      setConfigValue('grvt', 'apiKey', `made-up-grvt-key-${profile}-0001`, { profile, secret: true });
+      setConfigValue('grvt', 'apiSecret', `0x${'6a'.repeat(32)}`, { profile, secret: true });
+      setConfigValue('grvt', 'subAccountId', '1111111111', { profile });
+      setConfigValue('grvt', 'env', profile === 'one' ? 'Testnet' : 'test', { profile });
+    }
+    const pair = definition({ strategy: 'DEMO_PAIR', accounts: { 'grvt-a': { exchange: 'grvt', profile: 'one' }, 'grvt-b': { exchange: 'grvt', profile: 'two' } } });
+    expect(buildLaunch(pair, strategyWithoutCatalog('DEMO_PAIR', ['grvt-a', 'grvt-b']), EXCHANGES, { port: 5, base: {} }).env.GRVT_ENV).toBe('testnet');
+  });
+
   it('a secret is delivered only where the catalog may put it', () => {
     const base = strategy('DEMO_GRID');
     const moved = { ...base, accounts: [{ ...base.accounts[0], env: { ...base.accounts[0].env, secretKey: 'OKX_DISPLAY_NAME' } }] };
     expect(() => buildLaunch(definition(), moved, EXCHANGES, { port: 1, base: {} })).toThrow(/okx\.secretKey is a secret/);
     const elsewhere = { ...base, accounts: [{ ...base.accounts[0], env: { ...base.accounts[0].env, secretKey: 'ALIAS' } }] };
     expect(() => buildLaunch(definition(), elsewhere, EXCHANGES, { port: 1, base: {} })).toThrow(/only be delivered in a variable named OKX_/);
+    // the secret in the variable of the key's name, which a program prints and sends as such
+    const swapped = { ...base, accounts: [{ ...base.accounts[0], env: { apiKey: 'OKX_SECRET_KEY', secretKey: 'OKX_API_KEY', passphrase: 'OKX_PASSPHRASE' } }] };
+    expect(() => buildLaunch(definition(), swapped, EXCHANGES, { port: 1, base: {} })).toThrow(/may not be delivered in OKX_API_KEY, the variable of okx\.apiKey/);
   });
 });
 
@@ -194,9 +229,13 @@ describe('bot launch: a real process (stand-in runtime)', () => {
     await vi.waitFor(() => expect(fs.readFileSync(readRun('grid1')!.log, 'utf8')).toContain(`debug OKX_SECRET_KEY=${KEYS.main.secretKey}`), { timeout: 5_000 });
     const log = showableLog(definition(), EXCHANGES, 50);
     expect(log.withheld).toBeUndefined();
-    expect(log.lines[0]).toMatch(/^started DEMO_GRID on port \d+ auto-update false$/);
-    expect(log.lines).toContain('setting COIN=BTC');
-    expect(log.lines).toContain('debug OKX_SECRET_KEY=[redacted]');
+    // a file of the day; each line with the time it was printed, the start named first
+    expect(path.basename(log.file!)).toMatch(/^\d{4}-\d{2}-\d{2}\.log$/);
+    expect(log.lines.every((line) => /^\d\d:\d\d:\d\d /.test(line))).toBe(true);
+    expect(untimed(log.lines)[0]).toBe(`---- 2oolkit: bot grid1 started (bot program ${runtime.version}) ----`);
+    expect(untimed(log.lines)[1]).toMatch(/^started DEMO_GRID on port \d+ auto-update false$/);
+    expect(untimed(log.lines)).toContain('setting COIN=BTC');
+    expect(untimed(log.lines)).toContain('debug OKX_SECRET_KEY=[redacted]');
     for (const secret of ALL_SECRETS) expect(log.lines.join('\n')).not.toContain(secret);
     expect(readLog('grid1', 1, []).lines).toHaveLength(1);
   });
@@ -224,7 +263,8 @@ describe('bot launch: a real process (stand-in runtime)', () => {
     const r = await startBot(def, { runtime, strategy: strategy(def.strategy), modules: EXCHANGES, settleMs: 5_000 });
     expect(r).toMatchObject({ started: false, exit: { code: 3, signal: null } });
     expect(botStatus('grid1').state).toBe('exited');
-    expect(readLog('grid1', 5, []).lines).toContain('rejected setting');
+    // what it printed last is in the file when the start reports it, and so is the end of its output
+    expect(untimed(readLog('grid1', 5, []).lines).slice(-2)).toEqual(['rejected setting', '---- 2oolkit: the output of the bot ended ----']);
   });
 
   it('refuses a second start, and runs two bots side by side on their own ports and folders', async () => {
@@ -361,7 +401,7 @@ describe('bot launch: a real process (stand-in runtime)', () => {
     }
     // without a usable record the newest file of the log folder is shown — never the one the record named
     expect(readLog('grid1', 50, []).lines.join('\n')).not.toContain('not a bot log');
-    expect(readLog('grid1', 50, []).lines[0]).toMatch(/^started DEMO_GRID/);
+    expect(untimed(readLog('grid1', 50, []).lines)[1]).toMatch(/^started DEMO_GRID/);
   });
 
   it.skipIf(process.platform === 'win32')('a process that merely has the bot’s path among its arguments is not the bot', async () => {

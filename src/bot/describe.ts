@@ -148,6 +148,11 @@ export function askProgram(runtime: InstalledRuntime, timeoutMs: number = DESCRI
     const timer = setTimeout(() => {
       cut = `no answer within ${Math.round(timeoutMs / 1000)} s`;
       end();
+      // a program it started in a session of its own may still hold the output open: do not wait for that
+      setTimeout(() => {
+        child.stdout?.destroy();
+        finish({ kind: 'failed', why: cut ?? 'no answer' });
+      }, 2_000).unref?.();
     }, timeoutMs);
     timer.unref?.();
     child.stdout.on('data', (d: Buffer) => {
@@ -155,6 +160,8 @@ export function askProgram(runtime: InstalledRuntime, timeoutMs: number = DESCRI
       if (size > MAX_ANSWER_BYTES) {
         cut = 'an answer larger than a list can be';
         end();
+        child.stdout?.destroy();
+        finish({ kind: 'failed', why: cut });
         return;
       }
       out += d.toString('utf8');

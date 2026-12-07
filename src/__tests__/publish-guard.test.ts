@@ -326,6 +326,26 @@ describe('publish guard: who a commit is authored as', () => {
     expect(git(work, ['ls-remote', 'origin']).out.trim()).toBe('');
   });
 
+  it('a push is checked for what its commit messages say, too', () => {
+    const work = repo(false);
+    stage(work, 'notes.txt', 'nothing in the file\n');
+    expect(git(work, ['commit', '-q', '-m', `fix the login\n\nused ${token()} to try it`], NOREPLY).ok).toBe(true);
+    git(work, ['config', 'core.hooksPath', path.join(ROOT, '.githooks')]);
+    const r = git(work, ['push', '-q', 'origin', 'main']);
+    expect(r.ok).toBe(false);
+    expect(r.out).toMatch(/[0-9a-f]{7} {2}\(commit message\):\d+ {2}\[token\]/);
+    expect(git(work, ['ls-remote', 'origin']).out.trim()).toBe('');
+  });
+
+  it('a commit id in a message (what git revert writes) is not a key', () => {
+    const work = repo(true);
+    stage(work, 'notes.txt', 'one\n');
+    expect(git(work, ['commit', '-q', '-m', 'one'], NOREPLY).ok).toBe(true);
+    expect(git(work, ['revert', '--no-edit', 'HEAD'], NOREPLY).ok).toBe(true);
+    expect(git(work, ['log', '-1', '--format=%b']).out).toMatch(/This reverts commit [0-9a-f]{40}/);
+    expect(git(work, ['push', '-q', 'origin', 'main']).ok).toBe(true);
+  });
+
   it('when it cannot tell which commits are new, a push checks all the remote is not known to have — never none', () => {
     const work = repo(true);
     commit(work, NOREPLY);

@@ -1,6 +1,7 @@
 import WebSocket from 'ws';
 import { ExchangeError } from '../../core/errors';
 import { dropFurtherFrames, guarded, isObject } from '../../core/ws-guard';
+import { hideFromInspection } from '../../core/inspect';
 
 /**
  * GRVT WebSocket (JSON-RPC 2.0 over `wss://<gateway>/ws/full`; docs: WebSocket guide).
@@ -67,7 +68,9 @@ export class GrvtWsClient {
   private readonly closeListeners = new Set<(code: number, reason: string) => void>();
   private pingTimer?: NodeJS.Timeout;
 
-  constructor(private readonly opts: GrvtWsOptions) {}
+  constructor(private readonly opts: GrvtWsOptions) {
+    hideFromInspection(this, 'opts'); // its headers carry the session cookie: not listed by console.log / JSON.stringify
+  }
 
   get url(): string {
     return this.opts.url;

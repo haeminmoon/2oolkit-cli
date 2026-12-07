@@ -73,10 +73,12 @@ function inline(v: unknown): string {
 
 /**
  * Characters a terminal acts on instead of showing: control characters (escape, bell, backspace, a carriage return
- * that is not part of a line ending, …), the C1 controls, line and paragraph separators, direction overrides. Tab,
- * newline and the carriage return of a CRLF line ending are left alone.
+ * that is not part of a line ending, …), the C1 controls, line and paragraph separators, direction overrides and
+ * marks — and the characters that show as nothing (zero-width space, joiners, the byte-order mark), with which a
+ * name from an exchange looks exactly like another. Tab, newline and the carriage return of a CRLF line ending are
+ * left alone.
  */
-const ACTED_ON = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]|\r(?!\n)/g;
+const ACTED_ON = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]|\r(?!\n)/g;
 
 /**
  * Text with every such character written out as its escape (`\u001b`). Inside JSON that is the same value in

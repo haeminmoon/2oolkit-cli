@@ -464,9 +464,10 @@ describe.skipIf(!enabled)('bot page in headless Chrome', () => {
       expect(await said()).toBe('Bot Grid main was started.');
       expect((await rows()).find((r: { name: string }) => r.name === 'demo-grid-3')).toMatchObject({ state: 'running' });
       const [, log] = await monitor();
-      expect(log).toMatch(/^setting COIN=ETH$/m);
+      // each line with the time it was printed in front
+      expect(log).toMatch(/^\d\d:\d\d:\d\d setting COIN=ETH$/m);
       // the stand-in prints the keys it was given: the lines are there, the keys are not — anywhere on the page
-      expect(log).toMatch(/^debug OKX_SECRET_KEY=/m);
+      expect(log).toMatch(/^\d\d:\d\d:\d\d debug OKX_SECRET_KEY=/m);
       const html = await evaluate('document.documentElement.outerHTML');
       for (const secret of SECRETS) expect(html).not.toContain(secret);
       // a running bot is not started again, and not deleted
@@ -623,6 +624,39 @@ describe.skipIf(!enabled)('bot page in headless Chrome', () => {
       // and the pasted text is gone when the editor goes away without a save
       await evaluate(`(function () { document.getElementById('paste').open = true; document.getElementById('paste-text').value = 'BYBIT_SECRET_KEY=${PASTED_KEY}'; document.querySelector('.bot [data-act=watch]').click(); })()`);
       expect(await evaluate(`document.getElementById('paste-text').value`)).toBe('');
+    });
+
+    it('an exchange with no account yet: the key page opens beside this one, and the account is there when the person comes back', async () => {
+      // no Bybit account any more (made-up keys of the earlier tests taken away)
+      for (const profile of ['default', 'sub1']) for (const key of ['apiKey', 'secretKey']) unsetConfigValue('bybit', key, profile);
+      const opened: string[] = [];
+      const beside = await startSetupSession({ modules: EXCHANGES, version: '0.0.0-test', kind: 'bots', allowControl: true, botControl: control, openKeys: async (exchange) => void opened.push(exchange) });
+      try {
+        await send('Page.navigate', { url: 'about:blank' });
+        await send('Page.navigate', { url: beside.url });
+        await waitFor(`document.readyState === 'complete' && !document.getElementById('app').classList.contains('hidden')`, 'the page');
+        await evaluate(`document.getElementById('add-bot').click()`);
+        await pick('DEMO_MULTI');
+        await waitFor(`document.querySelector('#account-rows [data-act=register]')`, 'the button that opens the key page');
+        expect(await evaluate(`document.querySelector('#account-rows [data-act=register]').textContent`)).toBe('Register Bybit keys ↗');
+        await evaluate(`document.querySelector('#account-rows [data-act=register]').click()`);
+        await waitFor(`/key registration page opened in a new window/.test(document.getElementById('account-rows').textContent)`, 'the note');
+        expect(opened).toEqual(['bybit']);
+        // what was typed meanwhile stays
+        await evaluate(`(function () { var i = document.getElementById('bot-label'); i.value = 'typed before'; i.dispatchEvent(new Event('input')); })()`);
+        // the person registers the keys there (made-up values), then comes back to this page
+        setConfigValue('bybit', 'apiKey', 'made-up-bybit-key-id-000555', { secret: true });
+        setConfigValue('bybit', 'secretKey', 'made-up-bybit-secret-000666', { secret: true });
+        await evaluate(`window.dispatchEvent(new Event('focus'))`);
+        await waitFor(`!document.querySelector('#account-rows [data-act=register]')`, 'the account to be there');
+        expect((await fixedRows())[0].choices).toContain('default');
+        expect(await evaluate(`document.getElementById('bot-label').value`)).toBe('typed before');
+        // where no browser can be opened (\`--no-open\`) the page says which command registers them
+        unsetConfigValue('bybit', 'apiKey', 'default');
+        unsetConfigValue('bybit', 'secretKey', 'default');
+      } finally {
+        beside.close();
+      }
     });
   });
 });

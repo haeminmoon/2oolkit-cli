@@ -7,6 +7,7 @@ import { PACIFICA_WS_URLS, type PacificaCandleInterval, type PacificaEnv } from 
 import type { PacificaClient } from './client';
 import * as R from './requests';
 import { guarded, isObject } from '../../core/ws-guard';
+import { hideFromInspection } from '../../core/inspect';
 
 /**
  * Pacifica WebSocket client: public/account subscriptions and WS trading requests.
@@ -130,6 +131,7 @@ export class PacificaWsClient extends EventEmitter {
 
   constructor(private readonly opts: PacificaWsOptions = {}) {
     super();
+    hideFromInspection(this, 'opts'); // it carries the API key: not listed by console.log / JSON.stringify
     const base = opts.url ?? PACIFICA_WS_URLS[opts.env ?? 'mainnet'];
     this.url = opts.compress ? `${base}${base.includes('?') ? '&' : '?'}compress=deflate` : base;
   }

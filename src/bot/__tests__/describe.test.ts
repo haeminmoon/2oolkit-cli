@@ -96,4 +96,11 @@ describe('a bot program that describes itself', () => {
     expect(await askProgram(runtime, 1_000)).toMatchObject({ kind: 'failed', why: 'no answer within 1 s' });
     expect(leftovers()).toEqual([]);
   });
+
+  it.skipIf(process.platform === 'win32')('one whose own program holds the output open past the time is not waited for', async () => {
+    const runtime = await install('escape');
+    const started = Date.now();
+    expect(await askProgram(runtime, 500)).toMatchObject({ kind: 'failed', why: 'no answer within 1 s' });
+    expect(Date.now() - started).toBeLessThan(6_000); // the program it left behind holds the output for 8 s
+  });
 });

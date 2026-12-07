@@ -31,6 +31,23 @@ describe('MCP argv building', () => {
     expect(buildArgv(ticker, { positional: ['--yes'] }, false)).toEqual(['demo', 'market', 'ticker', '--json', '--', '--yes']);
   });
 
+  it('refuses borrowing asked for inside a value that is the request as JSON', () => {
+    // field names of real exchanges (made-up values): a batch of orders, extra request fields, raw parameters
+    for (const json of [
+      '[{"symbol":"SOL_USDC","side":"Bid","quantity":"1000","autoBorrow":true}]',
+      '{"sideEffectType":"MARGIN_BUY"}',
+      '{"isLeverage":1}',
+      '{"orders":[{"x":{"autoLendRedeem":true}}]}',
+      '{"mode":"AUTO_BORROW_REPAY"}',
+    ]) {
+      expect(() => buildArgv(place, { options: { symbol: json } }, false), json).toThrow(/asks for borrowing or lending, which is not offered through an AI tool/);
+      expect(() => buildArgv(place, { options: { tag: [json] } }, false), json).toThrow(/borrowing or lending/);
+    }
+    // JSON without it, and text that is not JSON, go through as they are
+    expect(buildArgv(place, { options: { symbol: '{"symbol":"BTC-USDT","marginMode":"cross"}' } }, false)).toContain('--symbol={"symbol":"BTC-USDT","marginMode":"cross"}');
+    expect(buildArgv(place, { options: { symbol: '[borrow' } }, false)).toContain('--symbol=[borrow');
+  });
+
   it('rejects unknown options, wrong value kinds, extra positionals and bad profile names', () => {
     expect(() => buildArgv(place, { options: { nope: 1 } }, false)).toThrow(/has no option "nope"\. Options: symbol, side, qty, reduce-only, no-check, tag, tp/);
     expect(() => buildArgv(place, { options: { 'reduce-only': 'yes' } }, false)).toThrow(/is a switch/);

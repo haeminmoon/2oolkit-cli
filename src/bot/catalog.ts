@@ -153,6 +153,22 @@ export function isReservedVariable(name: string): boolean {
 export const SECRET_LIKE =
   /(SECRET|PRIVATE|PASSPHRASE|PASSWORD|PASSWD|MNEMONIC|SEED_?PHRASE|API_?KEY|ACCESS_?KEY|SIGNING_?KEY|COOKIE|CREDENTIAL|(AUTH|ACCESS|API|BEARER|REFRESH|SESSION|BOT|NOTIFY)_?TOKEN)/i;
 
+/**
+ * The wide net: a setting is stored in plain files, shown in previews and returned to an AI tool, so whatever may be
+ * a key, a password, a seed, a login or an address that carries one is never a setting — whether a list names it as
+ * one or not. A word of the list counts at a word boundary and may carry a number (`KEY1`, `SECRET2`).
+ */
+const SECRET_WORD =
+  /(^|_)(KEYS?|APPKEY|APIKEY|TOKENS?|PK|SK|PEM|CERT|PASS|PASSPHASE|PWD|PIN|SEED|JWT|AUTH|OTP|TOTP|2FA|SESSION|SIGNATURE|WEBHOOK|WALLET|LOGIN|SIGNER)\d*(_|$)/i;
+const SECRET_ADDRESS = /(^|_)(RPC|WEBHOOK|WS|WSS)_?(URL|URI)$/i;
+/** The same without TOKEN: a list that names `BASE_TOKEN` and says what it is means a coin. */
+const SECRET_WORD_LISTED =
+  /(^|_)(KEYS?|APPKEY|APIKEY|PK|SK|PEM|CERT|PASS|PASSPHASE|PWD|PIN|SEED|JWT|AUTH|OTP|TOTP|2FA|SESSION|SIGNATURE|WEBHOOK|WALLET|LOGIN|SIGNER)\d*(_|$)/i;
+/** Whether a name no list knows says that it may hold a secret (the narrow rule, then the wide one). */
+export const looksSecretName = (name: string): boolean => SECRET_LIKE.test(name) || SECRET_WORD.test(name) || SECRET_ADDRESS.test(name);
+/** Whether a setting a list names says that it may hold a secret: the wide rule, a token being a coin there. */
+export const listedLooksSecret = (name: string): boolean => SECRET_LIKE.test(name) || SECRET_WORD_LISTED.test(name) || SECRET_ADDRESS.test(name);
+
 /** Variable prefixes the runtime uses for an exchange besides the one of the exchange's own settings. */
 const EXTRA_PREFIXES: Record<string, string[]> = { hyperliquid: ['HL_'] };
 
@@ -164,11 +180,21 @@ const EXTRA_PREFIXES: Record<string, string[]> = { hyperliquid: ['HL_'] };
  * So a credential is delivered only in a variable named after its own exchange, and a secret only in a variable
  * whose name says it is one.
  */
-export function credentialDestinationProblem(exchange: string, spec: { key: string; env: string; secret?: boolean }, variable: string): string | undefined {
+export function credentialDestinationProblem(
+  exchange: string,
+  spec: { key: string; env: string; secret?: boolean },
+  variable: string,
+  specs: Array<{ key: string; env: string }> = [],
+): string | undefined {
   const own = `${spec.env.split('_')[0]}_`;
   const prefixes = [own, ...(EXTRA_PREFIXES[exchange] ?? [])];
   if (!prefixes.some((p) => variable.toUpperCase().startsWith(p))) return `${exchange}.${spec.key} may only be delivered in a variable named ${prefixes.map((p) => `${p}…`).join(' or ')}, not ${variable}`;
   if (spec.secret && !/(SECRET|PRIVATE|PASSPHRASE|PASSWORD|KEY|TOKEN)/i.test(variable)) return `${exchange}.${spec.key} is a secret and may only be delivered in a variable whose name says so, not ${variable}`;
+  // a secret in the variable another setting of the exchange is read from (the secret key as OKX_API_KEY, which a
+  // program prints and sends as the key's name) is not where it belongs
+  const base = variable.toUpperCase().replace(/_[AB]$/, '');
+  const other = specs.find((s) => s.key !== spec.key && s.env.toUpperCase() === base);
+  if (spec.secret && other) return `${exchange}.${spec.key} is a secret and may not be delivered in ${variable}, the variable of ${exchange}.${other.key}`;
   return undefined;
 }
 
@@ -390,7 +416,7 @@ export function parseCatalog(value: unknown, source: string): BotCatalog {
       const name = variable(`settings[${j}].name`, x.name);
       if (names.has(name)) fail(source, `${at}.settings`, `${name} listed twice`);
       if (credentialVariables.has(name)) fail(source, `${at}.settings`, `${name} is also a credential of an account`);
-      if (SECRET_LIKE.test(name)) fail(source, `${at}.settings`, `${name} looks like a secret: settings are stored and shown in plain text`);
+      if (listedLooksSecret(name)) fail(source, `${at}.settings`, `${name} looks like a secret: settings are stored and shown in plain text`);
       names.add(name);
       if (x.type !== undefined && x.type !== 'string' && x.type !== 'number' && x.type !== 'boolean' && x.type !== 'list') fail(source, `${at}.settings.${name}.type`, 'unknown type');
       if (x.default !== undefined && !str(x.default, 200)) fail(source, `${at}.settings.${name}.default`, 'expected text');

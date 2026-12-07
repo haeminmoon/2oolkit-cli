@@ -7,7 +7,7 @@ import { EXCHANGES } from '../exchanges/registry';
 import { Catalog } from '../mcp/catalog';
 import { childProcessRunner, limitConcurrency } from '../mcp/runner';
 import { McpServer } from '../mcp/server';
-import { createTools, type AuditEntry } from '../mcp/tools';
+import { createTools, describeForPerson, type AuditEntry } from '../mcp/tools';
 import { openInBrowser } from '../setup/browser';
 import { createKeySetup } from '../setup/launcher';
 
@@ -72,15 +72,24 @@ export function registerMcpCommand(program: Command, buildProgram: () => Command
       const log = (line: string) => console.error(`[2oolkit mcp] ${line}`);
       const allowWrite = !!opts.allowWrite || writeEnabledByEnv();
       const keySetup = createKeySetup({ modules: EXCHANGES, version, openBrowser: openInBrowser, log });
-      // the page's Start and Stop work only where this server may place orders: a read-only server's page starts nothing
+      // The page's Start and Stop work only where this server may place orders — a read-only server's page starts
+      // nothing — and only after the person approved each in the AI tool's dialog, as for run_bot: a model that drives
+      // the browser could press the page's buttons. An AI tool that cannot show that dialog gets a page that starts nothing.
+      let server: McpServer | undefined;
       const botSetup = createKeySetup({
         modules: EXCHANGES,
         version,
         kind: 'bots',
         openBrowser: openInBrowser,
         log,
-        allowControl: allowWrite,
-        // a start or stop from the page is in the audit log like one through run_bot
+        allowControl: () => allowWrite && server !== undefined && server.canAskPerson(),
+        controlOff: () => (allowWrite ? 'no-dialog' : 'read-only'),
+        approve: (question, detail) => (server ? server.askPerson(describeForPerson(`${question} (asked from the bot page)`, detail)) : Promise.resolve(false)),
+        // a strategy that needs an account not registered yet: the key page, beside the bot page
+        openKeys: async (exchange) => {
+          await keySetup.open({ exchange });
+        },
+        // a start, a stop or a change to a running bot from the page is in the audit log like one through run_bot
         onControl: (e) => appendAudit({ time: new Date().toISOString(), step: e.step, exchange: 'bot', command: `bot ${e.action} (bot page)`, positional: [e.bot], ...(e.ok !== undefined ? { ok: e.ok } : {}) }),
       });
       const tools = createTools({
@@ -95,7 +104,7 @@ export function registerMcpCommand(program: Command, buildProgram: () => Command
         bots: true,
         trustClientApproval: !!opts.trustClientApproval,
       });
-      const server = new McpServer({ name: '2oolkit', title: '2oolkit', version, instructions: MCP_INSTRUCTIONS, tools, log });
+      server = new McpServer({ name: '2oolkit', title: '2oolkit', version, instructions: MCP_INSTRUCTIONS, tools, log });
       log(`ready (${!allowWrite ? 'read-only' : opts.trustClientApproval ? 'orders, positions and bots enabled; confirmed by a dialog where the client can show one, otherwise by the client’s own approval prompt only' : 'orders, positions and bots enabled; each change is sent only after you approve it in a dialog'})`);
       try {
         await server.serve(process.stdin, process.stdout);

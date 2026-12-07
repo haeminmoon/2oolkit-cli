@@ -18,6 +18,7 @@ import {
 } from './constants';
 import { marketProtectivePrice } from './margin';
 import { hideFromInspection } from '../../core/inspect';
+import { rememberSecret } from '../../core/redaction';
 import {
   actionFromPath,
   apiKeyFromSecret,
@@ -152,7 +153,7 @@ export class ArcusClient {
     private readonly creds: ArcusCredentials = {},
     private readonly opts: ArcusClientOptions = {},
   ) {
-    hideFromInspection(this, 'creds'); // not listed by console.log / JSON.stringify
+    hideFromInspection(this, 'creds', 'secretCache'); // not listed by console.log / JSON.stringify — nor the trading secret derived later
     this.env = opts.env ?? 'mainnet';
     this.baseUrl = (opts.baseUrl ?? ARCUS_HTTP_URL[this.env]).replace(/\/+$/, '');
     this.timeoutMs = opts.timeoutMs;
@@ -218,7 +219,10 @@ export class ArcusClient {
   private secret(): { seed: string; key: ReturnType<typeof ed25519PrivateKey>; apiKey: string } {
     if (this.secretCache) return this.secretCache;
     let seed = this.creds.secretKey;
-    if (!seed && this.creds.walletPrivateKey) seed = deriveApiKeyPair(this.creds.walletPrivateKey, this.creds.keyLabel ?? DEFAULT_KEY_LABEL).secretKey;
+    if (!seed && this.creds.walletPrivateKey) {
+      seed = deriveApiKeyPair(this.creds.walletPrivateKey, this.creds.keyLabel ?? DEFAULT_KEY_LABEL).secretKey;
+      rememberSecret(seed); // a trading secret made here, not read from a profile: the masking net learns it too
+    }
     if (!seed) {
       throw new MissingCredentialsError(
         'Arcus API secret key is not set',

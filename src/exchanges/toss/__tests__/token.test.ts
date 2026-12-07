@@ -50,7 +50,7 @@ describe('token stores', () => {
     expect(s.load('b')).toBeUndefined();
   });
 
-  it('FileTokenStore writes 0600 JSON keyed by clientId and survives corrupt files', () => {
+  it('FileTokenStore writes 0600 JSON keyed by client and survives corrupt files', () => {
     const file = path.join(tmp, 'cache', 'toss-token.json');
     const s = new FileTokenStore(file);
     expect(s.load('a')).toBeUndefined();
@@ -68,6 +68,21 @@ describe('token stores', () => {
     expect(s.load('a')).toBeUndefined();
     s.save(token('a', 'z', 1));
     expect(s.load('a')?.accessToken).toBe('z');
+  });
+
+  it('FileTokenStore names a client only by a fingerprint: the client id, a secret, is not in the file', () => {
+    const file = path.join(tmp, 'cache', 'toss-token.json');
+    const id = 'made-up-client-id-0123456789';
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    // an entry as an earlier version wrote it, under the id itself
+    fs.writeFileSync(file, JSON.stringify({ [id]: token(id, 'old', 1) }));
+    const s = new FileTokenStore(file);
+    expect(s.load(id)).toBeUndefined(); // not read: a new token is issued
+    s.save(token(id, 'new', 2));
+    const text = fs.readFileSync(file, 'utf8');
+    expect(text).not.toContain(id);
+    expect(Object.keys(JSON.parse(text))).toEqual([expect.stringMatching(/^sha256:[0-9a-f]{32}$/)]);
+    expect(s.load(id)).toEqual(token(id, 'new', 2));
   });
 });
 

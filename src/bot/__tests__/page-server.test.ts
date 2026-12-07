@@ -158,10 +158,11 @@ describe('bot page: watching a bot', () => {
     expect((await run(bot.name)).started).toBe(true);
     const seen = await watched(bot.name);
     expect(seen).toMatchObject({ name: bot.name, state: 'running', version: runtime.version });
-    expect(seen.lines.join('\n')).toMatch(/^started DEMO_GRID on port \d+ auto-update false$/m);
-    expect(seen.lines).toContain('setting COIN=BTC');
+    expect(seen.lines.join('\n')).toMatch(/^\d\d:\d\d:\d\d started DEMO_GRID on port \d+ auto-update false$/m);
+    const printed = seen.lines.map((l) => l.replace(/^\d\d:\d\d:\d\d /, '')); // as the bot printed them, without the time in front
+    expect(printed).toContain('setting COIN=BTC');
     // the stand-in prints the keys it was given; none of them is in what a monitor gets
-    expect(seen.lines.some((l) => /^debug OKX_SECRET_KEY=/.test(l))).toBe(true);
+    expect(printed.some((l) => /^debug OKX_SECRET_KEY=/.test(l))).toBe(true);
     for (const secret of ALL_SECRETS) expect(JSON.stringify(seen)).not.toContain(secret);
     expect(monitorBot(EXCHANGES, bot.name, 2).lines).toHaveLength(2);
     expect(monitorBot(EXCHANGES, bot.name, 0).lines).toEqual([]); // a look at the state alone reads no output
@@ -234,7 +235,7 @@ describe('bot page: starting and stopping over HTTP', () => {
     audited = [];
     control = {
       preview: async (name) => (calls.push(`preview ${name}`), { dryRun: true, ready: true, bot: { name, accounts: [{ slot: 'okx', account: 'okx:main', keyId: 'made…0001' }] } }),
-      start: async (name, how) => (calls.push(`start ${name}${how?.update === false ? ' --no-update' : ''}`), { started: (await run(name)).started, name }),
+      start: async (name, how) => (calls.push(`start ${name}${how?.update ? ` --expect-version=${how.update}` : ' --no-update'}${how?.updatedAt ? ' (as asked)' : ''}`), { started: (await run(name)).started, name }),
       stop: async (name) => (calls.push(`stop ${name}`), { stopped: (await stopBot(name, { graceMs: 200 })).stopped, name }),
     };
   });
@@ -256,7 +257,7 @@ describe('bot page: starting and stopping over HTTP', () => {
 
     expect(await call(s, 'POST', '/api/bots/stop', { name: bot.name })).toMatchObject({ status: 200, json: { result: { stopped: true }, bot: { state: 'stopped' } } });
     // the question is asked again at the start; no newer bot program was shown, so none is fetched
-    expect(calls).toEqual([`preview ${bot.name}`, `preview ${bot.name}`, `start ${bot.name} --no-update`, `stop ${bot.name}`]);
+    expect(calls).toEqual([`preview ${bot.name}`, `preview ${bot.name}`, `start ${bot.name} --no-update (as asked)`, `stop ${bot.name}`]);
     // each told before it was done and after (the MCP server writes these to its audit log)
     expect(audited).toEqual([
       { step: 'execute', action: 'start', bot: bot.name },
@@ -339,7 +340,7 @@ describe('bot page: starting and stopping over HTTP', () => {
     // one yes, one start: a second press needs a second question
     await ask();
     expect((await start()).status).toBe(200);
-    expect(calls.filter((c) => c.startsWith('start'))).toEqual([`start ${bot.name}`]); // the update was shown, so it is fetched
+    expect(calls.filter((c) => c.startsWith('start'))).toEqual([`start ${bot.name} --expect-version=9.9.10 (as asked)`]); // the update was shown, so it is fetched — that one
     await stopBot(bot.name, { graceMs: 200 });
     expect((await start()).status).toBe(409);
     expect(calls.filter((c) => c.startsWith('start'))).toHaveLength(1);
@@ -382,6 +383,69 @@ describe('bot page: starting and stopping over HTTP', () => {
     const saved = await call(s, 'POST', '/api/bots/save', { name: bot.name, accounts: { okx: 'main' }, settings: { COIN: 'ETH' }, updatedAt: findBot(bot.name)!.updatedAt });
     expect(saved).toMatchObject({ status: 400, json: { message: expect.stringMatching(/without the right to change a running bot/) } });
     expect(findBot(bot.name)!.settings.COIN).toBe('BTC');
+  });
+
+  it('a page the MCP server opened starts, stops and changes a running bot only after the person approved it in the AI tool’s dialog', async () => {
+    const bot = create();
+    const dialogs: Array<{ question: string; detail: Record<string, unknown> }> = [];
+    let answer = false;
+    const s = await session({ approve: async (question, detail) => (dialogs.push({ question, detail }), answer) });
+    expect((await call(s, 'GET', '/api/state')).json).toMatchObject({ control: true, approval: 'dialog' });
+    // a model that drives the browser presses Start and the page's own Yes: the dialog says no
+    await call(s, 'POST', '/api/bots/preview', { name: bot.name, updatedAt: bot.updatedAt });
+    const refused = await call(s, 'POST', '/api/bots/start', { name: bot.name, updatedAt: bot.updatedAt });
+    expect(refused).toMatchObject({ status: 403, json: { message: expect.stringMatching(/not approved in the AI tool’s dialog/) } });
+    expect(calls.filter((c) => c.startsWith('start'))).toEqual([]);
+    expect(dialogs.map((d) => d.question)).toEqual([`start bot ${bot.name}?`]);
+    expect(dialogs[0].detail).toMatchObject({ dryRun: true, ready: true, bot: { name: bot.name } }); // what the start would do
+    // the person approves
+    answer = true;
+    await call(s, 'POST', '/api/bots/preview', { name: bot.name, updatedAt: bot.updatedAt });
+    expect((await call(s, 'POST', '/api/bots/start', { name: bot.name, updatedAt: bot.updatedAt })).status).toBe(200);
+    // a change to the running bot: asked, and in the audit log
+    answer = false;
+    const change = { name: bot.name, accounts: { okx: 'main' }, settings: { COIN: 'ETH' }, updatedAt: findBot(bot.name)!.updatedAt };
+    expect((await call(s, 'POST', '/api/bots/save', change)).status).toBe(403);
+    expect(findBot(bot.name)!.settings.COIN).toBe('BTC');
+    answer = true;
+    expect((await call(s, 'POST', '/api/bots/save', change)).status).toBe(200);
+    expect(findBot(bot.name)!.settings.COIN).toBe('ETH');
+    // a stop: asked as well
+    answer = false;
+    expect((await call(s, 'POST', '/api/bots/stop', { name: bot.name })).status).toBe(403);
+    expect(monitorBot(EXCHANGES, bot.name, 0).state).toBe('running');
+    answer = true;
+    expect((await call(s, 'POST', '/api/bots/stop', { name: bot.name })).status).toBe(200);
+    expect(dialogs.map((d) => d.question)).toEqual([`start bot ${bot.name}?`, `start bot ${bot.name}?`, `change the settings of running bot ${bot.name}?`, `change the settings of running bot ${bot.name}?`, `stop bot ${bot.name}?`, `stop bot ${bot.name}?`]);
+    expect(audited).toEqual([
+      { step: 'execute', action: 'start', bot: bot.name },
+      { step: 'result', action: 'start', bot: bot.name, ok: true },
+      { step: 'execute', action: 'change', bot: bot.name },
+      { step: 'result', action: 'change', bot: bot.name, ok: true },
+      { step: 'execute', action: 'stop', bot: bot.name },
+      { step: 'result', action: 'stop', bot: bot.name, ok: true },
+    ]);
+    // a stopped bot is changed without a dialog: nothing trades until it is started, which is asked
+    expect((await call(s, 'POST', '/api/bots/save', { ...change, settings: { COIN: 'XRP' }, updatedAt: findBot(bot.name)!.updatedAt })).status).toBe(200);
+    expect(dialogs).toHaveLength(6);
+  });
+
+  it('opens the key page for an exchange of this program, and only where it can open one', async () => {
+    const opened: string[] = [];
+    const s = await session({ openKeys: async (exchange) => void opened.push(exchange) });
+    expect((await call(s, 'GET', '/api/state')).json.keys).toBe(true);
+    expect(await call(s, 'POST', '/api/keys/open', { exchange: 'bybit' })).toMatchObject({ status: 200, json: { opened: true } });
+    for (const exchange of ['nope', '../x', 1, null]) expect((await call(s, 'POST', '/api/keys/open', { exchange })).status, String(exchange)).toBe(400);
+    expect(opened).toEqual(['bybit']);
+    // without a browser to open one (--no-open): no such route, and the page says the command instead
+    const plain = await session();
+    expect((await call(plain, 'GET', '/api/state')).json.keys).toBeUndefined();
+    expect((await call(plain, 'POST', '/api/keys/open', { exchange: 'bybit' })).status).toBe(404);
+  });
+
+  it('a page whose AI tool cannot show that dialog says why it starts nothing', async () => {
+    const s = await session({ allowControl: false, controlOff: 'no-dialog' });
+    expect((await call(s, 'GET', '/api/state')).json).toMatchObject({ control: false, controlOff: 'no-dialog' });
   });
 
   it('a page that only watches does not keep itself open: asking by a timer is not a person using it', async () => {

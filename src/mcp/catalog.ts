@@ -46,6 +46,8 @@ const TRADING_SEGMENTS = new Set(['order', 'position', 'algo', 'twap', 'stop', '
 const NEVER_COMMANDS: Record<string, string> = {
   'position move': 'moving positions between accounts is a transfer; use the CLI',
   'okx position mode': 'the position mode applies to the whole account; use the CLI',
+  // with --coin it switches every contract settled in that coin: as account-wide as OKX's and Binance's
+  'bybit position mode': 'the position mode can apply to every contract of a coin; use the CLI',
   'backpack position leverage': 'this leverage limit applies to the whole account; use the CLI',
 };
 
@@ -107,7 +109,7 @@ export const RESERVED_OPTIONS = new Set(['yes', 'output', 'json', 'profile', 'he
  * Options an AI tool is not offered, on any command: reading a local file into a request, and borrowing as a side
  * effect of an order. They stay available to the person at the terminal.
  */
-export const WITHHELD_OPTIONS = new Set(['file', 'auto-borrow', 'auto-borrow-repay', 'auto-lend', 'auto-lend-redeem', 'side-effect-type', 'auto-repay-at-cancel', 'credit', 'credit-deal']);
+export const WITHHELD_OPTIONS = new Set(['file', 'auto-borrow', 'auto-borrow-repay', 'auto-lend', 'auto-lend-redeem', 'side-effect-type', 'auto-repay-at-cancel', 'credit', 'credit-deal', 'spot-margin']);
 
 function optionInfo(o: Option): OptionInfo {
   return {

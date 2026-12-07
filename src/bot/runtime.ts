@@ -6,6 +6,7 @@ import { pipeline } from 'stream/promises';
 import { ActionableError } from '../core/errors';
 import { absentCatalog, type BotCatalog, parseCatalog, RUNTIME_VERSION } from './catalog';
 import { ensurePrivateDir, readJsonFile, runtimeRoot, writePrivateFile } from './paths';
+import { readInputFile } from '../core/cli';
 
 /**
  * The bot runtime is one executable per platform, published as release files of a GitHub repository. Installing it
@@ -17,6 +18,8 @@ export const DEFAULT_RELEASE_REPO = 'haeminmoon/2oolkit-bot-release';
 /** Release file with the strategy catalog of that version. */
 export const CATALOG_ASSET = '2oolkit-bot-catalog.json';
 const MAX_CATALOG_BYTES = 8 * 1024 * 1024;
+/** No release file comes near this (the bot program is about 460 MB). */
+const MAX_DOWNLOAD_BYTES = 2 * 1024 * 1024 * 1024;
 
 export type FetchLike = (url: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) => Promise<Response>;
 
@@ -275,8 +278,11 @@ export async function renameSettled(from: string, to: string): Promise<void> {
 }
 
 /** Stream a release file to disk while hashing it; the file is kept only when size and SHA-256 match the release. */
-export async function downloadVerified(asset: ReleaseAsset, to: string, fetchImpl: FetchLike, onProgress?: (received: number) => void): Promise<void> {
+export async function downloadVerified(asset: ReleaseAsset, to: string, fetchImpl: FetchLike, onProgress?: (received: number) => void, how: { exclusive?: boolean } = {}): Promise<void> {
   if (!asset.sha256) throw new ActionableError(`the release lists no checksum for ${asset.name}; it will not be installed unverified`);
+  // the size a release list names is downloaded before the checksum can say anything: a list that names any size
+  // would fill the disk first
+  if (asset.size > MAX_DOWNLOAD_BYTES) throw new ActionableError(`${asset.name} is listed with ${Math.round(asset.size / 1024 / 1024)} MB, more than any release file of this program is; not downloaded`);
   let res: Response;
   try {
     res = await fetchImpl(asset.url, { headers: { 'User-Agent': '2oolkit-cli', Accept: 'application/octet-stream' } });
@@ -295,7 +301,8 @@ export async function downloadVerified(asset: ReleaseAsset, to: string, fetchImp
       done(null, chunk);
     },
   });
-  const out = fs.createWriteStream(to, { mode: 0o600 });
+  // `exclusive`: the file is made by this download alone — a file or a link put at that name meanwhile is an error
+  const out = fs.createWriteStream(to, { mode: 0o600, flags: how.exclusive ? 'wx' : 'w' });
   try {
     await pipeline(Readable.fromWeb(res.body as Parameters<typeof Readable.fromWeb>[0]), meter, out);
   } catch (err) {
@@ -384,11 +391,9 @@ export async function installRuntime(opts: InstallOptions): Promise<InstalledRun
     if (plan.catalog !== 'none') {
       let catalogText: string;
       if (opts.catalogFile) {
-        try {
-          catalogText = fs.readFileSync(opts.catalogFile, 'utf8');
-        } catch (err) {
-          throw new ActionableError(`cannot read the catalog file ${opts.catalogFile}: ${(err as Error).message}`);
-        }
+        // the one way a command reads a file the person names (it is off for an AI tool's commands)
+        catalogText = readInputFile(opts.catalogFile, '--catalog');
+        if (catalogText.length > MAX_CATALOG_BYTES) throw new ActionableError(`the catalog file ${opts.catalogFile} is implausibly large`);
       } else {
         const catalogAsset = release.assets.find((a) => a.name === CATALOG_ASSET)!;
         if (catalogAsset.size > MAX_CATALOG_BYTES) throw new ActionableError(`the strategy catalog of release ${release.version} is implausibly large`);
@@ -400,8 +405,9 @@ export async function installRuntime(opts: InstallOptions): Promise<InstalledRun
       let parsed: unknown;
       try {
         parsed = JSON.parse(catalogText);
-      } catch (err) {
-        throw new ActionableError(`the strategy catalog is not valid JSON: ${(err as Error).message}`);
+      } catch {
+        // JSON.parse quotes the text around a mistake: a file named by mistake could be one that holds keys
+        throw new ActionableError('the strategy catalog is not valid JSON');
       }
       catalog = parseCatalog(parsed, opts.catalogFile ?? CATALOG_ASSET);
       if (catalog.version !== release.version) {

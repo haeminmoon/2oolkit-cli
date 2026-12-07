@@ -227,8 +227,10 @@ describe.skipIf(!enabled)('key registration page in headless Chrome', () => {
     expect(await evaluate(`[getComputedStyle(document.getElementById('f-secretKey'), '::placeholder').color === getComputedStyle(document.getElementById('f-secretKey')).color, getComputedStyle(document.querySelector('#f-apiKey + .state')).display]`)).toEqual([true, 'none']);
     // a field in use says what typing does; left again, the picture is back
     expect(await evaluate(`(function () { var e = document.getElementById('f-secretKey'); e.dispatchEvent(new Event('focus')); var during = [e.placeholder, e.classList.contains('stored')]; e.dispatchEvent(new Event('blur')); return [during, [e.placeholder, e.classList.contains('stored')]]; })()`)).toEqual([['Type a new value to replace it', false], [dots, true]]);
-    // the how-to is one quiet line under the fields now, and nobody who has an account is asked to sign up
-    expect(await evaluate(`[document.getElementById('help').open, document.getElementById('editor').classList.contains('known'), document.getElementById('fields').nextElementSibling === document.getElementById('help'), document.getElementById('signup-row').classList.contains('hidden')]`)).toEqual([false, true, true, true]);
+    // an account whose keys are in is not told how to get one, and nobody who has an account is asked to sign up
+    expect(await evaluate(`[document.getElementById('help').classList.contains('hidden'), document.getElementById('signup-row').classList.contains('hidden')]`)).toEqual([true, true]);
+    // the exchange is marked in the list with a mark that is green by itself
+    expect(await evaluate(`document.getElementById('exchange').selectedOptions[0].textContent`)).toBe('OKX  ✅');
     // Saving with nothing typed changes nothing and says so.
     await evaluate(`document.getElementById('save').click()`);
     expect(await evaluate(`document.querySelector('#msg p').textContent`)).toBe('Nothing was entered.');
@@ -256,6 +258,9 @@ describe.skipIf(!enabled)('key registration page in headless Chrome', () => {
   it('adds another account, which stays open while something required is missing', async () => {
     await evaluate(`document.getElementById('add-account').click()`);
     expect([await editor(), await hidden('new-profile-row'), await evaluate(`document.getElementById('l-new-profile').textContent`), await hidden('form-title'), await hidden('cancel')]).toEqual(['below the list', false, 'New account name', true, false]);
+    // a new account has no key yet: the how-to is one quiet line under its fields (an account is registered already)
+    const quietLine = `[document.getElementById('help').classList.contains('hidden'), document.getElementById('help').open, document.getElementById('editor').classList.contains('known'), document.getElementById('fields').nextElementSibling === document.getElementById('help')]`;
+    expect(await evaluate(quietLine)).toEqual([false, false, true, true]);
     await evaluate(`(function () { ${SET} set('new-profile', 'sub1'); set('f-apiKey', 'made-up-second-key-id-0042'); set('f-secretKey', ${JSON.stringify(SECRET)}); document.getElementById('save').click(); })()`);
     await saved();
     expect(resolveCredentials('okx', findExchange('okx')!.credentials, 'sub1').apiKey).toBe('made-up-second-key-id-0042');
@@ -264,6 +269,8 @@ describe.skipIf(!enabled)('key registration page in headless Chrome', () => {
       { profile: 'sub1', name: 'sub1', id: 'API Key made…0042', state: 'missing: Passphrase', open: true, buttons: 'Close | Delete' },
     ]);
     expect(await editor()).toBe('under sub1');
+    // it still lacks a key: the quiet line stays
+    expect(await evaluate(quietLine)).toEqual([false, false, true, true]);
     const html = await evaluate('document.documentElement.outerHTML');
     for (const value of [API_KEY, SECRET, PASSPHRASE, 'made-up-second-key-id-0042']) expect(html).not.toContain(value);
     await press('sub1', 'edit'); // "Close"

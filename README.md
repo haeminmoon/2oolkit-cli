@@ -239,9 +239,13 @@ downloads it, binds a strategy to accounts by profile name, and starts, watches 
   which changes need a restart.
 - **Start, stop and watch** on the same page: a bot's monitor shows whether it runs and what it prints (keys masked,
   as in `bot logs`), with Start, Stop and Restart. Before a start the page says what it would do — the accounts,
-  what else runs on them, settings without a value — and nothing starts until you say yes. These buttons work when
-  you opened the page in a terminal, or when your AI tool may place orders (`2oolkit connect --allow-write`); a page
-  opened by a read-only AI connection shows bots and changes settings only. The page closes after 30 minutes at most
+  which keys of each account the bot gets, what else runs on them, settings without a value — and nothing starts
+  until you say yes. These buttons work when you opened the page in a terminal, or when your AI tool may place
+  orders (`2oolkit connect --allow-write`): then a start, a stop and a change to a running bot are approved once more
+  in your AI tool's own confirmation dialog, which the AI cannot answer for you. A page opened by a read-only AI
+  connection, or by an AI tool that cannot show that dialog, shows bots and changes stopped ones only. A start that
+  waits for a newer bot program can be cancelled (Stop). When a strategy needs an account you have not registered,
+  the page opens the key registration page for that exchange next to it. The page closes after 30 minutes at most
   (10 without activity); bots keep running, and `2oolkit bot setup` opens it again.
 - The strategy list, with its descriptions and starting values, comes from the bot program itself: 2oolkit asks the
   installed program once (it lists its strategies and ends; it trades nothing and gets no key for it). With a bot
@@ -283,8 +287,13 @@ downloads it, binds a strategy to accounts by profile name, and starts, watches 
       bot.json                strategy, accounts by profile name, settings — never a key
       run.json                the last start: process, port, version
       work/                   the folder the program runs in: its setting.env and whatever the strategy writes
-      logs/                   what it printed, the last 10 runs
+      logs/<YYYY-MM-DD>.log   what it printed, one file per day with the time of each line; 7 days are kept
   ```
+- **Logs**: what a bot prints goes to a file of the day (`logs/2026-12-08.log`), each line with the time it was
+  printed, each start marked with a line `bot <name> started (bot program <version>)`, and the end of its output
+  with another. Files older than seven days are removed by themselves. `bot logs <name>` shows the last lines since
+  the bot's last start with every key masked; the files themselves are as the bot printed them — send what
+  `bot logs` shows, not a file, when you share one. A day keeps at most 64 MB of output.
 - **The program's own port**: the bot program serves an HTTP port for each bot, and that port has no login. Where it
   answers is up to the program; `bot start`, `bot status` and `bot list` check and say so when it answers to other
   machines on your network. Run bots on a computer behind a firewall or on a network you trust.

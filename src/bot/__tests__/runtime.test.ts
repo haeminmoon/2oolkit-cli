@@ -1,8 +1,10 @@
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runtimeRoot } from '../paths';
 import {
+  downloadVerified,
   currentRuntime,
   fetchRelease,
   installRuntime,
@@ -234,5 +236,18 @@ describe('bot runtime: download progress', () => {
     expect(readDownloadState(() => at + 91_000)).toMatchObject({ state: 'failed', error: 'the download stopped reporting progress 91 seconds ago; start it again' });
     writeDownloadState({ state: 'done', version: '9.9.9', asset: 'x', receivedBytes: 100, totalBytes: 100, pid: process.pid, updatedAt: '2026-01-01T00:00:00.000Z' });
     expect(readDownloadState(() => at + 10 * 60_000)).toMatchObject({ state: 'done' }); // a finished one stays finished
+  });
+});
+
+describe('a release file that is listed larger than any can be', () => {
+  it('is not downloaded at all: the size a list names is fetched before the checksum can say anything', async () => {
+    let fetched = false;
+    const asset = { name: 'bot-linux-x64', size: 3 * 1024 * 1024 * 1024, sha256: 'a'.repeat(64), url: 'https://github.com/example/release/releases/download/v1.0.0/bot-linux-x64' };
+    const fetchImpl = async () => {
+      fetched = true;
+      return new Response('');
+    };
+    await expect(downloadVerified(asset, path.join(os.tmpdir(), `never-written-${process.pid}`), fetchImpl as never)).rejects.toThrow(/more than any release file of this program is; not downloaded/);
+    expect(fetched).toBe(false);
   });
 });

@@ -49,9 +49,14 @@ sha256_of() {
 # usage: fetch <url> <file> — https only, redirects included; fails on an HTTP error; never prints the body.
 # Plain http is accepted for one case alone: files served from this very machine while trying the script out.
 fetch() {
+  proto='=https'
   case "$1" in
-    http://127.0.0.1:* | http://localhost:*) proto='=http' ;;
-    *) proto='=https' ;;
+    http://127.0.0.1:* | http://localhost:*)
+      # a port and then the path: not an address that only starts like this machine's (http://127.0.0.1:@elsewhere/)
+      port="${1#http://*:}"
+      port="${port%%/*}"
+      case "$port" in '' | *[!0-9]*) ;; *) proto='=http' ;; esac
+      ;;
   esac
   curl --fail --location --silent --show-error --proto "$proto" --proto-redir "$proto" "$1" --output "$2" || fail "could not download $1"
 }

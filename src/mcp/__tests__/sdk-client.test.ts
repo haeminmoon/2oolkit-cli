@@ -286,13 +286,14 @@ describe('2oolkit mcp bots with the reference client', () => {
 
     const request = { action: 'create', name: 'grid1', strategy: 'DEMO_GRID', accounts: { okx: 'sub1' }, settings: { COIN: 'BTC', LEVERAGE: 3 }, start: true };
     const { preview, done } = await confirmed(request);
-    expect(preview.data).toMatchObject({ dryRun: true, action: 'bot.create+start', ready: true, bot: { strategy: 'DEMO_GRID', accounts: [{ slot: 'okx', account: 'okx:sub1', keyId: 'made…0002' }], settings: { COIN: 'BTC', LEVERAGE: '3' } } });
+    expect(preview.data).toMatchObject({ dryRun: true, action: 'bot.create+start', ready: true, bot: { strategy: 'DEMO_GRID', accounts: [{ slot: 'okx', account: 'okx:sub1', keyId: 'made…0002', keys: ['apiKey', 'secretKey', 'passphrase'] }], settings: { COIN: 'BTC', LEVERAGE: '3' } } });
     expect(done.data).toMatchObject({ done: true, result: { created: true, started: true, name: 'grid1' } });
 
     // the start waited for the bot to stay up, so its first lines are there
     const one = await call('list_bots', { name: 'grid1' });
     expect(one.data.bot).toMatchObject({ name: 'grid1', strategy: 'DEMO_GRID', state: 'running', accounts: 'okx=okx:sub1' });
-    expect(one.data.log.lines).toEqual(expect.arrayContaining(['setting COIN=BTC', 'setting LEVERAGE=3', 'debug OKX_SECRET_KEY=[redacted]']));
+    const printed = (one.data.log.lines as string[]).map((line) => line.replace(/^\d\d:\d\d:\d\d /, '')); // without the time in front
+    expect(printed).toEqual(expect.arrayContaining(['setting COIN=BTC', 'setting LEVERAGE=3', 'debug OKX_SECRET_KEY=[redacted]']));
 
     const stopped = await confirmed({ action: 'stop', name: 'grid1' });
     expect(stopped.preview.data.note).toBe('open orders and positions on okx:sub1 are not closed by stopping: check them');

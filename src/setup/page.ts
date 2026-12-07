@@ -71,6 +71,7 @@ button.link { border:0; background:none; color:var(--accent); padding:4px 0; }
 .editor.boxed { margin-top:10px; }
 /* the picture of a stored value reads like a value, not like a hint */
 input.stored::placeholder { color:var(--text); opacity:1; }
+input.locked { background:transparent; color:var(--muted); }
 .form-title { font-size:16px; margin:20px 0 0; }
 details { margin-top:18px; }
 summary { cursor:pointer; color:var(--muted); }
@@ -148,6 +149,7 @@ button:disabled { opacity:.55; cursor:default; }
       new_account_name: '새 계정 이름', new_account_hint: '예: sub1 (영문 소문자, 숫자, -, _)',
       bad_account_name: '계정 이름은 영문 소문자나 숫자로 시작하고, 영문 소문자·숫자·-·_ 로 32자까지 쓸 수 있습니다.',
       stored_replace: '새 값을 입력하면 교체됩니다',
+      locked: '터미널에서 바꿉니다: 2oolkit config set {id} {key}',
       from_env: '환경변수 값이 우선 적용되고 있습니다',
       chars: '{n}자', lines: '여러 줄 키 {n}줄',
       docs: 'API 문서 ↗',
@@ -174,6 +176,7 @@ button:disabled { opacity:.55; cursor:default; }
       new_account_name: 'New account name', new_account_hint: 'e.g. sub1 (lowercase letters, digits, - and _)',
       bad_account_name: 'An account name starts with a lowercase letter or digit and may use lowercase letters, digits, - and _ (up to 32 characters).',
       stored_replace: 'Type a new value to replace it',
+      locked: 'Changed in a terminal: 2oolkit config set {id} {key}',
       from_env: 'An environment variable currently overrides this',
       chars: '{n} characters', lines: 'multi-line key, {n} lines',
       docs: 'API docs ↗',
@@ -298,7 +301,8 @@ button:disabled { opacity:.55; cursor:default; }
     sel.textContent = '';
     state.exchanges.forEach(function (x) {
       var stored = x.profiles.some(function (p) { return p.stored; });
-      var o = el('option', '', x.name + (stored ? '  ✓' : ''));
+      // a list's own lines take no colour of the page: the mark is one that is green by itself
+      var o = el('option', '', x.name + (stored ? '  ✅' : ''));
       o.value = x.id;
       sel.appendChild(o);
     });
@@ -432,6 +436,16 @@ button:disabled { opacity:.55; cursor:default; }
     wrap.appendChild(input);
     var note = el('div', 'state');
     wrap.appendChild(note);
+    // an environment, a host, a builder or referral setting: shown as it is, changed in a terminal only
+    if (field.locked) {
+      input.readOnly = true;
+      input.classList.add('locked');
+      item.entered = false;
+      item.locked = true;
+      note.textContent = t('locked', { id: currentExchange().id, key: field.key });
+      inputs[field.key] = item;
+      return wrap;
+    }
     function refresh() {
       var typed = '';
       if (field.kind !== 'setting' && input.value) {
@@ -489,16 +503,26 @@ button:disabled { opacity:.55; cursor:default; }
     partner.classList.toggle('hidden', !(help.signup && help.signup.partner));
   }
 
+  // Whether the fields that are open are those of an account with no key yet, or with one missing: only there is
+  // the how-to of any use (owner, 2026-12-08: not for an account whose keys are in). While the answer for a
+  // registered account is on its way, nothing is said.
+  function keysWanted(x) {
+    if (selected === NEW) return true;
+    var p = x.profiles.filter(function (q) { return q.name === selected; })[0];
+    if (!p || !p.stored) return true;
+    return !!status && !status.ready;
+  }
+
   // How to get the key of this exchange: the steps, one button to the exchange's key page, and its guide and the
-  // developer documentation as small links. Open and first for the first account of an exchange; whoever has
-  // registered one before finds it as one quiet line under the fields.
+  // developer documentation as small links. Open and first for the first account of an exchange; for another account
+  // that still needs a key, one quiet line under the fields; for an account that has its keys, nothing.
   function renderHelp(x) {
     var help = x.help || {};
     var steps = (help.steps && (help.steps[lang] || help.steps.en)) || [];
     var guide = help.guide && (help.guide[lang] || help.guide.en || help.guide.ko);
     var first = storedProfiles(x).length === 0;
     var box = $('help');
-    box.classList.toggle('hidden', !(help.manage || guide || steps.length || (x.docs && x.docs[0])));
+    box.classList.toggle('hidden', !(help.manage || guide || steps.length || (x.docs && x.docs[0])) || !keysWanted(x));
     box.open = first;
     // First for a first account; under the fields, as one quiet line, where an account is registered already. Moved
     // in the page itself, not by style: the keyboard goes through the page in the order it is written.
@@ -640,6 +664,7 @@ button:disabled { opacity:.55; cursor:default; }
     var clear = [];
     Object.keys(inputs).forEach(function (key) {
       var item = inputs[key];
+      if (item.locked) return; // set in a terminal: the page sends nothing for it
       var st = status && status.fields[key];
       var value = raw[key] !== undefined ? raw[key] : item.input.value;
       if (item.field.kind === 'setting') {

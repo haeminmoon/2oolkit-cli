@@ -127,6 +127,7 @@ details.group[open] > summary { margin-bottom:0; border-bottom:1px solid var(--l
 .desc:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 .desc.clamp { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
 .desc.clamp.long { -webkit-line-clamp:3; }
+button.link.more { font-size:12px; padding:0; margin:-2px 0 4px; }
 .meta { color:var(--muted); font-size:12px; margin:3px 0 0; overflow-wrap:anywhere; }
 .change { color:var(--warn); font-size:12px; margin:3px 0 0; overflow-wrap:anywhere; }
 .err { color:var(--bad); font-size:13px; margin:3px 0 0; }
@@ -257,10 +258,11 @@ details.paste { margin-top:14px; }
       add_account: '+ 계정 추가', pick_exchange: '거래소 선택', pick_account: '계정 선택', no_use: '사용 안 함',
       default_account: '기본 계정', not_ready: '키 부족', no_account: '등록된 계정 없음', used_by: '봇 {bots}에서 사용 중',
       register_hint: '키 등록: 터미널에서 2oolkit setup {id}', account_change_note: '계정을 바꾸면 봇을 다시 시작해야 적용됩니다.',
+      register_keys: '{name} 키 등록하기 ↗', keys_opened: '키 등록 화면을 새 창으로 열었습니다. 등록을 마치고 이 화면으로 돌아오면 계정을 고를 수 있습니다.',
       settings_note_new: '예시값이 채워져 있습니다. 바꿀 것만 바꾸세요. 비워 둔 칸은 봇 프로그램의 기본값을 씁니다.',
       other_group: '기타', more_settings: '그 밖의 설정', add_setting: '+ 설정 직접 추가', setting_name: '이름 (예: TRADING_MARGIN)', setting_value: '값',
       default_is: '비우면 {v}', default_mark: '기본값', unset_default: '봇 기본값',
-      running_readonly: '실행 중인 봇입니다. 이 화면은 AI 도구의 읽기 전용 연결로 열려서 실행 중인 봇의 설정은 바꿀 수 없습니다. 터미널에서 2oolkit bot edit {name} 으로 바꾸거나, 정지한 뒤 바꿔 주세요.', pick_one: '선택', on: '켬', off: '끔', required: '필수', more: '더 보기',
+      running_readonly: '실행 중인 봇입니다. 이 화면은 AI 도구의 읽기 전용 연결로 열려서 실행 중인 봇의 설정은 바꿀 수 없습니다. 터미널에서 2oolkit bot edit {name} 으로 바꾸거나, 정지한 뒤 바꿔 주세요.', pick_one: '선택', on: '켬', off: '끔', required: '필수', more: '더 보기', less: '접기',
       range: '허용 범위: {range}', list_hint: 'Enter나 쉼표로 하나씩 넣습니다', list_placeholder: '예: {v}', list_add: '입력 후 Enter', chip_remove: '{v} 빼기',
       pair_low: '낮은 값', pair_high: '높은 값', change_note: '실행 중에 바꾸면: {text}',
       running_banner: '실행 중인 봇입니다. 저장하면 봇이 다음 확인 시점에 새 설정을 읽습니다. 계정을 바꾸면 다시 시작해야 적용됩니다.',
@@ -280,7 +282,7 @@ details.paste { margin-top:14px; }
       remove_confirm: '{name} 봇을 삭제할까요? 설정, 로그, 봇이 남긴 파일이 함께 지워집니다.',
       too_many: '{exchange} 계정은 한 봇에 둘까지 쓸 수 있습니다.', need_strategy: '전략을 골라 주세요.',
       start: '시작', stop: '정지', restart: '다시 시작', starting: '시작하는 중…', stopping: '정지하는 중…', checking: '확인 중…',
-      start_q: '{name} 봇을 시작할까요?', start_accounts: '계정: {accounts}',
+      start_q: '{name} 봇을 시작할까요?', start_accounts: '계정: {accounts}', start_keys: '봇에 넘기는 키: {keys}',
       start_update: '새 봇 프로그램 {v}을(를) 먼저 받습니다 ({mb} MB). 다 받으면 시작합니다.',
       start_notset: '값이 없는 설정: {names}', start_real: '시작하면 이 계정으로 실제 주문이 나갑니다.',
       start_blocked: '아직 시작할 수 없습니다: {why}',
@@ -289,6 +291,11 @@ details.paste { margin-top:14px; }
       restart_stopped: '{name} 봇을 정지했습니다.',
       not_running: '{name} 봇은 실행 중이 아니었습니다.', no_accounts: '계정 없이 실행',
       control_off: '이 화면은 AI 도구의 읽기 전용 연결로 열려서 시작·정지를 할 수 없습니다. 터미널에서 2oolkit bot start {name} --yes 로 시작할 수 있습니다.',
+      control_nodialog: '이 AI 도구는 승인 창을 띄울 수 없어서 이 화면에서는 시작·정지를 할 수 없습니다. 터미널에서 2oolkit bot setup 으로 열면 여기서 바로 할 수 있습니다.',
+      approve_wait: 'AI 도구 창에서 승인해 주세요…', approve_note: 'AI 도구(Claude 등) 창에 승인 요청이 떴습니다. 거기서 승인해야 진행됩니다.',
+      not_approved: 'AI 도구 창에서 승인하지 않아 아무것도 하지 않았습니다.',
+      cancel_start: '시작 취소', cancel_start_q: '{name} 봇의 시작을 취소할까요?', cancel_start_note: '새 봇 프로그램을 받는 중입니다. 취소하면 받은 뒤에도 봇을 시작하지 않습니다.',
+      start_cancelled: '{name} 봇의 시작을 취소했습니다.',
       started: '{name} 봇을 시작했습니다.', start_wait: '{name}: 새 봇 프로그램을 받은 뒤 시작합니다. 잠시 후 상태가 바뀝니다.', start_failed: '{name} 봇이 시작 직후 끝났습니다. 아래 출력을 확인해 주세요.',
       stopped: '{name} 봇을 정지했습니다. 열려 있는 주문과 포지션은 그대로입니다: 거래소에서 확인해 주세요.',
       mon_since: '{state} · {minutes}분째', mon_version: '봇 프로그램 {v}', mon_empty: '아직 출력이 없습니다.', mon_withheld: '출력을 보여줄 수 없습니다: {why}',
@@ -309,10 +316,11 @@ details.paste { margin-top:14px; }
       add_account: '+ Add an account', pick_exchange: 'Choose an exchange', pick_account: 'Choose an account', no_use: 'not used',
       default_account: 'Default account', not_ready: 'keys missing', no_account: 'no account registered', used_by: 'used by bot {bots}',
       register_hint: 'Register keys: 2oolkit setup {id} in a terminal', account_change_note: 'A changed account takes effect when the bot is started again.',
+      register_keys: 'Register {name} keys ↗', keys_opened: 'The key registration page opened in a new window. Come back here when you are done, and choose the account.',
       settings_note_new: 'Filled in with example values. Change what you want; an empty field uses the bot program’s default.',
       other_group: 'Other', more_settings: 'Other settings', add_setting: '+ Add a setting by name', setting_name: 'name (e.g. TRADING_MARGIN)', setting_value: 'value',
       default_is: 'empty means {v}', default_mark: 'default', unset_default: 'program default',
-      running_readonly: 'This bot is running, and this page was opened by an AI tool with read-only access, so it cannot change a running bot. Change it in a terminal (2oolkit bot edit {name}) or stop it first.', pick_one: 'Choose', on: 'On', off: 'Off', required: 'required', more: 'more',
+      running_readonly: 'This bot is running, and this page was opened by an AI tool with read-only access, so it cannot change a running bot. Change it in a terminal (2oolkit bot edit {name}) or stop it first.', pick_one: 'Choose', on: 'On', off: 'Off', required: 'required', more: 'more', less: 'less',
       range: 'Allowed: {range}', list_hint: 'Press Enter or comma after each', list_placeholder: 'e.g. {v}', list_add: 'type and press Enter', chip_remove: 'Remove {v}',
       pair_low: 'low', pair_high: 'high', change_note: 'Changing it while it runs: {text}',
       running_banner: 'This bot is running. When you save, it reads the new settings at its next checkpoint. A changed account takes effect when it is started again.',
@@ -332,7 +340,7 @@ details.paste { margin-top:14px; }
       remove_confirm: 'Delete bot {name}? Its settings, its logs and the files it wrote are deleted too.',
       too_many: 'A bot can use two {exchange} accounts at most.', need_strategy: 'Choose a strategy.',
       start: 'Start', stop: 'Stop', restart: 'Restart', starting: 'Starting…', stopping: 'Stopping…', checking: 'Checking…',
-      start_q: 'Start bot {name}?', start_accounts: 'Accounts: {accounts}',
+      start_q: 'Start bot {name}?', start_accounts: 'Accounts: {accounts}', start_keys: 'keys given to the bot: {keys}',
       start_update: 'A newer bot program, {v}, is downloaded first ({mb} MB). The bot starts when that is done.',
       start_notset: 'Settings without a value: {names}', start_real: 'Once started it places real orders on these accounts.',
       start_blocked: 'It cannot be started yet: {why}',
@@ -341,6 +349,11 @@ details.paste { margin-top:14px; }
       restart_stopped: 'Bot {name} was stopped.',
       not_running: 'Bot {name} was not running.', no_accounts: 'No account',
       control_off: 'This page was opened by an AI tool with read-only access, so it cannot start or stop bots. Start it in a terminal: 2oolkit bot start {name} --yes',
+      control_nodialog: 'This AI tool cannot show an approval dialog, so this page cannot start or stop bots. Open it from a terminal with 2oolkit bot setup to do that here.',
+      approve_wait: 'Approve it in your AI tool…', approve_note: 'Your AI tool (Claude, …) is showing an approval request. Nothing happens until you approve it there.',
+      not_approved: 'It was not approved in your AI tool, so nothing was done.',
+      cancel_start: 'Cancel start', cancel_start_q: 'Cancel the start of bot {name}?', cancel_start_note: 'A newer bot program is being downloaded. If you cancel, the bot is not started when it is done.',
+      start_cancelled: 'The start of bot {name} was cancelled.',
       started: 'Bot {name} was started.', start_wait: '{name}: a newer bot program is downloaded first; it starts when that is done. Its state changes shortly.', start_failed: 'Bot {name} ended right after starting. See its output below.',
       stopped: 'Bot {name} was stopped. Open orders and positions are as they were: check them at the exchange.',
       mon_since: '{state} · for {minutes} min', mon_version: 'bot program {v}', mon_empty: 'Nothing printed yet.', mon_withheld: 'The output cannot be shown: {why}',
@@ -385,6 +398,7 @@ details.paste { margin-top:14px; }
   var watched = null;   // the last answer of /api/bots/monitor for it
   var asking = null;    // a start, stop or restart that waits for the person's yes: { kind, name, updatedAt, lines, ok }
   var here = true;      // the person did something in the page since the monitor last asked
+  var busyNow = false;  // a start or stop is under way: its button says so
   var working = false;  // a request of the person's is under way: its buttons stay off until it is answered
   var expiresAt = 0;
   var closed = false;
@@ -563,8 +577,20 @@ details.paste { margin-top:14px; }
     }
     wrap.appendChild(line);
     var x = exchangeOf(row.exchange);
-    // an exchange with no account here: how to get one, where the choice would be
-    if (x && !x.accounts.length) wrap.appendChild(el('p', 'meta', t('register_hint', { id: x.id })));
+    // an exchange with no account here: how to get one, where the choice would be — the key page itself, where this
+    // page can open it (the terminal that opened this page is busy with it)
+    if (x && !x.accounts.length) {
+      if (state.keys) {
+        var hint = el('p', 'meta');
+        var reg = el('button', 'link', t('register_keys', { name: x.name }));
+        reg.type = 'button';
+        reg.setAttribute('data-act', 'register');
+        reg.addEventListener('click', function () { openKeyPage(x.id); });
+        hint.appendChild(reg);
+        if (keysOpenedFor === x.id) hint.appendChild(el('span', 'hint', ' ' + t('keys_opened')));
+        wrap.appendChild(hint);
+      } else wrap.appendChild(el('p', 'meta', t('register_hint', { id: x.id })));
+    }
     if (running) wrap.appendChild(el('p', 'change', t('account_change_note')));
     wrap.appendChild(el('p', 'err', edit.errors['@' + i] || ''));
     if (edit.errors['@' + i]) wrap.classList.add('has-error');
@@ -883,15 +909,23 @@ details.paste { margin-top:14px; }
     return wrap;
   }
   // What something means, as the bot program's own sample says it: two lines of it, all of it on a click or Enter.
+  // A description, cut to a few lines; where it is cut, a "more" link under it shows the rest (and folds it again).
   function describe(text, extra) {
+    var box = document.createDocumentFragment();
     var p = el('p', 'desc clamp' + (extra ? ' ' + extra : ''), text);
-    p.tabIndex = 0;
-    p.setAttribute('role', 'button');
-    p.title = t('more');
-    function toggle() { p.classList.toggle('clamp'); }
-    p.addEventListener('click', toggle);
-    p.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
-    return p;
+    var more = el('button', 'link more hidden', t('more'));
+    more.type = 'button';
+    function toggle() {
+      p.classList.toggle('clamp');
+      more.textContent = t(p.classList.contains('clamp') ? 'more' : 'less');
+    }
+    more.addEventListener('click', toggle);
+    p.addEventListener('click', function () { if (!more.classList.contains('hidden')) toggle(); });
+    box.appendChild(p);
+    box.appendChild(more);
+    // whether it is cut is known once it is on the screen
+    window.requestAnimationFrame(function () { if (p.scrollHeight > p.clientHeight + 1) more.classList.remove('hidden'); });
+    return box;
   }
   // The settings under the headings the strategy's sample gives them, each part open (it can be folded away), with
   // the number of settings in it.
@@ -1008,6 +1042,8 @@ details.paste { margin-top:14px; }
     var chosen = !edit.create || !hasList || !!listed;
     $('body').classList.toggle('hidden', !chosen);
     $('save').classList.toggle('hidden', !chosen || locked);
+    // nothing to save and nowhere to go back to: no bar at all, rather than an empty one
+    $('bar').classList.toggle('hidden', !chosen && state.bots.length === 0);
     $('save').textContent = t(edit.create ? 'create' : 'save');
     // a file to paste: offered right after the strategy for a new bot, at the end for one that exists
     if (edit.create) editor.insertBefore($('paste'), $('body'));
@@ -1050,11 +1086,13 @@ details.paste { margin-top:14px; }
     var can = state.control === true;
     var ask = asking && asking.name === watch ? asking : null;
     $('mon-start').classList.toggle('hidden', !can || !!ask || now === 'running' || now === 'starting');
-    $('mon-stop').classList.toggle('hidden', !can || !!ask || now !== 'running');
+    // a bot whose start waits for a newer bot program can still be called off
+    $('mon-stop').classList.toggle('hidden', !can || !!ask || (now !== 'running' && now !== 'starting'));
+    if (!busyNow) $('mon-stop').textContent = t(now === 'starting' ? 'cancel_start' : 'stop');
     $('mon-restart').classList.toggle('hidden', !can || !!ask || now !== 'running');
-    // a page opened by an AI tool that may not place orders shows bots and starts nothing
+    // a page opened by an AI tool that may not place orders, or cannot show its approval dialog, starts nothing
     $('mon-off').classList.toggle('hidden', can);
-    $('mon-off').textContent = can ? '' : t('control_off', { name: watch });
+    $('mon-off').textContent = can ? '' : t(state.controlOff === 'no-dialog' ? 'control_nodialog' : 'control_off', { name: watch });
     $('mon-confirm').classList.toggle('hidden', !ask);
     if (ask) {
       var text = $('mon-confirm-text');
@@ -1097,6 +1135,25 @@ details.paste { margin-top:14px; }
   function reload() {
     return api('/api/state').then(function (data) { state = data; render(); });
   }
+  // The key page beside this one, for an exchange that has no account yet. When the person comes back to this page
+  // its accounts are read again, so the one just registered can be chosen; nothing typed here is lost by that.
+  var keysOpenedFor = null;
+  function openKeyPage(id) {
+    api('/api/keys/open', { exchange: id }).then(function () {
+      keysOpenedFor = id;
+      if (edit) renderEditor();
+    }).catch(function (err) { fail(err); });
+  }
+  function cameBack() {
+    if (!keysOpenedFor || closed || document.visibilityState === 'hidden') return;
+    reload().then(function () {
+      var x = exchangeOf(keysOpenedFor);
+      if (x && x.accounts.length) keysOpenedFor = null; // registered: the note has done its job
+      if (edit) renderEditor();
+    }).catch(function () { /* asked again at the next return */ });
+  }
+  window.addEventListener('focus', cameBack);
+  document.addEventListener('visibilitychange', cameBack);
   // The bot is not what this page showed (changed in a terminal or by an AI tool meanwhile): shown as it is now.
   function stale(about) {
     return function (err) {
@@ -1119,7 +1176,8 @@ details.paste { margin-top:14px; }
       var lines = [{ text: t('start_q', { name: bot.label || name }), kind: 'q' }];
       var accounts = (p.bot && Array.isArray(p.bot.accounts) ? p.bot.accounts : []).filter(function (a) { return a && text(a.account); }).map(function (a) {
         var at = a.account.indexOf(':');
-        return exchangeName(a.account.slice(0, at)) + ' · ' + profileLabel(a.account.slice(at + 1)) + (text(a.keyId) ? ' (' + a.keyId + ')' : '');
+        var keys = (Array.isArray(a.keys) ? a.keys : []).filter(function (k) { return text(k); });
+        return exchangeName(a.account.slice(0, at)) + ' · ' + profileLabel(a.account.slice(at + 1)) + (text(a.keyId) ? ' (' + a.keyId + ')' : '') + (keys.length ? ' — ' + t('start_keys', { keys: keys.join(', ') }) : '');
       });
       if (accounts.length) lines.push({ text: t('start_accounts', { accounts: accounts.join(', ') }) });
       if (p.runtimeUpdate && text(p.runtimeUpdate.to)) lines.push({ text: t('start_update', { v: p.runtimeUpdate.to, mb: p.runtimeUpdate.sizeMB }), kind: 'note' });
@@ -1140,6 +1198,11 @@ details.paste { margin-top:14px; }
     var bot = botOf(watch);
     if (!bot) return;
     showMessage([]);
+    if (kind === 'stop' && bot.state === 'starting') {
+      asking = { kind: 'cancel_start', name: bot.name, lines: [{ text: t('cancel_start_q', { name: bot.label || bot.name }), kind: 'q' }, { text: t('cancel_start_note'), kind: 'note' }], ok: true };
+      renderMonitor();
+      return;
+    }
     var restart = kind === 'restart';
     asking = { kind: kind, name: bot.name, lines: [{ text: t(restart ? 'restart_q' : 'stop_q', { name: bot.label || bot.name }), kind: 'q' }, { text: t(restart ? 'restart_note' : 'stop_note'), kind: restart ? 'note' : 'warn' }], ok: true };
     renderMonitor();
@@ -1155,12 +1218,17 @@ details.paste { margin-top:14px; }
     renderMonitor();
     busy(true);
     var button = $(starts ? 'mon-start' : 'mon-stop');
-    button.textContent = t(starts ? 'starting' : 'stopping');
+    var dialog = state.approval === 'dialog';
+    button.textContent = dialog ? t('approve_wait') : t(starts ? 'starting' : 'stopping');
     button.classList.remove('hidden');
+    busyNow = true;
+    // the AI tool asks the person in a window of its own: say where to look
+    if (dialog) showMessage([{ text: t('approve_note'), kind: 'note' }], a.name);
     api(starts ? '/api/bots/start' : '/api/bots/stop', { name: a.name, updatedAt: a.updatedAt }).then(function (res) {
       var r = res.result || {};
       var lines = [];
-      if (!starts) lines.push(r.stopped === true ? { text: t(a.kind === 'restart' ? 'restart_stopped' : 'stopped', { name: shownName }), kind: 'ok' } : { text: t('not_running', { name: shownName }), kind: 'note' });
+      if (!starts && r.cancelled === true) lines.push({ text: t('start_cancelled', { name: shownName }), kind: 'ok' });
+      else if (!starts) lines.push(r.stopped === true ? { text: t(a.kind === 'restart' ? 'restart_stopped' : 'stopped', { name: shownName }), kind: 'ok' } : { text: t('not_running', { name: shownName }), kind: 'note' });
       else if (r.updating === true) lines.push({ text: t('start_wait', { name: shownName }), kind: 'note' });
       else if (r.started === true) lines.push({ text: t('started', { name: shownName }), kind: 'ok' });
       else lines.push({ text: t('start_failed', { name: shownName }) + (text(r.reason) ? ' (' + r.reason + ')' : ''), kind: 'bad' });
@@ -1173,7 +1241,11 @@ details.paste { margin-top:14px; }
           if (a.kind === 'restart' && r.stopped === true && watch === a.name) { busy(false); return askStart(lines); }
         });
       });
-    }, stale(a.name)).catch(function (err) { fail(err, a.name); }).then(function () {
+    }, stale(a.name)).catch(function (err) {
+      if (err && err.status === 403 && dialog) return showMessage([{ text: t('not_approved'), kind: 'note' }], a.name);
+      fail(err, a.name);
+    }).then(function () {
+      busyNow = false;
       busy(false);
       $('mon-start').textContent = t('start');
       $('mon-stop').textContent = t('stop');
@@ -1529,6 +1601,10 @@ details.paste { margin-top:14px; }
     busy(true);
     var body = { create: target.create, label: target.label, strategy: target.strategy, accounts: accounts, settings: settings, updatedAt: target.updatedAt };
     if (!target.create || target.name) body.name = target.name;
+    var shownBot = target.name ? botOf(target.name) : null;
+    // a change to a running bot on a page the AI tool opened is approved in the AI tool's own window
+    var dialog = state.approval === 'dialog' && !!shownBot && shownBot.state === 'running';
+    if (dialog) barMessage(t('approve_note'));
     api('/api/bots/save', body).then(function (res) {
       var lines = [{ text: t(res.created ? 'created' : 'changed', { name: res.bot.label || res.bot.name }), kind: 'ok' }];
       res.warnings.forEach(function (w) { lines.push({ text: w, kind: 'note' }); });
@@ -1539,6 +1615,10 @@ details.paste { margin-top:14px; }
       watched = null;
       return api('/api/state').then(function (data) { state = data; busy(false); render(); showMessage(lines, res.bot.name); return refreshMonitor(true); });
     }, function (err) {
+      if (err.status === 403 && dialog) {
+        busy(false);
+        return barMessage(t('not_approved'));
+      }
       if (err.status === 409) {
         // The bot was changed elsewhere meanwhile: it is shown as it is now, and nothing of the old copy is saved over it.
         return api('/api/state').then(function (data) {

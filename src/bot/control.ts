@@ -9,8 +9,11 @@ import { spawn } from 'child_process';
 export interface BotControl {
   /** What a start would do, as `bot start` without `--yes` says it: nothing is started. */
   preview(name: string): Promise<Record<string, unknown>>;
-  /** `update: false`: with the bot program that is installed — the question said nothing of a newer one. */
-  start(name: string, how?: { update?: boolean }): Promise<Record<string, unknown>>;
+  /**
+   * `update`: the newer bot program the question showed — fetched first, and no other; without it the installed one
+   * starts. `updatedAt`: the bot as it was asked about — a bot changed since is not started.
+   */
+  start(name: string, how?: { update?: string; updatedAt?: string }): Promise<Record<string, unknown>>;
   stop(name: string): Promise<Record<string, unknown>>;
 }
 
@@ -90,7 +93,18 @@ export function cliBotControl(opts: ControlOptions = {}): BotControl {
   return {
     preview: (name) => runSelf(how, ['bot', 'start', '--json', '--', name]),
     // `--background`: a newer bot program is fetched by a run of its own, and the bot starts when that is done
-    start: (name, opts) => runSelf(how, ['bot', 'start', '--yes', '--json', '--background', ...(opts?.update === false ? ['--no-update'] : []), '--', name]),
+    start: (name, opts) =>
+      runSelf(how, [
+        'bot',
+        'start',
+        '--yes',
+        '--json',
+        '--background',
+        ...(opts?.update ? [`--expect-version=${opts.update}`] : ['--no-update']),
+        ...(opts?.updatedAt ? [`--expect-updated=${opts.updatedAt}`] : []),
+        '--',
+        name,
+      ]),
     stop: (name) => runSelf(how, ['bot', 'stop', '--yes', '--json', '--', name]),
   };
 }

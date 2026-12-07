@@ -1,5 +1,5 @@
 import { Command, InvalidArgumentError } from 'commander';
-import { oneOf, parseDecimal, parseInteger, parseTime, readCommand, readInputFile } from '../../../core/cli';
+import { oneOf, parseDecimal, parseInteger, parseTime, readCommand, readInputFile, secretOption } from '../../../core/cli';
 import { missingCredentials, resolveCredentials } from '../../../core/config';
 import { ActionableError, ExchangeError } from '../../../core/errors';
 import { isJson, type OutputOptions } from '../../../core/output';
@@ -66,7 +66,7 @@ function checkKey(secret: string | undefined, key: string): void {
   try {
     publicKeyFromSecret(secret);
   } catch (e) {
-    throw new ActionableError(`${ID} ${key}: ${(e as Error).message}`, `2oolkit config set ${ID} ${key} <base58 secret key>`);
+    throw new ActionableError(`${ID} ${key}: ${(e as Error).message}`, `set it again (a base58 secret key), typed or piped: 2oolkit config set ${ID} ${key}`);
   }
 }
 
@@ -241,16 +241,18 @@ export function proofFromOpts(o: { totp?: string; recoveryKey?: string }, opts: 
     if (!/^\d{6}$/.test(o.totp)) throw new InvalidArgumentError('--totp must be 6 digits');
     return { type: 'totp', code: o.totp };
   }
-  if (o.recoveryKey) {
+  // a key that can switch 2FA off: read from standard input with "-", warned about on the command line
+  const recoveryKey = secretOption(o.recoveryKey, '--recovery-key');
+  if (recoveryKey) {
     if (opts.allowRecovery === false) throw new ActionableError('recovery keys cannot authorize withdrawals; use --totp');
-    return { type: 'recovery_key', key: o.recoveryKey };
+    return { type: 'recovery_key', key: recoveryKey };
   }
   return undefined;
 }
 
 export function addProofOptions(cmd: Command, opts: { allowRecovery?: boolean } = {}): Command {
   cmd.option('--totp <code>', '2FA authenticator code (6 digits)');
-  if (opts.allowRecovery !== false) cmd.option('--recovery-key <key>', '2FA recovery key');
+  if (opts.allowRecovery !== false) cmd.option('--recovery-key <key>', '2FA recovery key ("-" reads it from standard input)');
   return cmd;
 }
 

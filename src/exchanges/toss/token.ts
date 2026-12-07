@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { ExchangeError } from '../../core/errors';
@@ -39,6 +40,9 @@ export interface TossTokenStore {
 /** Process-local store (the client default). */
 export class MemoryTokenStore implements TossTokenStore {
   private readonly tokens = new Map<string, TossToken>();
+  constructor() {
+    hideFromInspection(this, 'tokens'); // bearer tokens: not listed by console.log / JSON.stringify
+  }
   load(clientId: string): TossToken | undefined {
     return this.tokens.get(clientId);
   }
@@ -52,20 +56,32 @@ export class MemoryTokenStore implements TossTokenStore {
 }
 
 /**
- * JSON file `{ "<clientId>": TossToken }`, written atomically (temp file + rename) with mode 0600 in a 0700 directory.
- * The CLI uses `<config dir>/cache/toss-token.json`; bots can share the same file to share the single token.
+ * JSON file `{ "sha256:<fingerprint of the client id>": token }`, written atomically (temp file + rename) with mode 0600
+ * in a 0700 directory. The client id is a secret of the account (kept in the secret store where there is one), so
+ * the file names it only by a fingerprint and does not hold it; entries an earlier version wrote under the id itself
+ * are dropped at the next write. The CLI uses `<config dir>/cache/toss-token.json`; bots can share the same file to
+ * share the single token.
  */
+interface StoredToken {
+  accessToken: string;
+  tokenType: string;
+  expiresAt: number;
+  issuedAt: number;
+}
+
+const fileKey = (clientId: string) => `sha256:${createHash('sha256').update(clientId).digest('hex').slice(0, 32)}`;
+
 export class FileTokenStore implements TossTokenStore {
   constructor(readonly filePath: string) {}
 
   load(clientId: string): TossToken | undefined {
-    const t = this.readAll()[clientId];
-    return isToken(t) && t.clientId === clientId ? t : undefined;
+    const t = this.readAll()[fileKey(clientId)];
+    return isStored(t) ? { clientId, accessToken: t.accessToken, tokenType: t.tokenType, expiresAt: t.expiresAt, issuedAt: t.issuedAt } : undefined;
   }
 
   save(token: TossToken): void {
     const all = this.readAll();
-    all[token.clientId] = token;
+    all[fileKey(token.clientId)] = { accessToken: token.accessToken, tokenType: token.tokenType, expiresAt: token.expiresAt, issuedAt: token.issuedAt };
     this.writeAll(all);
   }
 
@@ -75,22 +91,24 @@ export class FileTokenStore implements TossTokenStore {
       return;
     }
     const all = this.readAll();
-    if (!(clientId in all)) return;
-    delete all[clientId];
+    if (!(fileKey(clientId) in all)) return;
+    delete all[fileKey(clientId)];
     if (Object.keys(all).length === 0) fs.rmSync(this.filePath, { force: true });
     else this.writeAll(all);
   }
 
-  private readAll(): Record<string, TossToken> {
+  /** The entries under a fingerprint; one under anything else is from an earlier version and holds a client id. */
+  private readAll(): Record<string, StoredToken> {
     try {
       const parsed = JSON.parse(fs.readFileSync(this.filePath, 'utf-8')) as unknown;
-      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, TossToken>) : {};
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+      return Object.fromEntries(Object.entries(parsed as Record<string, StoredToken>).filter(([key]) => key.startsWith('sha256:')));
     } catch {
       return {};
     }
   }
 
-  private writeAll(all: Record<string, TossToken>): void {
+  private writeAll(all: Record<string, StoredToken>): void {
     writePrivateFile(this.filePath, JSON.stringify(all, null, 2) + '\n');
     try {
       fs.chmodSync(this.filePath, 0o600);
@@ -100,9 +118,9 @@ export class FileTokenStore implements TossTokenStore {
   }
 }
 
-function isToken(t: unknown): t is TossToken {
-  const o = t as TossToken | undefined;
-  return !!o && typeof o.accessToken === 'string' && typeof o.clientId === 'string' && typeof o.expiresAt === 'number';
+function isStored(t: unknown): t is StoredToken {
+  const o = t as StoredToken | undefined;
+  return !!o && typeof o.accessToken === 'string' && typeof o.expiresAt === 'number';
 }
 
 /**
@@ -179,7 +197,7 @@ export class TossTokenManager {
   private readonly issue: typeof issueToken;
 
   constructor(private readonly opts: TossTokenManagerOptions) {
-    hideFromInspection(this, 'opts'); // not listed by console.log / JSON.stringify
+    hideFromInspection(this, 'opts', 'current'); // not listed by console.log / JSON.stringify: the keys and the bearer token
     this.store = opts.store ?? new MemoryTokenStore();
     this.marginMs = opts.marginMs ?? TOKEN_REFRESH_MARGIN_MS;
     this.now = opts.now ?? Date.now;

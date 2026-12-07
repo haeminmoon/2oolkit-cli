@@ -40,10 +40,11 @@ describe('bot page: starting and stopping is the program’s own command', () =>
     expect(called().argv).toEqual(['bot', 'start', '--json', '--', 'grid-1']); // no --yes: nothing is started by a look
     say({ stdout: { started: true, name: 'grid-1' } });
     expect(await control.start('grid-1')).toEqual({ started: true, name: 'grid-1' });
-    expect(called().argv).toEqual(['bot', 'start', '--yes', '--json', '--background', '--', 'grid-1']);
     // a question that showed no newer bot program: the start uses the one that is installed
-    await control.start('grid-1', { update: false });
     expect(called().argv).toEqual(['bot', 'start', '--yes', '--json', '--background', '--no-update', '--', 'grid-1']);
+    // one that showed a newer one: that one and no other, for the bot as it was asked about
+    await control.start('grid-1', { update: '1.2.4', updatedAt: '2026-12-08T01:02:03.000Z' });
+    expect(called().argv).toEqual(['bot', 'start', '--yes', '--json', '--background', '--expect-version=1.2.4', '--expect-updated=2026-12-08T01:02:03.000Z', '--', 'grid-1']);
     say({ stdout: { stopped: true, name: 'grid-1' } });
     expect(await control.stop('grid-1')).toEqual({ stopped: true, name: 'grid-1' });
     expect(called().argv).toEqual(['bot', 'stop', '--yes', '--json', '--', 'grid-1']);

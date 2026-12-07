@@ -38,7 +38,7 @@ function Install-2oolkit {
   # https only, redirects included. Plain http is accepted for one case alone: files served from this very machine
   # while trying the script out.
   function Fetch([string]$url, [string]$file) {
-    if ($url -notmatch '^https://' -and $url -notmatch '^http://(127\.0\.0\.1|localhost):') { Fail "refusing to download over an address that is not https: $url" }
+    if ($url -notmatch '^https://' -and $url -notmatch '^http://(127\.0\.0\.1|localhost):[0-9]+/') { Fail "refusing to download over an address that is not https: $url" }
     try { Invoke-WebRequest -Uri $url -OutFile $file -UseBasicParsing -MaximumRedirection 5 } catch { Fail "could not download $url ($($_.Exception.Message))" }
   }
   function Sha256([string]$file) { (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLowerInvariant() }
@@ -49,6 +49,8 @@ function Install-2oolkit {
 
   $arch = switch ($env:PROCESSOR_ARCHITECTURE) { 'AMD64' { 'x64' } 'ARM64' { 'arm64' } default { Fail "unsupported processor: $($env:PROCESSOR_ARCHITECTURE)" } }
   $root = if ($env:TOOLKIT_INSTALL_DIR) { $env:TOOLKIT_INSTALL_DIR } else { Join-Path $env:USERPROFILE '.2oolkit' }
+  # a relative folder would go onto the PATH as it is, and be looked up from wherever a command runs
+  if ($root -notmatch '^([A-Za-z]:\\|\\\\)') { Fail "the install folder must be an absolute path, got: $root" }
   $app = Join-Path $root 'app'
   $bin = Join-Path $root 'bin'
   $version = if ($env:TOOLKIT_VERSION) { $env:TOOLKIT_VERSION } else { 'latest' }

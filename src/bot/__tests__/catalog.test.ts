@@ -63,8 +63,12 @@ describe('strategy catalog: reading downloaded data', () => {
     for (const name of ['MY_APIKEY', 'OKX_API_KEY_2', 'WALLET_SEED_PHRASE', 'SESSION_COOKIE', 'BOT_TOKEN', 'ADMIN_PASSWORD', 'SIGNING_KEY', 'WALLET_PRIVATE', 'LOGIN_CREDENTIAL']) {
       expect(() => parse((c) => void c.strategies[0].settings.push({ name })), name).toThrow(/looks like a secret/);
     }
+    // the wide net holds for a list too: a list cannot make a key a setting by naming it one
+    for (const name of ['WALLET_PK', 'HL_SEED', 'ETH_KEY', 'JWT', 'DISCORD_WEBHOOK_URL', 'RPC_URL', 'SIGNER', 'KEY_LEVEL', 'TRADE_PIN']) {
+      expect(() => parse((c) => void c.strategies[0].settings.push({ name })), name).toThrow(/looks like a secret/);
+    }
     // a token is also a coin
-    for (const name of ['TOKEN_SYMBOL', 'BASE_TOKEN', 'KEY_LEVEL']) expect(() => parse((c) => void c.strategies[0].settings.push({ name })), name).not.toThrow();
+    for (const name of ['TOKEN_SYMBOL', 'BASE_TOKEN', 'MONKEY_GRID', 'SKEW', 'PASSIVE_ORDERS']) expect(() => parse((c) => void c.strategies[0].settings.push({ name })), name).not.toThrow();
   });
 
   it('refuses text a terminal or a reader would act on instead of showing', () => {

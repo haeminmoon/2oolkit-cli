@@ -32,6 +32,31 @@ function scalar(value: unknown, where: string): string {
  * cannot be read as a flag), positionals come after `--`, and `--yes` appears only when `execute` is set — so
  * nothing in the input can turn a preview into a live request or reach a command other than `info`.
  */
+/**
+ * Borrowing as a side effect of an order is not offered to an AI tool (`WITHHELD_OPTIONS`): not as an option, and not
+ * inside one that takes the request as JSON (`--orders`, `--extra`, `--params`), where the exchange's own field names
+ * would let it through. A field of that kind, or a value that asks for it, anywhere in such a value is refused.
+ */
+const BORROW_FIELD = /borrow|lend|sideeffect|isleverage|autorepay|loan|margin_?buy/i;
+const BORROW_VALUE = /^(MARGIN_BUY|AUTO_REPAY|AUTO_BORROW_REPAY|AUTO_BORROW|BORROW)$/i;
+function noBorrowing(value: string, key: string): string {
+  const text = value.trim();
+  if (!text.startsWith('{') && !text.startsWith('[')) return value;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return value; // not JSON: the command says what it makes of it
+  }
+  const walk = (node: unknown): boolean => {
+    if (Array.isArray(node)) return node.some(walk);
+    if (node !== null && typeof node === 'object') return Object.entries(node).some(([k, v]) => BORROW_FIELD.test(k) || walk(v));
+    return typeof node === 'string' && BORROW_VALUE.test(node.trim());
+  };
+  if (walk(parsed)) throw new InputError(`option "${key}" asks for borrowing or lending, which is not offered through an AI tool; the person can do it in a terminal`);
+  return value;
+}
+
 export function buildArgv(info: CommandInfo, input: CommandInput, execute: boolean): string[] {
   const argv: string[] = [info.exchange];
 
@@ -66,11 +91,11 @@ export function buildArgv(info: CommandInfo, input: CommandInput, execute: boole
     }
     if (Array.isArray(value)) {
       if (value.length === 0) continue;
-      for (const v of value) argv.push(`${flag}=${scalar(v, `option "${key}" items`)}`);
+      for (const v of value) argv.push(`${flag}=${noBorrowing(scalar(v, `option "${key}" items`), key)}`);
     } else if (value === true && opt.valueOptional) {
       argv.push(flag);
     } else {
-      argv.push(`${flag}=${scalar(value, `option "${key}"`)}`);
+      argv.push(`${flag}=${noBorrowing(scalar(value, `option "${key}"`), key)}`);
     }
   }
 

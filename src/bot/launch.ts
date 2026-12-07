@@ -4,11 +4,12 @@ import * as fs from 'fs';
 import * as net from 'net';
 import * as os from 'os';
 import * as path from 'path';
-import { isSensitiveSpec, resolveCredentials } from '../core/config';
+import { isSensitiveSpec, parseSwitch, resolveCredentials } from '../core/config';
 import { ActionableError } from '../core/errors';
 import { systemProgram, windowsProcessPath } from '../core/windows';
 import type { ExchangeModule } from '../core/types';
 import { credentialDestinationProblem, environmentNotDelivered, isReservedVariable, selectsEnvironment, type StrategyInfo } from './catalog';
+import { DAY_FILE, localDay, LOG_WRITER, START_FILE, tidyLogFolder } from './log-writer';
 import { botDir, botsRoot, ensurePrivateDir, instancesRoot, readJsonFile, writePrivateFile } from './paths';
 import { runtimeExecutable, type InstalledRuntime } from './runtime';
 import type { BotDefinition } from './store';
@@ -118,10 +119,11 @@ export function buildLaunch(def: BotDefinition, strategy: StrategyInfo, modules:
     }
     for (const [key, variable] of Object.entries(slot.env)) {
       const spec = ex.credentials.find((c) => c.key === key);
-      const value = creds[key];
-      if (!spec || value === undefined || value === '') continue;
+      const given = creds[key];
+      if (!spec || given === undefined || given === '') continue;
+      const value = selectsEnvironment(key) ? deliveredEnvironment(ex, key, creds, `${ex.id}:${bound.profile}`) : given;
       // checked when the bot was planned, and again here, where the key is actually handed over
-      const problem = credentialDestinationProblem(ex.id, spec, variable);
+      const problem = credentialDestinationProblem(ex.id, spec, variable, ex.credentials);
       if (problem) throw new ActionableError(`the strategy catalog is not usable for ${strategy.id}: ${problem}`, 'install the runtime again with the catalog of its own release (2oolkit bot install)');
       if (isReservedVariable(variable)) throw new ActionableError(`the strategy catalog delivers ${ex.id}.${key} in ${variable}, a name that changes how a program runs`);
       if (value.includes('\0')) throw new ActionableError(`${ex.id}:${bound.profile}.${key} contains a character that cannot be passed to a program`);
@@ -143,6 +145,21 @@ export function buildLaunch(def: BotDefinition, strategy: StrategyInfo, modules:
   return { env, sensitive, checked };
 }
 
+/**
+ * An environment setting as the bot program reads it: a switch as `true` / `false`, a name as the exchange module
+ * names the environment. A program compares with one word — `ARCUS_TESTNET=1`, which this program reads as testnet,
+ * is "not true" to it, and a wallet key is valid on the real network too. What cannot be read is refused.
+ */
+function deliveredEnvironment(ex: ExchangeModule, key: string, creds: Record<string, string | undefined>, account: string): string {
+  if (/^(testnet|demo)$/i.test(key)) return parseSwitch(creds[key], `${account}.${key}`) ? 'true' : 'false';
+  if (!ex.environment) return (creds[key] ?? '').trim().toLowerCase();
+  try {
+    return ex.environment(creds, {});
+  } catch (err) {
+    throw new ActionableError(`${account}.${key}: ${err instanceof Error ? err.message : String(err)}`, `2oolkit config set ${ex.id} ${key} --profile ${account.split(':')[1]}`);
+  }
+}
+
 /** Replace every occurrence of a sensitive value (8 characters or more) in text that is about to be shown. */
 export function redact(text: string, sensitive: string[]): string {
   let out = text;
@@ -159,6 +176,19 @@ export function redact(text: string, sensitive: string[]): string {
     forms.add(bytes.toString('hex'));
     if (/^0x[0-9a-fA-F]+$/.test(value)) forms.add(value.slice(2));
     else if (/^[0-9a-fA-F]{16,}$/.test(value)) forms.add(`0x${value}`);
+    // the bytes as Node prints a Buffer (`<Buffer 6a 3f …>`: the first 50 of them), and of a hex key the bytes it
+    // stands for
+    const spaced = (b: Buffer) => [Array.from(b, (x) => x.toString(16).padStart(2, '0')).join(' '), Array.from(b.subarray(0, 50), (x) => x.toString(16).padStart(2, '0')).join(' ')];
+    for (const form of spaced(bytes)) forms.add(form);
+    const hex = value.replace(/^0x/i, '');
+    if (/^([0-9a-fA-F]{2}){8,}$/.test(hex)) for (const form of spaced(Buffer.from(hex, 'hex'))) forms.add(form);
+  }
+  // hex is hex in either case
+  for (const form of [...forms]) {
+    if (/^[0-9a-fA-F ]+$/.test(form) && /[a-fA-F]/.test(form)) {
+      forms.add(form.toLowerCase());
+      forms.add(form.toUpperCase());
+    }
   }
   for (const form of [...forms].sort((a, b) => b.length - a.length)) {
     if (form.length >= 8) out = out.split(form).join('[redacted]');
@@ -252,7 +282,7 @@ export interface BotStatus {
 export function botStatus(name: string, now: () => number = Date.now): BotStatus {
   const run = readRun(name);
   if (!run) return { state: 'new' };
-  const common = { startedAt: run.startedAt, version: run.version, log: run.log };
+  const common = { startedAt: run.startedAt, version: run.version, log: logFileOf(name) ?? run.log };
   if (run.stoppedAt) return { state: 'stopped', ...common, stoppedAt: run.stoppedAt };
   if (isOurs(run)) return { state: 'running', pid: run.pid, ...common, port: run.port, uptimeSeconds: Math.max(0, Math.round((now() - Date.parse(run.startedAt)) / 1000)) };
   return { state: 'exited', ...common };
@@ -377,17 +407,65 @@ export function placeExecutable(runtime: InstalledRuntime, dir: string): string 
   return target;
 }
 
-const MAX_LOGS = 10;
+interface LogSink {
+  /** What the bot's output goes to: the writer's input, or (where no writer could be started) the day's file. */
+  stdio: number | NodeJS.WritableStream;
+  /** The day's file at the start. */
+  file: string;
+  /** Settled when everything the bot printed is in the file (at once for a file the bot writes itself). */
+  written: Promise<void>;
+  /** Hands the writer's input over to the bot: this process keeps no end of it open. */
+  release: () => void;
+}
 
-function newLogFile(name: string, at: Date): string {
+/**
+ * Where a start's output goes: the day files of the bot's log folder, through `LOG_WRITER` (see `log-writer.ts`). A
+ * Node.js that cannot be started for it leaves the bot writing into the day's file itself, as one file per day.
+ */
+function openLog(name: string, label: string, at: Date): LogSink {
   const dir = ensurePrivateDir(logsDir(name));
-  const old = fs
-    .readdirSync(dir)
-    .filter((f) => f.endsWith('.log'))
-    .sort();
-  for (const f of old.slice(0, Math.max(0, old.length - (MAX_LOGS - 1)))) fs.rmSync(path.join(dir, f), { force: true });
-  const stamp = at.toISOString().replace(/[-:]/g, '').replace(/\..*$/, '').replace('T', '-');
-  return path.join(dir, `${stamp}.log`);
+  tidyLogFolder(dir, at);
+  const file = path.join(dir, `${localDay(at)}.log`);
+  const writer = spawn(process.execPath, ['-e', LOG_WRITER, dir, label], {
+    cwd: botsRoot(), // not the bot's folder: Windows does not let a folder go while a program runs in it
+    env: baseEnvironment(),
+    stdio: ['pipe', 'ignore', 'ignore'],
+    detached: true,
+    windowsHide: true,
+  });
+  writer.on('error', () => undefined); // a writer that did not start: the stream below reports nothing either
+  if (writer.pid !== undefined && writer.stdin) {
+    const input = writer.stdin;
+    input.on('error', () => undefined);
+    const written = new Promise<void>((resolve) => writer.once('exit', () => resolve()));
+    writer.unref();
+    return {
+      stdio: input,
+      file,
+      written,
+      release: () => {
+        input.destroy();
+        (input as unknown as { unref?: () => void }).unref?.();
+      },
+    };
+  }
+  const fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_APPEND | (fs.constants.O_NOFOLLOW ?? 0), 0o600);
+  const two = (n: number) => String(n).padStart(2, '0');
+  // after a line that was cut off (a writer that was killed), the start line starts a line of its own
+  const size = fs.fstatSync(fd).size;
+  let partial = false;
+  if (size > 0) {
+    const last = Buffer.alloc(1);
+    const r = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
+    try {
+      fs.readSync(r, last, 0, 1, size - 1);
+    } finally {
+      fs.closeSync(r);
+    }
+    partial = last[0] !== 0x0a;
+  }
+  fs.writeSync(fd, `${partial ? '\n' : ''}${two(at.getHours())}:${two(at.getMinutes())}:${two(at.getSeconds())} ---- 2oolkit: ${label} ----\n`);
+  return { stdio: fd, file, written: Promise.resolve(), release: () => fs.closeSync(fd) };
 }
 
 /** A strategy that rejects its settings or keys usually ends within a few seconds: wait that long before reporting success. */
@@ -426,6 +504,27 @@ export async function startBot(def: BotDefinition, opts: StartOptions): Promise<
   } finally {
     release();
   }
+}
+
+// A start that waits for a newer bot version (a detached run of this CLI downloads it, then starts the bot) is
+// cancelled by \`bot stop\` through a file the run looks for right before it would start the bot.
+const cancelFile = (name: string) => path.join(botDir(name), 'start.cancel');
+
+/** Tell a start that is waiting for a download not to start the bot. */
+export function requestStartCancel(name: string): void {
+  writePrivateFile(cancelFile(name), `${new Date().toISOString()}\n`);
+}
+
+/** Whether the start under way was cancelled (and the cancel is used up). */
+export function takeStartCancel(name: string): boolean {
+  if (!fs.existsSync(cancelFile(name))) return false;
+  fs.rmSync(cancelFile(name), { force: true });
+  return true;
+}
+
+/** A cancel that was meant for an earlier start. */
+export function clearStartCancel(name: string): void {
+  fs.rmSync(cancelFile(name), { force: true });
 }
 
 function lockStart(name: string): () => void {
@@ -483,26 +582,30 @@ async function startLocked(def: BotDefinition, opts: StartOptions, now: () => Da
   let timer: NodeJS.Timeout | undefined;
   const exit = await Promise.race([begun.ended, new Promise<undefined>((resolve) => (timer = setTimeout(() => resolve(undefined), opts.settleMs ?? DEFAULT_SETTLE_MS)))]);
   if (timer) clearTimeout(timer);
-  if (exit) return { started: false, version: begun.run.version, log: begun.run.log, exit };
+  if (exit) {
+    // what it printed last is what says why: wait for it to be in the file (a moment; never long)
+    await Promise.race([begun.written, sleep(2_000)]);
+    return { started: false, version: begun.run.version, log: begun.run.log, exit };
+  }
   begun.child.unref(); // from here on it is on its own
   return { started: true, pid: begun.run.pid, port: begun.run.port, version: begun.run.version, log: begun.run.log };
 }
 
 /** Choose a port no other bot has, start the process and record it. */
-async function begin(def: BotDefinition, opts: StartOptions, now: () => Date): Promise<{ child: ChildProcess; run: RunState; ended: Promise<StartResult['exit']> }> {
+async function begin(def: BotDefinition, opts: StartOptions, now: () => Date): Promise<{ child: ChildProcess; run: RunState; ended: Promise<StartResult['exit']>; written: Promise<void> }> {
   const port = await freePort(portsOfOtherBots(def.name), opts.askPort);
   const launch = buildLaunch(def, opts.strategy, opts.modules, { port, base: opts.base });
 
   const dir = ensurePrivateDir(workDir(def.name));
   const executable = placeExecutable(opts.runtime, dir);
   writeSettingsFile(def);
-  const log = newLogFile(def.name, now());
-  const fd = fs.openSync(log, 'a', 0o600);
+  const sink = openLog(def.name, `bot ${def.name} started (bot program ${opts.runtime.version})`, now());
+  const log = sink.file;
   let child: ChildProcess;
   try {
-    child = spawn(executable, [], { cwd: dir, env: launch.env, detached: true, stdio: ['ignore', fd, fd], windowsHide: true });
+    child = spawn(executable, [], { cwd: dir, env: launch.env, detached: true, stdio: ['ignore', sink.stdio as never, sink.stdio as never], windowsHide: true });
   } finally {
-    fs.closeSync(fd);
+    sink.release();
   }
   const ended = new Promise<StartResult['exit']>((resolve) => {
     child.once('error', (err) => resolve({ code: null, signal: null, error: err.message }));
@@ -512,7 +615,7 @@ async function begin(def: BotDefinition, opts: StartOptions, now: () => Date): P
   const sums = Object.fromEntries(launch.checked.map((c) => [c.id, fingerprintOf(salt, c.value)]));
   const run: RunState = { pid: child.pid ?? -1, startedAt: now().toISOString(), version: opts.runtime.version, port, executable, log, accounts: def.accounts, keyChecks: { salt, sums } };
   writePrivateFile(runFile(def.name), `${JSON.stringify(run, null, 2)}\n`);
-  return { child, run, ended };
+  return { child, run, ended, written: sink.written };
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -613,32 +716,94 @@ export function maskValues(def: BotDefinition, modules: ExchangeModule[]): { val
   return { values };
 }
 
-/** The file a bot's output is in: that of its last start, else the newest one in its log folder. */
-export function logFileOf(name: string): string | undefined {
-  const file = readRun(name)?.log;
-  if (file && fs.existsSync(file)) return file;
+/**
+ * The files of a bot's output, oldest first: a file per day (and one per start from versions before that), by when
+ * each was last written. Only plain files of its own log folder count: a link put there is not read.
+ */
+function logFiles(name: string): string[] {
   const dir = logsDir(name);
-  const all = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.log')).sort() : [];
-  return all.length ? path.join(dir, all[all.length - 1]) : undefined;
+  let names: string[];
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    return [];
+  }
+  const found: Array<{ file: string; at: number }> = [];
+  for (const f of names) {
+    if (!DAY_FILE.test(f) && !START_FILE.test(f)) continue;
+    const file = path.join(dir, f);
+    try {
+      const st = fs.lstatSync(file);
+      if (st.isFile()) found.push({ file, at: st.mtimeMs });
+    } catch {
+      // gone meanwhile
+    }
+  }
+  return found.sort((a, b) => a.at - b.at || (a.file < b.file ? -1 : 1)).map((x) => x.file);
 }
 
-/** The last lines the bot printed, with every sensitive value of its accounts replaced. */
-export function readLog(name: string, lines: number, sensitive: string[]): { file?: string; lines: string[] } {
-  const file = logFileOf(name);
-  if (!file) return { lines: [] };
-  const size = fs.statSync(file).size;
-  const start = Math.max(0, size - TAIL_BYTES);
+/** The days of output that are kept (`YYYY-MM-DD`), newest first. */
+export function logDays(name: string): string[] {
+  return logFiles(name)
+    .map((f) => path.basename(f))
+    .filter((f) => DAY_FILE.test(f))
+    .map((f) => f.slice(0, 10))
+    .sort()
+    .reverse();
+}
+
+/** Remove a bot's output that is older than the days kept (`KEEP_DAYS`). A running bot's writer does it as well, each day. */
+export function tidyLogs(name: string, now: Date = new Date()): void {
+  tidyLogFolder(logsDir(name), now);
+}
+
+/** The file a bot's output is in now: the newest of its log folder. */
+export function logFileOf(name: string): string | undefined {
+  const all = logFiles(name);
+  return all[all.length - 1];
+}
+
+function tailOf(file: string): { text: string; cut: boolean } {
   const fd = fs.openSync(file, 'r');
-  let text: string;
   try {
+    const size = fs.fstatSync(fd).size;
+    const start = Math.max(0, size - TAIL_BYTES);
     const buf = Buffer.alloc(size - start);
     fs.readSync(fd, buf, 0, buf.length, start);
-    text = buf.toString('utf8');
+    return { text: buf.toString('utf8'), cut: start > 0 };
   } finally {
     fs.closeSync(fd);
   }
-  const all = redact(text.replace(ANSI, '').replace(CONTROL, ''), sensitive).split(/\r?\n/);
-  if (start > 0) all.shift(); // the first line of a cut is partial
-  while (all.length && all[all.length - 1] === '') all.pop();
-  return { file, lines: all.slice(-lines) };
+}
+
+/** The line the log writer starts each start's output with (after the time). */
+const START_LINE = /^\d\d:\d\d:\d\d ---- 2oolkit: bot \S+ started /;
+
+/**
+ * The last lines the bot printed since its last start, with every sensitive value of its accounts replaced. Only the
+ * last start's: an earlier one may have run with other keys, which can no longer be masked. A day file holds the
+ * starts of that day one after another, each from the line `bot <name> started`; a start may run over several days.
+ */
+export function readLog(name: string, lines: number, sensitive: string[]): { file?: string; lines: string[] } {
+  const files = logFiles(name);
+  if (!files.length) return { lines: [] };
+  let shown: string[] = [];
+  // the newest file first, then the one before while there are not enough lines (a new day has few)
+  for (let i = files.length - 1; i >= 0 && i >= files.length - 8 && shown.length < lines; i -= 1) {
+    const { text, cut } = tailOf(files[i]);
+    const part = redact(text.replace(ANSI, '').replace(CONTROL, ''), sensitive).split(/\r?\n/);
+    if (cut) part.shift(); // the first line of a cut is partial
+    while (part.length && part[part.length - 1] === '') part.pop();
+    let from = -1;
+    for (let j = part.length - 1; j >= 0; j -= 1) {
+      if (START_LINE.test(part[j])) {
+        from = j;
+        break;
+      }
+    }
+    shown = [...part.slice(Math.max(0, from)), ...shown];
+    // where this start began; a file of one start (as earlier versions wrote them); more than is ever asked for
+    if (from >= 0 || START_FILE.test(path.basename(files[i])) || cut) break;
+  }
+  return { file: files[files.length - 1], lines: shown.slice(-lines) };
 }

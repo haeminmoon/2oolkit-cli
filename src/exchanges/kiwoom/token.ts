@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type { KiwoomEnv } from './types';
 import { writePrivateFile } from '../../core/files';
+import { hideFromInspection } from '../../core/inspect';
 
 /** A cached access token (au10001 response + bookkeeping). */
 export interface KiwoomToken {
@@ -29,6 +30,9 @@ export interface KiwoomTokenStore {
 /** Process-local store (the default). */
 export class MemoryTokenStore implements KiwoomTokenStore {
   private readonly tokens = new Map<string, KiwoomToken>();
+  constructor() {
+    hideFromInspection(this, 'tokens'); // bearer tokens: not listed by console.log / JSON.stringify
+  }
   load(key: string) {
     return this.tokens.get(key);
   }

@@ -26,7 +26,7 @@ src/
 ├── commands/update.ts     `2oolkit update [--check]`: replaces this program with the latest release, checked and tried first
 ├── bot/                   bots: catalog.ts (strategy catalog format + search), describe.ts (the program's own list), runtime.ts (release lookup, verified download),
 │                          store.ts (bot definitions), plan.ts (request → definition or what is undecided),
-│                          launch.ts (environment, settings file, detached process, status, logs), paths.ts,
+│                          launch.ts (environment, settings file, detached process, status, logs), log-writer.ts (one log file a day), paths.ts,
 │                          forms.ts + page.ts (the bot page: what it shows and stores, and the page itself),
 │                          control.ts (start and stop for the page: this program's own `bot start` / `bot stop`)
 ├── setup/                 key registration page: session.ts (127.0.0.1 server + token), page.ts (the one self-contained page),
@@ -94,6 +94,10 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   when `listenerCount('error') > 0`, and `close()` calls `dropFurtherFrames(socket)` (or removes its listeners) so no
   frame is handled after it — a bot without an error listener must keep running. A request that times out says its
   outcome is unknown. `src/__tests__/ws-robustness.test.ts` checks every client file for these.
+- What a client gets with its keys once used — a bearer token, a session cookie, a secret derived from a wallet key
+  (also told to the masking net: `rememberSecret`) — is hidden the same way, and a token store hides its tokens;
+  `client-inspection.test.ts` prints clients after use too. A credentials object (`resolveCredentials`,
+  `loadCredentials`) printed or serialised whole shows `[hidden]` for every key; `HttpError.url` holds no query.
 - A constructor's first statement is `hideFromInspection(this, …)` with the fields that hold credentials, signers,
   sessions or tokens: `console.log(client)` must not print a key (`src/__tests__/client-inspection.test.ts` prints
   every main client with made-up keys — add a new client there).
@@ -153,8 +157,10 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   (`forms.ts`). Keep it that way — no endpoint that reads a secret back.
 - Access (all in `session.ts`, each covered by `session.test.ts`): the session token travels in the URL fragment and
   then in an `Authorization` header; the `Host` header must be the server's own address; a stated `Origin` /
-  `Sec-Fetch-Site` must be same-origin; on Linux the connection must belong to this user (`peer.ts`, the kernel's
-  connection table — there the address is an argument of `xdg-open`, which other users can read); the page runs under
+  `Sec-Fetch-Site` must be same-origin; the connection must come from 127.0.0.1 itself (not 127.0.0.2, …); on Linux it
+  must belong to this user (`peer.ts`, the kernel's connection tables `tcp` and `tcp6` — there the address is an
+  argument of `xdg-open`, which other users can read), and where the tables list the page but not the connection it
+  is refused (fail closed; tables that list nothing of the page are not relied on); the page runs under
   a nonce CSP and loads nothing external. The session ends on Done, after 10 idle minutes, or 30 minutes at most — by
   the clock at every request, not only by a timer, and no caller can ask for longer.
 - The session address carries the token: it goes to the browser only (`browser.ts` hands it over on stdin on macOS and
@@ -188,14 +194,21 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   keys, the account address or id that goes with a key). There is no "advanced" part: environment switches, hosts,
   fee codes and alternative key formats are set in a terminal, and the page shows such a setting only where it holds
   a value (stored, or overridden by an environment variable), so nothing in effect is out of sight. A new exchange
-  whose steps name an optional setting gets an entry in `MAIN_OPTIONAL`.
+  whose steps name an optional setting gets an entry in `MAIN_OPTIONAL`. The server holds the page to that
+  (`applySave`, from a security review 2026-12-08): it writes or clears only a field the page shows (main, or one
+  that holds a value), and never one that is set in a terminal (`isTerminalOnly`: environment, hosts, a key file
+  path, builder / broker / referral / partner fee settings and their approval) — such a field is shown read-only with
+  the command that changes it. A script with the page's token cannot point an account at another environment or
+  send a builder fee to its own address.
 - For the exchange that is selected the page lists its registered accounts (`renderAccounts`): the account's name,
   what tells it from the others (a key identifier by its ends through `maskId`, else a plain setting — never a
   secret), whether a required item is missing, and an Edit and a Delete button of its own. The fields are one editor
   that opens on demand — under the row for Edit, below the list for a new account — and by itself only where
   something is to be entered (`pickProfile`): nothing is registered for the exchange yet, or the account the page
   was opened for lacks a required item (or cannot be told to be complete: an exchange without a required setting).
-  A complete save closes it again. The help box is open only for the first account of an exchange.
+  A complete save closes it again. The help box is open only for the first account of an exchange, and is not there
+  at all for an account whose keys are in (`keysWanted`; owner, 2026-12-08). An exchange with keys is marked in the
+  picker with a mark that is green by itself (an option takes no colour of the page).
 - What is on the screen belongs to one exchange (`shown`): the moment another one is picked, list and fields are
   taken away until its answer is there, and Save and each row's Delete refuse to act for any exchange but the one
   they were drawn for — keys typed for one exchange must never be stored under another whose settings have the same
@@ -203,7 +216,8 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
 - One thing is said once on the page, each in its place (owner, 2026-12-07: compact, clean, nothing twice):
   where to sign up sits next to the exchange picker and only while no account is registered there; the how-to box
   holds the steps, one button to the exchange's key page and its guide and the developer documentation as small
-  links — open and first for a first account, one quiet line under the fields otherwise (moved in the page itself,
+  links — open and first for a first account, one quiet line under the fields of another account that still lacks a key, and
+  nothing for an account whose keys are in (moved in the page itself,
   not by CSS `order`: the keyboard follows the page as written); a field is the word the exchange's own key page
   uses and the input, with no badge and no advice line. That word is the `label` of the `CredentialSpec` where the
   module gives one (Arcus "API Signing Key", Pacifica "Wallet Private Key"), else the setting's name read aloud
@@ -239,7 +253,9 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   any variable name that changes how a process starts, where its traffic goes or what its child programs do
   (`isReservedVariable`), any setting whose name says it holds a secret, and text with control characters. A catalog also cannot
   choose freely where a key lands: `credentialDestinationProblem` (checked at plan and at launch) lets a credential
-  go only into a variable named after its own exchange, and a secret only into one whose name says it is one.
+  go only into a variable named after its own exchange, a secret only into one whose name says it is one, and never
+  into the variable of another setting of the exchange (the secret key as `OKX_API_KEY`). Which keys of an account
+  the program gets is in every start preview (`keys` per account) and in the page's start question.
 - A catalog is optional (user decision, 2026-12-06: the program is installed alone and the person says which bot to
   run, as they did with a `setting.env` by hand). Without one (`BotCatalog.absent`) a strategy is its name plus the
   accounts that were named (`strategyWithoutCatalog`), and its keys go into the variables the runtime reads for that
@@ -269,7 +285,10 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   cannot describe themselves and is not extended any more; an environment switch of any exchange
   (`<X>_ENV|_ENVIRONMENT|_TESTNET|_DEMO|_MAINNET`) is never a setting.
 - An account set for a test environment is handed only to a bot that can be told so (`environmentNotDelivered`, at
-  plan and at launch, with or without a catalog): a wallet key is valid on both networks.
+  plan and at launch, with or without a catalog): a wallet key is valid on both networks. It is told in the form a
+  program compares with (`deliveredEnvironment`): a switch as `true` / `false` (this program reads `1`, `yes`, `on`
+  as true; the bot program only `true`), a named environment as the module names it; a value that cannot be read is
+  refused.
 - Nothing guesses an account (`plan.ts`): a slot is filled automatically only when the exchange has exactly one
   profile with keys; otherwise the plan lists it under `needs` with the choices (profile name + `maskId`), and a
   create/start with open `needs` is refused. A setting must be one the strategy lists (unless the catalog marks the
@@ -277,7 +296,17 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
 - Keys (`launch.ts`): a definition (`bots/instances/<name>/bot.json`) holds profile names only. At each start the
   profile is resolved and its values go into the environment of that one process — not into `setting.env`, `bot.json`,
   `run.json` or anything printed. The process gets `baseEnvironment()` (a short pass-through list), not this process's
-  environment. `bot logs` goes through `showableLog`: a line is shown only when every key the bot ran with can still
+  environment.
+- Logs (`log-writer.ts`, owner 2026-12-08: one file per day, a week kept): a bot's output goes through a pipe to a
+  small program of its own (`LOG_WRITER`, this Node.js with `-e`, detached, with no key in its environment) that puts
+  the time in front of each line, writes `logs/<YYYY-MM-DD>.log` by the computer's date, marks each start and the end
+  of the output, removes files older than `KEEP_DAYS`, keeps at most `DAY_LIMIT_BYTES` of a day (its own start and
+  end lines are written past that, and start a line of their own after a line that was cut off), opens without
+  following a link, ignores the signals a broad kill sends, and never throws (a writer that is gone makes the bot's
+  next line fail). `readLog` shows the
+  lines since the last start only — an earlier start may have run with keys that can no longer be masked — and
+  reads only plain files of the log folder. `bot list`, `bot logs` and the bot page tidy the folders of bots that do
+  not run. `bot logs` goes through `showableLog`: a line is shown only when every key the bot ran with can still
   be masked in it (`run.json` keeps salted fingerprints of them, never a key); otherwise nothing is shown. Masking
   covers URL, JSON, base64 and hex forms of a value (`redact`).
 - Process: started detached in `instances/<name>/work/` through a hard link of the executable (the runtime locates
@@ -352,9 +381,25 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   one the page read (`assertUnchanged`, not while a start waits for a download); and what is done is
   `2oolkit bot start --yes --background` / `bot stop --yes` run once more (`control.ts`: fixed arguments, the name
   last after `--`, no terminal, no file input, its own process group so that Ctrl-C at `bot setup` does not cut a
-  start off) — a start is written in one place only. Restart is a stop, then the
+  start off) — a start is written in one place only. The start is held to what was asked about by the start itself
+  (hidden options `--expect-updated`, the bot's change time, and `--expect-version`, the one newer bot program the
+  question showed; a background run is given both), so a change from a terminal between the question and the start
+  is not started. Restart is a stop, then the
   start question. Only POST starts anything. A session that ends while a start or stop is under way lets it finish
   and answer, and its summary lists every action per bot (`BotChange.what`).
+  A page the MCP server opened (security review 2026-12-08: a model that drives a browser can press the page's
+  buttons, the page's own question included): a start, a stop and a change to a running bot are done only after the
+  person approved them in the AI tool's dialog (`approve` → `McpServer.askPerson`, elicitation outside a tool call;
+  the page says to look there), and a change to a running bot is in the audit log too. An AI tool that cannot show
+  that dialog gets a page that starts nothing (`controlOff: 'no-dialog'`, and the page says why). `bot setup` at a
+  terminal asks nothing more: the person there could type `--yes`.
+- A start that waits for a newer bot program (`starting`) is cancelled by `bot stop` and by the page's Stop ("cancel
+  start"): a file in the bot's folder (`start.cancel`) that the detached run looks for right before it would start
+  the bot; a start that is not that run clears a cancel left over.
+- A strategy whose exchange has no account yet: where the page can open a browser (`openKeys`: `bot setup` without
+  `--no-open`, and the MCP server) its account row has a button that opens the key registration page for that
+  exchange beside it — the terminal that opened the bot page is busy with it — and the bot page reads the accounts
+  again when the person comes back to it, keeping what was typed; otherwise it says the command.
 - The monitor of a bot (`monitorBot`): its state and the last lines it printed, masked like `bot logs`
   (`maskValues` + `readLog`), or nothing. The page asks every few seconds; the values it masks with are read from the
   secret store once per run of the bot and kept by the page session for five minutes at most (`MaskCache`, memory
@@ -369,7 +414,8 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   file names an environment; a save carries the `updatedAt` the page read and is refused with 409 when the bot was
   changed elsewhere (the page then shows the bot as it is); a bot whose start waits for a download is `starting` and
   is neither changed nor deleted, here and in `bot set` / `edit` / `remove` (`startPending`).
-- What may be a key is never a setting, wherever a setting comes from (`looksSecret`, `isCredentialName`,
+- What may be a key is never a setting, wherever a setting comes from — also when a list names it as one
+  (`listedLooksSecret` in `parseCatalog` and `planBot`: the wide rule, a token being a coin there) — (`looksSecret`, `isCredentialName`,
   `isEnvironmentVariable` in `plan.ts` / `catalog.ts`; `planBot`, `settingsFromFile` and `sortSettingNames` all use
   them): a wide list of words at a word boundary, the environment name of any exchange credential, and the names by
   which the bot program is told an account's environment — that comes from the account. In the page a value that
@@ -403,7 +449,9 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   write, at any depth (`NEVER_SEGMENTS`): `stream`, `raw`, `raw-ws` and everything that makes, shows or uses a key or a
   login (`apikey`, `api-key(s)`, `special-key`, `auth`, `agent`, `twofa`, `session`, `login`, `logout`, `export`).
   `NEVER_COMMANDS` names single commands that sit under a trading group but act on the whole account or move funds;
-  `WITHHELD_OPTIONS` are options no tool offers (`--file`, borrowing and lending switches). `config`, `profiles`,
+  `WITHHELD_OPTIONS` are options no tool offers (`--file`, borrowing and lending switches, `--spot-margin`), and a
+  value that is a request as JSON (`--orders`, `--extra`, `--params`) is refused when a field or value in it asks for
+  borrowing or lending (`noBorrowing` in `argv.ts`). `config`, `profiles`,
   `setup`, `connect`, `update`, `bot` and `mcp` itself are not under an exchange and so are never reachable through these tools.
   Keep it that way: name a new trading write group with one of those segments, put a command that returns a
   credential under one of the never-segments, and never widen the list to a group that moves funds or manages keys
@@ -494,7 +542,8 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   home-directory paths, email addresses that are not examples, and every key-shaped value (long hex, base58, base64,
   UUID, a short value assigned to something named like a key, twelve or more plain words in a row) whose fingerprint
   is not in `scripts/publish-guard.baseline.json`. It checks what will be published: staged content and the staged
-  baseline before a commit, the commits themselves before a push (the last gate — it also sees a cherry-pick, a
+  baseline before a commit, the commits themselves — their content and their messages, and an annotated tag's
+  message — before a push (the last gate — it also sees a cherry-pick, a
   rebase, a commit from another machine). For a new vector or public constant: write its source next to it, run
   `node scripts/publish-guard.mjs --accept` (it lists what it accepts), commit the baseline with it. Never accept a
   value whose source you cannot name, and never bypass the hook (`--no-verify`).

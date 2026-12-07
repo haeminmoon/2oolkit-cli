@@ -136,6 +136,20 @@ export class McpServer {
     }
   }
 
+  /** Whether the client can show the person a dialog (MCP elicitation) — known once it has said what it can. */
+  canAskPerson(): boolean {
+    return this.clientCanElicit && this.write !== undefined;
+  }
+
+  /**
+   * Ask the person at the client outside a tool call (the bot page's Start): the same dialog as for a change through
+   * a tool, which the model cannot answer. No dialog — a client that cannot show one — is a no.
+   */
+  askPerson(text: string): Promise<boolean> {
+    if (!this.canAskPerson()) return Promise.resolve(false);
+    return this.askToConfirm(text, new AbortController().signal);
+  }
+
   /**
    * Show `text` to the person at the client and resolve to whether they approved it. Anything but an explicit
    * "accept" — declined, dismissed, an error, no answer in time, the call cancelled — is a no.

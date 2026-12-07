@@ -118,12 +118,11 @@ export async function selfUpdate(options: SelfUpdateOptions): Promise<string> {
       // somebody else's file, or gone meanwhile
     }
   }
-  // A name nobody can know beforehand, made by this run alone (`wx`): the download never follows a link that was put there.
+  // A name nobody can know beforehand, made by the download alone (`wx`, when it writes): it never follows a link that was put there.
   const incoming = path.join(folder, `2oolkit.${randomBytes(8).toString('hex')}.new.cjs`);
-  fs.closeSync(fs.openSync(incoming, 'wx', 0o600));
   const withTimeout: FetchLike = (url, init) => fetchImpl(url, { ...init, signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
   try {
-    await downloadVerified({ ...program, sha256: listed }, incoming, withTimeout);
+    await downloadVerified({ ...program, sha256: listed }, incoming, withTimeout, undefined, { exclusive: true });
     // A file that does not start must never replace one that does: it is tried once, and has to say which version it is.
     let said: string;
     try {

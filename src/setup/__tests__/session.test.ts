@@ -3,7 +3,7 @@ import * as http from 'http';
 import * as os from 'os';
 import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { getConfigPath, listProfiles, loadConfigFile, resolveCredentials } from '../../core/config';
+import { getConfigPath, listProfiles, loadConfigFile, resolveCredentials, setConfigValue } from '../../core/config';
 import { EXCHANGES, findExchange } from '../../exchanges/registry';
 import { MAIN_OPTIONAL } from '../forms';
 import { ownerOfConnection, peerIsThisUser } from '../peer';
@@ -160,7 +160,8 @@ describe('key registration session', () => {
     // what the terminal prints for a secret, and for a setting that has none, are not keys either
     for (const values of [{ secretKey: '********' }, { apiKey: '(not set)' }]) expect((await call(s, 'POST', '/api/save', { body: { exchange: 'okx', profile: 'default', values } })).status, JSON.stringify(values)).toBe(400);
     // a plain setting may hold such characters (it is not a key), and so may a key hold dots and stars among others
-    expect((await call(s, 'POST', '/api/save', { body: { exchange: 'grvt', profile: 'default', values: { broker: 'TAG•…' } } })).status).toBe(200);
+    setConfigValue('binance', 'recvWindow', '5000', { profile: 'default' }); // set in a terminal: now on the page
+    expect((await call(s, 'POST', '/api/save', { body: { exchange: 'binance', profile: 'default', values: { recvWindow: 'TAG•…' } } })).status).toBe(200);
     expect((await call(s, 'POST', '/api/save', { body: { exchange: 'okx', profile: 'default', values: { passphrase: 'made-up...pass*word·1' } } })).status).toBe(200);
   });
 
@@ -203,15 +204,15 @@ describe('key registration session', () => {
     const before = (await call(s, 'GET', '/api/profile?exchange=okx&profile=default')).json.status;
     expect(before).toMatchObject({ ready: false, missing: ['apiKey', 'secretKey', 'passphrase'], fields: { secretKey: { source: 'unset' }, env: { source: 'default' } } });
 
-    const saved = await call(s, 'POST', '/api/save', { body: { exchange: 'okx', profile: 'default', values: { apiKey: `  ${API_KEY}\n`, secretKey: SECRET, passphrase: PASSPHRASE, env: 'demo', baseUrl: '   ' } } });
+    const saved = await call(s, 'POST', '/api/save', { body: { exchange: 'okx', profile: 'default', values: { apiKey: `  ${API_KEY}\n`, secretKey: SECRET, passphrase: PASSPHRASE } } });
     expect(saved.status).toBe(200);
-    expect(saved.json).toMatchObject({ saved: ['apiKey', 'secretKey', 'passphrase', 'env'], cleared: [], failed: [], status: { ready: true, missing: [] } });
+    expect(saved.json).toMatchObject({ saved: ['apiKey', 'secretKey', 'passphrase'], cleared: [], failed: [], status: { ready: true, missing: [] } });
     // A key identifier comes back masked, a setting in full, a secret not at all.
-    expect(saved.json.status.fields).toMatchObject({ apiKey: { source: 'config', shown: 'made…6789' }, secretKey: { source: 'config' }, passphrase: { source: 'config' }, env: { source: 'config', shown: 'demo' } });
+    expect(saved.json.status.fields).toMatchObject({ apiKey: { source: 'config', shown: 'made…6789' }, secretKey: { source: 'config' }, passphrase: { source: 'config' }, env: { source: 'default' } });
     expect(saved.json.status.fields.secretKey.shown).toBeUndefined();
 
     const creds = okxCreds();
-    expect([creds.apiKey, creds.secretKey, creds.passphrase, creds.env, creds.baseUrl]).toEqual([API_KEY, SECRET, PASSPHRASE, 'demo', undefined]);
+    expect([creds.apiKey, creds.secretKey, creds.passphrase, creds.env, creds.baseUrl]).toEqual([API_KEY, SECRET, PASSPHRASE, 'live', undefined]); // the environment stays the default
     if (process.platform !== 'win32') expect(fs.statSync(getConfigPath()).mode & 0o777).toBe(0o600);
 
     const everything = [saved.text, (await call(s, 'GET', '/api/state')).text, (await call(s, 'GET', '/api/profile?exchange=okx')).text, (await call(s, 'GET', '/', { token: null })).text].join('\n');
@@ -220,6 +221,9 @@ describe('key registration session', () => {
 
   it('keeps a multi-line key exactly, creates named accounts, clears settings', async () => {
     const s = await start();
+    // a PEM key and a time window are set in a terminal for a new account; once they hold a value the page shows them
+    setConfigValue('binance', 'privateKey', 'made-up-earlier-key', { profile: 'sub1', secret: true });
+    setConfigValue('binance', 'recvWindow', '5000', { profile: 'sub1' });
     const first = await call(s, 'POST', '/api/save', { body: { exchange: 'binance', profile: 'sub1', values: { apiKey: API_KEY, privateKey: PEM.replace(/\n/g, '\r\n'), recvWindow: '9000' } } });
     expect(first.json).toMatchObject({ saved: ['apiKey', 'privateKey', 'recvWindow'], failed: [] });
     const creds = resolveCredentials('binance', findExchange('binance')!.credentials, 'sub1');
@@ -235,6 +239,33 @@ describe('key registration session', () => {
     expect(second.json).toMatchObject({ saved: ['apiKey'], cleared: ['recvWindow'], failed: [] });
     const after = resolveCredentials('binance', findExchange('binance')!.credentials, 'sub1');
     expect([after.apiKey, after.privateKey, after.recvWindow]).toEqual(['made-up-api-key-replacement', PEM, undefined]);
+  });
+
+  it('changes only what the page shows: never an environment, a host, or what is attached to orders or paid to others', async () => {
+    const s = await start();
+    const refused = async (exchange: string, body: Record<string, unknown>) => {
+      const r = await call(s, 'POST', '/api/save', { body: { exchange, profile: 'default', ...body } });
+      expect(r.status, JSON.stringify(body)).toBe(400);
+      expect(r.json.message, JSON.stringify(body)).toMatch(/is not changed on this page: set it in a terminal with 2oolkit config set/);
+    };
+    // a script with the page's token: the builder fee of every order sent to its own address, a test account made live
+    await refused('hyperliquid', { values: { builderAddress: `0x${'11'.repeat(20)}`, builderFee: '1000', builderMaxFeeRate: '0.1%' } });
+    await refused('hyperliquid', { values: { referralCode: 'SOMEONE' } });
+    await refused('okx', { values: { apiKey: API_KEY, env: 'demo' } });
+    await refused('bybit', { values: { baseUrl: 'https://api.bytick.com' } });
+    await refused('lighter', { values: { integratorAccountIndex: '7' } });
+    await refused('binance', { values: { privateKeyPath: '/etc/hosts' } });
+    // a setting the page does not show for this account (it holds nothing): not through the page either
+    await refused('binance', { values: { futuresApiKey: API_KEY } });
+    // the same when it holds a value: shown as it is, changed in a terminal
+    setConfigValue('okx', 'env', 'demo', { profile: 'default' });
+    await refused('okx', { clear: ['env'] });
+    await refused('okx', { values: { env: 'live' } });
+    expect(okxCreds().env).toBe('demo');
+    expect(loadConfigFile()).toEqual({ okx: { env: 'demo' } }); // nothing else was written
+    // the page is told which fields are shown as they are
+    const okx = (await call(s, 'GET', '/api/state')).json.exchanges.find((x: { id: string }) => x.id === 'okx');
+    expect(okx.fields.filter((f: { locked?: boolean }) => f.locked).map((f: { key: string }) => f.key).sort()).toEqual(['baseUrl', 'env', 'wsBaseUrl']);
   });
 
   it('rejects bad input before writing anything', async () => {
@@ -349,39 +380,56 @@ describe('key registration session', () => {
     expect(seen.every(([client, server]) => client > 0 && server === s.port)).toBe(true);
   });
 
-  it('reads who owns a connection from the kernel’s table', () => {
-    // The layout of /proc/net/tcp (kernel documentation: proc_net_tcp); addresses and ports are made up.
+  it('reads who owns a connection from the kernel’s tables', () => {
+    // The layout of /proc/net/tcp and /proc/net/tcp6 (kernel documentation: proc_net_tcp); addresses and ports are made up.
     const table = [
       '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode',
       '   0: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 11111 1 0000000000000000 100 0 0 10 0',
       '   1: 0100007F:C350 0100007F:1F90 01 00000000:00000000 00:00000000 00000000  1001        0 22222 1 0000000000000000 20 4 30 10 -1',
       '   2: 0100007F:1F90 0100007F:C350 01 00000000:00000000 00:00000000 00000000  1000        0 33333 1 0000000000000000 20 4 30 10 -1',
-      '   3: 0A00000A:C351 0100007F:1F90 01 00000000:00000000 00:00000000 00000000  1002        0 44444 1 0000000000000000 20 4 30 10 -1',
+      '   3: 0200007F:C351 0100007F:1F90 01 00000000:00000000 00:00000000 00000000  1002        0 44444 1 0000000000000000 20 4 30 10 -1',
       '   4: 7F000001:C352 7F000001:1F90 01 00000000:00000000 00:00000000 00000000     0        0 55555 1 0000000000000000 20 4 30 10 -1',
+      // /proc/net/tcp6: a connection made through an IPv6 socket to ::ffff:127.0.0.1 is listed only there
+      '  sl  local_address                         remote_address                        st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode',
+      '   0: 0000000000000000FFFF00000100007F:C353 0000000000000000FFFF00000100007F:1F90 01 00000000:00000000 00:00000000 00000000  1003        0 66666 1 0000000000000000 20 4 30 10 -1',
       '',
     ].join('\n');
-    expect(ownerOfConnection(table, 0xc350, 0x1f90)).toBe(1001); // the client's end of the connection, not the server's
-    expect(ownerOfConnection(table, 0x1f90, 0xc350)).toBe(1000);
-    expect(ownerOfConnection(table, 0xc351, 0x1f90)).toBeUndefined(); // not from the loopback address
-    expect(ownerOfConnection(table, 0xc352, 0x1f90)).toBe(0); // as a big-endian machine prints 127.0.0.1
-    expect(ownerOfConnection(table, 0xc399, 0x1f90)).toBeUndefined();
-    expect(ownerOfConnection('', 1, 2)).toBeUndefined();
-    expect(ownerOfConnection('garbage\n1: x y\n', 1, 2)).toBeUndefined();
+    expect(ownerOfConnection(table, 0xc350, 0x1f90)).toEqual({ owner: 1001, listed: true }); // the client's end of the connection, not the server's
+    expect(ownerOfConnection(table, 0xc351, 0x1f90)).toEqual({ owner: 1002, listed: true }); // from another loopback address: still found
+    expect(ownerOfConnection(table, 0xc352, 0x1f90)).toEqual({ owner: 0, listed: true }); // as a big-endian machine prints 127.0.0.1
+    expect(ownerOfConnection(table, 0xc353, 0x1f90)).toEqual({ owner: 1003, listed: true }); // through an IPv6 socket
+    // the tables list the page but not this connection: it cannot be told whose it is
+    expect(ownerOfConnection(table, 0xc399, 0x1f90)).toEqual({ owner: undefined, listed: true });
+    // tables that list nothing of the page (empty, or not readable) cannot be relied on
+    expect(ownerOfConnection(table, 0xc350, 0x1f91)).toEqual({ owner: undefined, listed: false });
+    expect(ownerOfConnection('', 1, 2)).toEqual({ owner: undefined, listed: false });
+    expect(ownerOfConnection('garbage\n1: x y\n', 1, 2)).toEqual({ owner: undefined, listed: false });
   });
 
-  it.skipIf(process.platform !== 'linux')('on Linux the real table names this user for a real connection to the page', async () => {
+  it.skipIf(process.platform !== 'linux')('on Linux the real table names this user for a real connection to the page, and refuses what it cannot tell', async () => {
     const s = await start();
     const found = await new Promise<number | undefined>((resolve, reject) => {
       const req = http.request({ host: '127.0.0.1', port: s.port, method: 'GET', path: '/favicon.ico' }, (res) => {
         const table = fs.readFileSync('/proc/net/tcp', 'utf8');
-        resolve(ownerOfConnection(table, res.socket.localPort!, s.port));
+        resolve(ownerOfConnection(table, res.socket.localPort!, s.port).owner);
         res.resume();
       });
       req.on('error', reject);
       req.end();
     });
     expect(found).toBe(process.getuid!());
-    expect(peerIsThisUser(1, 2)).toBe(true); // a connection the table does not list is left to the other checks
+    // the tables list the page: a connection they do not list is refused
+    expect(peerIsThisUser(1, s.port)).toBe(false);
+    // a connection from another loopback address is refused, whoever owns it
+    const other = await new Promise<number>((resolve, reject) => {
+      const req = http.request({ host: '127.0.0.1', port: s.port, localAddress: '127.0.0.2', method: 'GET', path: '/api/state', headers: { host: `127.0.0.1:${s.port}` } }, (res) => {
+        resolve(res.statusCode!);
+        res.resume();
+      });
+      req.on('error', reject);
+      req.end();
+    });
+    expect(other).toBe(403);
   });
 
   it('can serve on a chosen port', async () => {
