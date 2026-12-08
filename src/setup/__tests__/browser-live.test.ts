@@ -214,19 +214,22 @@ describe.skipIf(!enabled)('key registration page in headless Chrome', () => {
     const html = await evaluate('document.documentElement.outerHTML');
     for (const value of [API_KEY, SECRET, PASSPHRASE]) expect(html).not.toContain(value);
 
-    // Edit opens the fields right under the row. A stored value is never in them: a key id by its ends, a secret not at all.
+    // Edit opens the fields right under the row. A stored value is never in them: a key id by its ends, a long secret
+    // by its ends, a passphrase not at all.
     await press('default', 'edit');
     await waitFor(`document.getElementById('f-secretKey') && document.getElementById('f-apiKey').placeholder === 'made…6789'`, 'the fields of the account');
     expect(await editor()).toBe('under default');
     expect((await accounts())[0]).toMatchObject({ open: true, buttons: 'Close | Delete' });
-    // The account looks loaded: its key id by its ends, its secrets as dots. A picture of what is stored, shown in
-    // the place of a value — the page has neither value, and the inputs themselves are empty.
+    // The account looks loaded and tells which key it is: its key id and its secret key by their ends, its passphrase
+    // as dots. A picture of what is stored, shown in the place of a value — the page has no value, and the inputs
+    // themselves are empty.
     const dots = '•'.repeat(12);
+    const secretPicture = `${SECRET.slice(0, 4)}••••••••${SECRET.slice(-4)}`;
     const fields = () => evaluate(`['f-apiKey', 'f-secretKey', 'f-passphrase'].map(function (id) { var e = document.getElementById(id); return [e.placeholder, e.type, e.classList.contains('stored'), e.value]; })`);
-    expect(await fields()).toEqual([['made…6789', 'text', true, ''], [dots, 'password', true, ''], [dots, 'password', true, '']]);
+    expect(await fields()).toEqual([['made…6789', 'text', true, ''], [secretPicture, 'password', true, ''], [dots, 'password', true, '']]);
     expect(await evaluate(`[getComputedStyle(document.getElementById('f-secretKey'), '::placeholder').color === getComputedStyle(document.getElementById('f-secretKey')).color, getComputedStyle(document.querySelector('#f-apiKey + .state')).display]`)).toEqual([true, 'none']);
     // a field in use says what typing does; left again, the picture is back
-    expect(await evaluate(`(function () { var e = document.getElementById('f-secretKey'); e.dispatchEvent(new Event('focus')); var during = [e.placeholder, e.classList.contains('stored')]; e.dispatchEvent(new Event('blur')); return [during, [e.placeholder, e.classList.contains('stored')]]; })()`)).toEqual([['Type a new value to replace it', false], [dots, true]]);
+    expect(await evaluate(`(function () { var e = document.getElementById('f-secretKey'); e.dispatchEvent(new Event('focus')); var during = [e.placeholder, e.classList.contains('stored')]; e.dispatchEvent(new Event('blur')); return [during, [e.placeholder, e.classList.contains('stored')]]; })()`)).toEqual([['Type a new value to replace it', false], [secretPicture, true]]);
     // an account whose keys are in is not told how to get one, and nobody who has an account is asked to sign up
     expect(await evaluate(`[document.getElementById('help').classList.contains('hidden'), document.getElementById('signup-row').classList.contains('hidden')]`)).toEqual([true, true]);
     // the exchange is marked in the list with a mark that is green by itself

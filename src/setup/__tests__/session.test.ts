@@ -5,7 +5,7 @@ import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getConfigPath, listProfiles, loadConfigFile, resolveCredentials, setConfigValue } from '../../core/config';
 import { EXCHANGES, findExchange } from '../../exchanges/registry';
-import { MAIN_OPTIONAL } from '../forms';
+import { MAIN_OPTIONAL, SECRET_ENDS_MIN, secretEnds } from '../forms';
 import { ownerOfConnection, peerIsThisUser } from '../peer';
 import { DEFAULT_MAX_MS, startSetupSession, type SetupSession } from '../session';
 
@@ -60,6 +60,26 @@ function call(s: SetupSession, method: string, pathname: string, o: { token?: st
 }
 
 const okxCreds = (profile = 'default') => resolveCredentials('okx', findExchange('okx')!.credentials, profile);
+
+describe('what the page shows of a stored secret (secretEnds)', () => {
+  const spec = (key: string) => ({ key, env: `X_${key.toUpperCase()}`, description: '', secret: true });
+  // made-up values of the lengths and shapes exchanges hand out
+  const hex64 = `0x${'0123456789abcdef'.repeat(4)}`;
+  it('a long key the exchange made: four characters at each end, a third of it at most', () => {
+    expect(secretEnds(spec('secretKey'), 'made-up-secret-key-ABCDEFGH')).toBe('made••••••••EFGH');
+    expect(secretEnds(spec('privateKey'), hex64)).toBe('0x0123••••••••cdef'); // 0x is not counted
+    expect(secretEnds(spec('apiSecret'), 'a'.repeat(SECRET_ENDS_MIN))).toBe('aaaa••••••••aaaa');
+    expect(SECRET_ENDS_MIN).toBeGreaterThanOrEqual(24); // 8 of 24 characters is a third
+  });
+  it('nothing of a short secret, of what a person chose, or of a PEM block', () => {
+    expect(secretEnds(spec('secretKey'), 'a'.repeat(SECRET_ENDS_MIN - 1))).toBeUndefined();
+    expect(secretEnds(spec('privateKey'), `0x${'a'.repeat(SECRET_ENDS_MIN - 1)}`)).toBeUndefined();
+    for (const key of ['passphrase', 'privateKeyPassphrase', 'password', 'pin', 'totpSecret']) expect(secretEnds(spec(key), 'a-long-value-a-person-chose-1234')).toBeUndefined();
+    expect(secretEnds(spec('privateKey'), '-----BEGIN PRIVATE KEY-----MADEUPmadeupMADEUPmadeup-----END PRIVATE KEY-----')).toBeUndefined();
+    expect(secretEnds(spec('privateKey'), 'MADEUPmadeupMADEUPmadeup\nMADEUPmadeupMADEUPmadeup')).toBeUndefined();
+    expect(secretEnds(spec('secretKey'), undefined)).toBeUndefined();
+  });
+});
 
 describe('key registration session', () => {
   let home: string;
@@ -207,9 +227,9 @@ describe('key registration session', () => {
     const saved = await call(s, 'POST', '/api/save', { body: { exchange: 'okx', profile: 'default', values: { apiKey: `  ${API_KEY}\n`, secretKey: SECRET, passphrase: PASSPHRASE } } });
     expect(saved.status).toBe(200);
     expect(saved.json).toMatchObject({ saved: ['apiKey', 'secretKey', 'passphrase'], cleared: [], failed: [], status: { ready: true, missing: [] } });
-    // A key identifier comes back masked, a setting in full, a secret not at all.
-    expect(saved.json.status.fields).toMatchObject({ apiKey: { source: 'config', shown: 'made…6789' }, secretKey: { source: 'config' }, passphrase: { source: 'config' }, env: { source: 'default' } });
-    expect(saved.json.status.fields.secretKey.shown).toBeUndefined();
+    // A key identifier comes back masked, a setting in full, a long secret by its ends only, a passphrase not at all.
+    expect(saved.json.status.fields).toMatchObject({ apiKey: { source: 'config', shown: 'made…6789' }, secretKey: { source: 'config', shown: `${SECRET.slice(0, 4)}••••••••${SECRET.slice(-4)}` }, passphrase: { source: 'config' }, env: { source: 'default' } });
+    expect(saved.json.status.fields.passphrase.shown).toBeUndefined();
 
     const creds = okxCreds();
     expect([creds.apiKey, creds.secretKey, creds.passphrase, creds.env, creds.baseUrl]).toEqual([API_KEY, SECRET, PASSPHRASE, 'live', undefined]); // the environment stays the default

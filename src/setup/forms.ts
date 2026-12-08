@@ -5,8 +5,9 @@ import { markStore, secretBackend, type SecretBackend } from '../core/secrets';
 import type { CredentialSpec, ExchangeModule, KeyHelp } from '../core/types';
 
 /**
- * What the key registration page shows and stores, as plain data. Nothing here returns a stored secret: a secret is
- * reported as present or absent, a key identifier by its ends (`maskId`), and only non-sensitive settings in full.
+ * What the key registration page shows and stores, as plain data. Nothing here returns a stored secret: a long secret
+ * is reported by its first and last four characters (`secretEnds`), a passphrase or a short secret as present or
+ * absent, a key identifier by its ends (`maskId`), and only non-sensitive settings in full.
  */
 
 const httpsOnly = (address: unknown): string | undefined => (typeof address === 'string' && /^https:\/\/[^\s"'<>]+$/.test(address) ? address : undefined);
@@ -62,8 +63,29 @@ export interface ExchangeInfo {
 export interface FieldStatus {
   /** Where the effective value comes from; `unset` = nothing stored and no default. */
   source: 'env' | 'keychain' | 'dpapi' | 'config' | 'default' | 'unset';
-  /** A setting's stored value, or a key identifier's masked form. Never present for a secret. */
+  /**
+   * A setting's stored value, a key identifier's masked form (`maskId`), or a stored secret's ends (`secretEnds`):
+   * never more of a secret than that, and nothing of a passphrase or a short one.
+   */
   shown?: string;
+}
+
+/** The shortest secret whose ends are shown: four characters at each end are a third of it at most. */
+export const SECRET_ENDS_MIN = 24;
+
+/**
+ * What the page shows of a stored secret, so that a person can tell which key is stored (owner, 2026-12-08: "맨
+ * 앞자리 몇글자와 뒷자리 몇글자는 보여주는게 낫지 않을까"): the first and the last four characters of a key the exchange
+ * made, the rest as dots — `abcd••••••••wxyz` (`0x` is not counted). Nothing for what a person chose (a passphrase,
+ * a password: often short, and the ends are much of it), for a value shorter than `SECRET_ENDS_MIN`, or for a PEM
+ * block or anything over several lines (its ends are the same for every key).
+ */
+export function secretEnds(spec: CredentialSpec, value: string | undefined): string | undefined {
+  if (!value || /pass|pin|otp/i.test(spec.key) || /[\r\n]/.test(value) || value.includes('-----')) return undefined;
+  const hex = /^0x/i.test(value);
+  const body = hex ? value.slice(2) : value;
+  if (body.length < SECRET_ENDS_MIN) return undefined;
+  return `${hex ? value.slice(0, 2) : ''}${body.slice(0, 4)}••••••••${body.slice(-4)}`;
 }
 
 export interface ProfileStatus {
@@ -191,7 +213,8 @@ export function checkProfile(profile: unknown): string {
   return profile;
 }
 
-export function profileStatus(ex: ExchangeModule, profile: string): ProfileStatus {
+/** `pictures: false`: where each value comes from, without reading any stored key (for checks that need no more). */
+export function profileStatus(ex: ExchangeModule, profile: string, pictures = true): ProfileStatus {
   const section = loadConfigFile()[profileSection(ex.id, profile)] ?? {};
   const fields: Record<string, FieldStatus> = {};
   for (const spec of ex.credentials) {
@@ -203,12 +226,19 @@ export function profileStatus(ex: ExchangeModule, profile: string): ProfileStatu
       const env = profile === DEFAULT_PROFILE ? process.env[spec.env] : undefined;
       if (source === 'env' && env) status.shown = env;
       else if (source === 'config' && raw) status.shown = raw;
-    } else if (kind === 'id' && source !== 'unset' && source !== 'default') {
+    } else if (pictures && kind === 'id' && source !== 'unset' && source !== 'default') {
       try {
         // One spec only: reading a key identifier must not fetch the secrets stored next to it.
         status.shown = maskId(resolveCredentials(ex.id, [spec], profile)[spec.key]);
       } catch {
         // locked keychain or a profile that vanished meanwhile: report presence only
+      }
+    } else if (pictures && kind === 'secret' && (source === 'config' || source === 'keychain' || source === 'dpapi')) {
+      try {
+        const ends = secretEnds(spec, resolveCredentials(ex.id, [spec], profile)[spec.key]);
+        if (ends) status.shown = ends;
+      } catch {
+        // as above: presence only
       }
     }
     fields[spec.key] = status;
@@ -231,7 +261,7 @@ export function applySave(ex: ExchangeModule, profile: string, values: unknown, 
   if (clear !== undefined && (!Array.isArray(clear) || clear.some((k) => typeof k !== 'string'))) throw new SetupInputError('clear must be a list of setting names');
   // Only what the page shows can be changed through it: a main setting, or one that holds a value — never one that is
   // set in a terminal. A request that names another (a script with the page's token) changes nothing.
-  const held = profileStatus(ex, profile).fields;
+  const held = profileStatus(ex, profile, false).fields;
   const specOf = (key: string): CredentialSpec => {
     const spec = ex.credentials.find((c) => c.key === key);
     if (!spec) throw new SetupInputError(`${ex.id} has no setting "${key}"`);

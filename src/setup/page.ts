@@ -393,14 +393,15 @@ button:disabled { opacity:.55; cursor:default; }
     $('finish').classList.toggle('primary', selected === null);
   }
 
-  // What a field shows of a value that is stored, so that an account that is opened looks loaded: a key identifier
-  // by its ends, a secret as dots. It is a picture, not the value — the page never gets a stored secret — and it
-  // lives in the input's placeholder, never in its value: what is sent is only ever what was typed.
+  // What a field shows of a value that is stored, so that an account that is opened looks loaded and a person can
+  // tell which key it is: a key identifier by its ends, a long secret by its first and last four characters, a
+  // passphrase or a short secret as dots. It is a picture, not the value — the page never gets a stored secret — and
+  // it lives in the input's placeholder, never in its value: what is sent is only ever what was typed.
   var DOTS = '••••••••••••';
   function storedPicture(field, st) {
     if (!st || field.kind === 'setting') return '';
     if (st.source !== 'config' && st.source !== 'keychain' && st.source !== 'dpapi') return '';
-    return field.kind === 'id' && st.shown ? st.shown : DOTS;
+    return st.shown ? st.shown : DOTS;
   }
 
   function renderField(field) {
