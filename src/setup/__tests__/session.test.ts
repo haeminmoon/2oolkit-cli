@@ -5,7 +5,9 @@ import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getConfigPath, listProfiles, loadConfigFile, resolveCredentials, setConfigValue } from '../../core/config';
 import { EXCHANGES, findExchange } from '../../exchanges/registry';
-import { MAIN_OPTIONAL, SECRET_ENDS_MIN, secretEnds } from '../forms';
+import { forgetCachedSecrets, setSecurityRunner } from '../../core/secrets';
+import { fakeKeychain } from '../../core/__tests__/fake-keychain';
+import { MAIN_OPTIONAL, SECRET_ENDS_MIN, mayShowEnds, profileStatus, secretEnds } from '../forms';
 import { ownerOfConnection, peerIsThisUser } from '../peer';
 import { DEFAULT_MAX_MS, startSetupSession, type SetupSession } from '../session';
 
@@ -71,13 +73,71 @@ describe('what the page shows of a stored secret (secretEnds)', () => {
     expect(secretEnds(spec('apiSecret'), 'a'.repeat(SECRET_ENDS_MIN))).toBe('aaaa••••••••aaaa');
     expect(SECRET_ENDS_MIN).toBeGreaterThanOrEqual(24); // 8 of 24 characters is a third
   });
-  it('nothing of a short secret, of what a person chose, or of a PEM block', () => {
+  it('nothing of a short secret, of what a person chose, of a phrase of words, of an address, or of a PEM block', () => {
     expect(secretEnds(spec('secretKey'), 'a'.repeat(SECRET_ENDS_MIN - 1))).toBeUndefined();
     expect(secretEnds(spec('privateKey'), `0x${'a'.repeat(SECRET_ENDS_MIN - 1)}`)).toBeUndefined();
-    for (const key of ['passphrase', 'privateKeyPassphrase', 'password', 'pin', 'totpSecret']) expect(secretEnds(spec(key), 'a-long-value-a-person-chose-1234')).toBeUndefined();
+    for (const key of ['passphrase', 'privateKeyPassphrase', 'password', 'pwd', 'pin', 'totpSecret', 'mnemonic', 'seedPhrase', 'recoveryKey', 'solanaRpcUrl', 'wsEndpoint'])
+      expect(secretEnds(spec(key), 'a-long-value-that-must-not-show-1234'), key).toBeUndefined();
+    // a recovery phrase pasted where a key goes: four letters name a word of its list (made-up words, not a phrase)
+    expect(secretEnds(spec('privateKey'), 'made up words of a phrase that is long enough')).toBeUndefined();
+    expect(secretEnds(spec('privateKey'), 'https://rpc.example.com/v1/made-up-key-in-the-path')).toBeUndefined();
     expect(secretEnds(spec('privateKey'), '-----BEGIN PRIVATE KEY-----MADEUPmadeupMADEUPmadeup-----END PRIVATE KEY-----')).toBeUndefined();
     expect(secretEnds(spec('privateKey'), 'MADEUPmadeupMADEUPmadeup\nMADEUPmadeupMADEUPmadeup')).toBeUndefined();
     expect(secretEnds(spec('secretKey'), undefined)).toBeUndefined();
+  });
+  it('of every exchange, the secrets that never show their ends are exactly these (a new one is a decision)', () => {
+    const none = EXCHANGES.flatMap((ex) => ex.credentials.filter((s) => s.secret && !mayShowEnds(s)).map((s) => `${ex.id}.${s.key}`));
+    expect(none.sort()).toEqual(['binance.privateKeyPassphrase', 'okx.passphrase', 'pacifica.solanaRpcUrl']);
+  });
+});
+
+describe('what the page reads from the secret store (fake keychain)', () => {
+  let saved: string | undefined;
+  let home: string;
+  let kc: ReturnType<typeof fakeKeychain>;
+  beforeEach(() => {
+    home = fs.mkdtempSync(path.join(os.tmpdir(), 'setup-reads-'));
+    process.env.TOOLKIT_HOME = home;
+    saved = process.env.TOOLKIT_SECRET_STORE;
+    process.env.TOOLKIT_SECRET_STORE = 'keychain';
+    kc = fakeKeychain();
+    setSecurityRunner(kc.run);
+  });
+  afterEach(() => {
+    setSecurityRunner(undefined);
+    if (saved === undefined) delete process.env.TOOLKIT_SECRET_STORE;
+    else process.env.TOOLKIT_SECRET_STORE = saved;
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+  const reads = () => kc.calls.filter((c) => c.args[0] === 'find-generic-password' && c.args.includes('-w')).map((c) => c.args[c.args.indexOf('-a') + 1]);
+
+  it('reads only what it pictures — never a passphrase — and nothing for the check before a save', () => {
+    const okx = findExchange('okx')!;
+    for (const [key, value] of [['apiKey', API_KEY], ['secretKey', SECRET], ['passphrase', PASSPHRASE]]) setConfigValue('okx', key, value, { secret: true });
+    forgetCachedSecrets();
+    kc.calls.length = 0;
+    const plain = profileStatus(okx, 'default', false).fields;
+    expect([plain.apiKey, plain.secretKey, plain.passphrase]).toEqual([{ source: 'keychain' }, { source: 'keychain' }, { source: 'keychain' }]);
+    expect(reads()).toEqual([]);
+    const fields = profileStatus(okx, 'default').fields;
+    expect([fields.apiKey.shown, fields.secretKey.shown, fields.passphrase.shown]).toEqual(['made…6789', 'made••••••••EFGH', undefined]);
+    expect(reads().sort()).toEqual(['okx:default:apiKey', 'okx:default:secretKey']);
+  });
+
+  it('a page that opens reads anew: a key replaced in another process shows its own ends', async () => {
+    const okx = findExchange('okx')!;
+    setConfigValue('okx', 'secretKey', SECRET, { secret: true });
+    expect(profileStatus(okx, 'default').fields.secretKey.shown).toBe('made••••••••EFGH');
+    // another process (a terminal) replaces the key; this one still remembers the old value
+    const item = [...kc.items.keys()].find((k) => k.endsWith('|okx:default:secretKey'))!;
+    kc.items.set(item, Buffer.from('other-made-up-secret-key-WXYZ'));
+    expect(profileStatus(okx, 'default').fields.secretKey.shown).toBe('made••••••••EFGH');
+    const s = await startSetupSession({ modules: EXCHANGES, version: '9.9.9' });
+    try {
+      expect(profileStatus(okx, 'default').fields.secretKey.shown).toBe('othe••••••••WXYZ');
+    } finally {
+      s.close();
+    }
   });
 });
 

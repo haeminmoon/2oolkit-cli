@@ -9,6 +9,7 @@ import { currentRuntime } from '../bot/runtime';
 import { botStatus } from '../bot/launch';
 import { isValidBotName } from '../bot/paths';
 import { findBot } from '../bot/store';
+import { forgetCachedSecrets } from '../core/secrets';
 import type { ExchangeModule } from '../core/types';
 import { SetupInputError, applySave, checkProfile, describeExchanges, findModule, profileStatus, removeProfile, storeInfo } from './forms';
 import { pagePolicy, renderPage } from './page';
@@ -181,6 +182,9 @@ function readJson(req: http.IncomingMessage): Promise<Record<string, unknown>> {
 }
 
 export async function startSetupSession(opts: SetupSessionOptions): Promise<SetupSession> {
+  // What the page pictures of a stored key is read now, not remembered from earlier in a long-lived process (the MCP
+  // server): a key replaced in a terminal meanwhile must not show the ends of the old one.
+  forgetCachedSecrets();
   const now = opts.now ?? Date.now;
   // No caller can make a session outlast the longest one this product promises.
   const maxMs = Math.min(opts.maxMs ?? DEFAULT_MAX_MS, DEFAULT_MAX_MS);

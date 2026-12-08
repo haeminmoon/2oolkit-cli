@@ -79,6 +79,11 @@ const windowsProtector: Protector = {
 let protector: Protector = windowsProtector;
 const cache = new Map<string, string>();
 
+/** Forget the values read so far: the next read decrypts what the file holds now (a key changed in another process). */
+export function dpapiForget(): void {
+  cache.clear();
+}
+
 /** Test hook. Returns the previous protector. */
 export function setProtector(next: Protector | undefined): Protector {
   const prev = protector;

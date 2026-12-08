@@ -73,15 +73,24 @@ export interface FieldStatus {
 /** The shortest secret whose ends are shown: four characters at each end are a third of it at most. */
 export const SECRET_ENDS_MIN = 24;
 
+/** Secrets whose ends are never shown, by name: what a person chose, a phrase of words, an address with a key in it. */
+const NO_ENDS = /pass|pwd|pin|otp|mnemonic|seed|phrase|recovery|url|uri|endpoint|host/i;
+
+/** Whether a secret of this name may be pictured by its ends at all — decided before anything is read from the store. */
+export function mayShowEnds(spec: CredentialSpec): boolean {
+  return !NO_ENDS.test(spec.key);
+}
+
 /**
  * What the page shows of a stored secret, so that a person can tell which key is stored (owner, 2026-12-08: "맨
  * 앞자리 몇글자와 뒷자리 몇글자는 보여주는게 낫지 않을까"): the first and the last four characters of a key the exchange
  * made, the rest as dots — `abcd••••••••wxyz` (`0x` is not counted). Nothing for what a person chose (a passphrase,
- * a password: often short, and the ends are much of it), for a value shorter than `SECRET_ENDS_MIN`, or for a PEM
- * block or anything over several lines (its ends are the same for every key).
+ * a password: often short, and the ends are much of it), for a phrase of words (a recovery phrase pasted where a key
+ * goes: four letters name a word of its list), for an address with a key in it, for a value shorter than
+ * `SECRET_ENDS_MIN`, or for a PEM block (its ends are the same for every key).
  */
 export function secretEnds(spec: CredentialSpec, value: string | undefined): string | undefined {
-  if (!value || /pass|pin|otp/i.test(spec.key) || /[\r\n]/.test(value) || value.includes('-----')) return undefined;
+  if (!value || !mayShowEnds(spec) || /\s/.test(value) || value.includes('-----') || value.includes('://')) return undefined;
   const hex = /^0x/i.test(value);
   const body = hex ? value.slice(2) : value;
   if (body.length < SECRET_ENDS_MIN) return undefined;
@@ -233,7 +242,7 @@ export function profileStatus(ex: ExchangeModule, profile: string, pictures = tr
       } catch {
         // locked keychain or a profile that vanished meanwhile: report presence only
       }
-    } else if (pictures && kind === 'secret' && (source === 'config' || source === 'keychain' || source === 'dpapi')) {
+    } else if (pictures && kind === 'secret' && mayShowEnds(spec) && (source === 'config' || source === 'keychain' || source === 'dpapi')) {
       try {
         const ends = secretEnds(spec, resolveCredentials(ex.id, [spec], profile)[spec.key]);
         if (ends) status.shown = ends;

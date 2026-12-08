@@ -2,7 +2,7 @@ import { spawnSync } from 'child_process';
 import { createHash } from 'crypto';
 import * as os from 'os';
 import * as path from 'path';
-import { dpapiDelete, dpapiGet, dpapiHas, dpapiSet } from './dpapi';
+import { dpapiDelete, dpapiForget, dpapiGet, dpapiHas, dpapiSet } from './dpapi';
 import { ActionableError } from './errors';
 
 /**
@@ -89,6 +89,15 @@ const defaultRunner: SecurityRunner = (args, input) => {
 };
 let runner: SecurityRunner = defaultRunner;
 const cache = new Map<string, string | null>();
+
+/**
+ * Forget the values and presence read so far, in both stores: a process that lives long (the MCP server) would
+ * otherwise go on showing a key that was replaced in a terminal. The key page calls it when it opens.
+ */
+export function forgetCachedSecrets(): void {
+  cache.clear();
+  dpapiForget();
+}
 
 /** Test hook. Returns the previous runner. */
 export function setSecurityRunner(next: SecurityRunner | undefined): SecurityRunner {

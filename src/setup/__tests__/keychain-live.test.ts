@@ -3,8 +3,8 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { getConfigDir, resolveCredentials } from '../../core/config';
-import { keychainService } from '../../core/secrets';
+import { getConfigDir, resolveCredentials, setConfigValue } from '../../core/config';
+import { forgetCachedSecrets, keychainService } from '../../core/secrets';
 import { EXCHANGES, findExchange } from '../../exchanges/registry';
 import { startSetupSession, type SetupSession } from '../session';
 
@@ -47,19 +47,26 @@ describe.skipIf(!enabled)('key registration session on the real macOS keychain (
     fs.rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); // a process that was just stopped may hold its folder a moment longer (Windows)
   });
 
-  it('stores what the page sends in the keychain, reports presence only, and deletes it all again', async () => {
+  it('stores what the page sends in the keychain, pictures a key id and a long secret by their ends only, and deletes it all again', async () => {
     expect(service).toMatch(/^2oolkit [0-9a-f]{8}$/);
     expect(leftovers()).toBe(44);
     expect((await api('/api/state')).store.backend).toBe('keychain');
 
-    const okx = await api('/api/save', { exchange: 'okx', profile: 'live1', values: { apiKey: 'made-up-api-key-0123456789', secretKey: 'made-up-secret-key-ABCDEFGH', passphrase: 'made-up 한글 passphrase', env: 'demo' } });
-    expect(okx).toMatchObject({ saved: ['apiKey', 'secretKey', 'passphrase', 'env'], failed: [], status: { ready: true } });
-    expect(okx.status.fields).toMatchObject({ apiKey: { source: 'keychain', shown: 'made…6789' }, secretKey: { source: 'keychain' }, passphrase: { source: 'keychain' }, env: { source: 'config', shown: 'demo' } });
+    const okx = await api('/api/save', { exchange: 'okx', profile: 'live1', values: { apiKey: 'made-up-api-key-0123456789', secretKey: 'made-up-secret-key-ABCDEFGH', passphrase: 'made-up 한글 passphrase' } }); // the environment is set in a terminal, not on the page
+    expect(okx).toMatchObject({ saved: ['apiKey', 'secretKey', 'passphrase'], failed: [], status: { ready: true } });
+    expect(okx.status.fields).toMatchObject({ apiKey: { source: 'keychain', shown: 'made…6789' }, secretKey: { source: 'keychain', shown: 'made••••••••EFGH' }, passphrase: { source: 'keychain' } });
+    expect(okx.status.fields.passphrase.shown).toBeUndefined();
+    // read from the keychain itself this time, not from what this process remembers of the save
+    forgetCachedSecrets();
+    const read = (await api('/api/profile?exchange=okx&profile=live1')).status.fields;
+    expect([read.apiKey.shown, read.secretKey.shown, read.passphrase.shown]).toEqual(['made…6789', 'made••••••••EFGH', undefined]);
+    // a PEM key is put in by a terminal first (the page offers one only where it holds a value), then replaced here
+    setConfigValue('binance', 'privateKey', 'made-up-earlier-key', { secret: true });
     expect((await api('/api/save', { exchange: 'binance', values: { apiKey: 'made-up-api-key-0123456789', privateKey: PEM } })).failed).toEqual([]);
 
     // The file holds markers only; the values come back from the keychain exactly, non-ASCII and multi-line included.
     expect(JSON.parse(fs.readFileSync(path.join(home, 'config.json'), 'utf8'))).toEqual({
-      'okx:live1': { apiKey: '@keychain', secretKey: '@keychain', passphrase: '@keychain', env: 'demo' },
+      'okx:live1': { apiKey: '@keychain', secretKey: '@keychain', passphrase: '@keychain' },
       binance: { apiKey: '@keychain', privateKey: '@keychain' },
     });
     const c = resolveCredentials('okx', findExchange('okx')!.credentials, 'live1');

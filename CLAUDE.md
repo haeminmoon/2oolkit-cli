@@ -154,9 +154,11 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
 - `2oolkit setup` and the MCP tool `open_key_setup` show the same page: a short-lived HTTP server on 127.0.0.1 (random
   port) that stores what the user types through `setConfigValue`. It can add, replace and delete credentials and never
   returns one: a long secret is reported by its first and last four characters (`secretEnds`, a third of it at
-  most; owner 2026-12-08, to tell keys apart), a passphrase, a short secret or a PEM block as present/absent, a key
-  id through `maskId`, only plain settings in full (`forms.ts`). Keep it that way — no endpoint that reads a
-  secret back, and never more of one than its ends.
+  most; owner 2026-12-08, to tell keys apart), a passphrase, a phrase of words, an address, a short secret or a PEM
+  block as present/absent, a key id through `maskId`, only plain settings in full (`forms.ts`). A secret whose name
+  rules out its ends (`mayShowEnds`) is not even read, and a page that opens reads the store anew
+  (`forgetCachedSecrets`: the MCP server lives long). Keep it that way — no endpoint that reads a secret back, and
+  never more of one than its ends.
 - Access (all in `session.ts`, each covered by `session.test.ts`): the session token travels in the URL fragment and
   then in an `Authorization` header; the `Host` header must be the server's own address; a stated `Origin` /
   `Sec-Fetch-Site` must be same-origin; the connection must come from 127.0.0.1 itself (not 127.0.0.2, …); on Linux it
