@@ -44,18 +44,22 @@ describe('builder codes and fees are disclosed', () => {
     expect(section).toMatch(/approveBuilderFee[^|]*setReferrer/); // the two actions signed for the user are spelled out
   });
 
-  it('a sign-up link that is 2oolkit’s partner link is listed there, and the registration page says what it is', () => {
+  it('a sign-up link that is 2oolkit’s partner link is explained in the README, not listed, and tagged on the page', () => {
     const partner = EXCHANGES.filter((ex) => ex.keyHelp?.signup?.partner).map((ex) => ({ exchange: ex.id, url: ex.keyHelp!.signup!.url }));
-    // A new partner link belongs in the README table first, then in this list.
+    // A new partner link is a decision of the owner: add it here when it is made.
     expect(partner.map((p) => p.exchange).sort()).toEqual(['backpack', 'flipster', 'grvt', 'hyperliquid', 'lighter', 'okx', 'pacifica', 'variational']);
-    for (const p of partner) expect(section, p.exchange).toContain(`<${p.url}>`);
-    expect(section).toMatch(/partner \(referral\) link.*referral reward/s);
-    // next to the link, in both languages
+    // Owner, 2026-12-08: no referral link in the README. One sentence says what the tag on the page means.
+    for (const p of partner) expect(README, p.exchange).not.toContain(p.url);
+    expect(README).toMatch(/"partner link" is 2oolkit's referral link: the\s+exchange pays 2oolkit a reward/);
     const page = fs.readFileSync(path.join(ROOT, 'src/setup/page.ts'), 'utf8');
-    // on the page a short tag next to the link; what it means is said here, in the README
-    expect(page).toContain('help_partner: \'파트너 링크\'');
+    // on the page a short tag next to the link; what it means is said in the README
     expect(page).toContain('help_partner: \'partner link\'');
     expect(page).toMatch(/partner\.classList\.toggle\('hidden', !\(help\.signup && help\.signup\.partner\)\)/);
+  });
+
+  it('the README is in English only', () => {
+    // Owner, 2026-12-08: the product speaks English, its README too.
+    expect(README.match(/[\u1100-\u11FF\u3130-\u318F\uAC00-\uD7AF]+/g)).toBeNull();
   });
 
   it('both install scripts say it too, with where to read the rest', () => {

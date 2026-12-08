@@ -4,7 +4,7 @@ A trading toolkit: one CLI, one library and an MCP server for your exchange and 
 orders, positions and trading bots.
 
 Supported: Hyperliquid, Lighter, GRVT, Pacifica, Backpack, Flipster, QFEX, Arcus, Variational, OKX, Bybit, Binance,
-Upbit, Bithumb, Kiwoom Securities (키움증권), Toss Securities (토스증권).
+Upbit, Bithumb, Kiwoom Securities, Toss Securities.
 
 ## Install
 
@@ -121,7 +121,9 @@ the page — in a terminal (`okx needs keys that are not registered yet (apiKey,
 Only Done counts: after Ctrl-C, or a page left alone until it closes, nothing more is run. And a command that would
 send something (`--yes`) is never sent on its own afterwards — the keys are in, you run it again. For the exchange
 you pick, the page says how to get the key: a button to the exchange's own key page, its own guide, the steps there,
-and where to sign up if you have no account (see [Sign-up links](#sign-up-links)).
+and where to sign up if you have no account. A sign-up link marked "partner link" is 2oolkit's referral link: the
+exchange pays 2oolkit a reward when an account is opened through it, and nothing is attached to your account or
+your orders.
 
 What the secret store buys: no plaintext keys on disk (backups, synced folders, an accidentally committed file, a
 copied profile folder), and on macOS no access while the keychain is locked. What it does not: a program already
@@ -368,21 +370,3 @@ The same defaults apply through `2oolkit mcp` and the library clients: `Hyperliq
 `referralCode: null`, `autoSetup: false`; `QfexClient` `builderCode: null`; `GrvtClient` `broker: ''`; `PacificaClient`
 attaches a code only when you pass `builderCode`. The dry-run preview of a Hyperliquid order names the builder, the fee
 and the one-time setup before anything is sent.
-
-### Sign-up links
-
-For a person who has no account at an exchange yet, the key registration page shows a link to sign up. For the
-exchanges below that link is 2oolkit's **partner (referral) link**: the page says so next to it, and the exchange pays
-2oolkit a referral reward when an account is opened through it. It is a link and nothing more — nothing is attached to
-an account you already have or to your orders, and you can open the exchange's site yourself instead.
-
-| exchange | sign-up link shown on the page |
-|---|---|
-| OKX | <https://okx.com/join/TOOLKIT> |
-| GRVT | <https://grvt.io/exchange/sign-up?ref=2OOLKIT> |
-| Backpack | <https://backpack.exchange/signup?referral=2oolkit> |
-| Flipster | <https://flipster.io/signin?referral_code=2OOLKIT> |
-| Hyperliquid | <https://app.hyperliquid.xyz/join/2OOLKIT> |
-| Pacifica | <https://app.pacifica.fi?referral=2oolkit> |
-| Lighter | <https://app.lighter.xyz/trade/ETH?referral=KA57Q5EFMCXM> |
-| Variational | <https://omni.variational.io/?ref=2OOLKIT> |

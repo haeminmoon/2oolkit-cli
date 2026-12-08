@@ -179,8 +179,9 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   missing. Addresses reach the page only as plain `https` (`pageHelp`), must be on the exchange's own hosts
   (`key-help.test.ts`) and were read on the exchange's site, not written from memory; a step that could not be
   confirmed there stays general. A sign-up link that is 2oolkit's partner link carries `partner: true`: the page puts
-  a short tag next to it ("partner link" — the owner wanted no sentence there) and the README says what that means
-  and lists the links (`fee-disclosure.test.ts`).
+  a short tag next to it ("partner link" — the owner wanted no sentence there) and the README says in one sentence
+  what that means — and lists no link (owner, 2026-12-08: no referral link in the README, and no Korean in it;
+  `fee-disclosure.test.ts`).
 - Keys that are missing when a command needs them (`MissingCredentialsError`): a person at a terminal is asked and
   shown this page on that exchange and account, and the command they typed then goes on (`keySetupOffer`, set by the
   CLI entry only; never for `--json`, a pipe, an AI tool's child process, CI or a test); an AI tool is told to offer
