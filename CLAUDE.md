@@ -303,7 +303,8 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   of the output, removes files older than `KEEP_DAYS`, keeps at most `DAY_LIMIT_BYTES` of a day (its own start and
   end lines are written past that, and start a line of their own after a line that was cut off), opens without
   following a link, ignores the signals a broad kill sends, and never throws (a writer that is gone makes the bot's
-  next line fail). `readLog` shows the
+  next line fail). It runs in the root folder of the drive, not one of ours (Windows keeps the folder a program runs
+  in), and `stopBot` returns once it has written the end line (3 s at most; `logWriter` in `run.json`). `readLog` shows the
   lines since the last start only — an earlier start may have run with keys that can no longer be masked — and
   reads only plain files of the log folder. `bot list`, `bot logs` and the bot page tidy the folders of bots that do
   not run. `bot logs` goes through `showableLog`: a line is shown only when every key the bot ran with can still

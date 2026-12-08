@@ -37,6 +37,8 @@ export interface RunState {
    * with what the profiles hold now; when a fingerprint no longer matches, the log may contain a key it cannot mask.
    */
   keyChecks?: { salt: string; sums: Record<string, string> };
+  /** The output goes through a log writer of its own (`log-writer.ts`), which ends it with a line when the bot is gone. */
+  logWriter?: boolean;
   stoppedAt?: string;
 }
 
@@ -414,6 +416,8 @@ interface LogSink {
   file: string;
   /** Settled when everything the bot printed is in the file (at once for a file the bot writes itself). */
   written: Promise<void>;
+  /** Whether a writer of its own takes the output (it then ends the output with a line of its own). */
+  writer: boolean;
   /** Hands the writer's input over to the bot: this process keeps no end of it open. */
   release: () => void;
 }
@@ -427,7 +431,9 @@ function openLog(name: string, label: string, at: Date): LogSink {
   tidyLogFolder(dir, at);
   const file = path.join(dir, `${localDay(at)}.log`);
   const writer = spawn(process.execPath, ['-e', LOG_WRITER, dir, label], {
-    cwd: botsRoot(), // not the bot's folder: Windows does not let a folder go while a program runs in it
+    // no folder of ours: Windows does not let a folder go while a program runs in it, and the writer ends a moment
+    // after the bot does
+    cwd: path.parse(dir).root,
     env: baseEnvironment(),
     stdio: ['pipe', 'ignore', 'ignore'],
     detached: true,
@@ -443,6 +449,7 @@ function openLog(name: string, label: string, at: Date): LogSink {
       stdio: input,
       file,
       written,
+      writer: true,
       release: () => {
         input.destroy();
         (input as unknown as { unref?: () => void }).unref?.();
@@ -465,7 +472,7 @@ function openLog(name: string, label: string, at: Date): LogSink {
     partial = last[0] !== 0x0a;
   }
   fs.writeSync(fd, `${partial ? '\n' : ''}${two(at.getHours())}:${two(at.getMinutes())}:${two(at.getSeconds())} ---- 2oolkit: ${label} ----\n`);
-  return { stdio: fd, file, written: Promise.resolve(), release: () => fs.closeSync(fd) };
+  return { stdio: fd, file, written: Promise.resolve(), writer: false, release: () => fs.closeSync(fd) };
 }
 
 /** A strategy that rejects its settings or keys usually ends within a few seconds: wait that long before reporting success. */
@@ -613,7 +620,17 @@ async function begin(def: BotDefinition, opts: StartOptions, now: () => Date): P
   });
   const salt = randomBytes(16).toString('hex');
   const sums = Object.fromEntries(launch.checked.map((c) => [c.id, fingerprintOf(salt, c.value)]));
-  const run: RunState = { pid: child.pid ?? -1, startedAt: now().toISOString(), version: opts.runtime.version, port, executable, log, accounts: def.accounts, keyChecks: { salt, sums } };
+  const run: RunState = {
+    pid: child.pid ?? -1,
+    startedAt: now().toISOString(),
+    version: opts.runtime.version,
+    port,
+    executable,
+    log,
+    accounts: def.accounts,
+    keyChecks: { salt, sums },
+    ...(sink.writer ? { logWriter: true } : {}),
+  };
   writePrivateFile(runFile(def.name), `${JSON.stringify(run, null, 2)}\n`);
   return { child, run, ended, written: sink.written };
 }
@@ -655,8 +672,40 @@ export async function stopBot(name: string, opts: { graceMs?: number; now?: () =
     if (!(await waitGone(run, opts.graceMs ?? 5_000))) signal('SIGKILL');
   }
   const stopped = await waitGone(run, 3_000);
-  if (stopped) writePrivateFile(runFile(name), `${JSON.stringify({ ...run, stoppedAt: (opts.now?.() ?? new Date()).toISOString() }, null, 2)}\n`);
+  if (stopped) {
+    writePrivateFile(runFile(name), `${JSON.stringify({ ...run, stoppedAt: (opts.now?.() ?? new Date()).toISOString() }, null, 2)}\n`);
+    // its writer ends the output a moment later; a stop returns once it has (or after 3 s): what is read next has
+    // the end in it, and on Windows the folder can be removed right after
+    if (run.logWriter) await outputClosed(name, 3_000);
+  }
   return { was, stopped };
+}
+
+const END_LINE = '---- 2oolkit: the output of the bot ended ----\n';
+
+/** Wait until the newest log file ends with the writer's last line. */
+async function outputClosed(name: string, ms: number): Promise<boolean> {
+  const until = Date.now() + ms;
+  for (;;) {
+    const file = logFileOf(name);
+    if (file) {
+      try {
+        const fd = fs.openSync(file, 'r');
+        try {
+          const size = fs.fstatSync(fd).size;
+          const tail = Buffer.alloc(Math.min(size, END_LINE.length));
+          fs.readSync(fd, tail, 0, tail.length, size - tail.length);
+          if (tail.toString('utf8') === END_LINE) return true;
+        } finally {
+          fs.closeSync(fd);
+        }
+      } catch {
+        // gone meanwhile
+      }
+    }
+    if (Date.now() >= until) return false;
+    await sleep(50);
+  }
 }
 
 // ─── logs ───────────────────────────────────────────────────────────────────────────────────────────────────────────

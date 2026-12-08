@@ -243,6 +243,9 @@ describe('bot launch: a real process (stand-in runtime)', () => {
   it('stops the process and remembers that it was stopped', async () => {
     const r = await start(definition());
     expect(await stopBot('grid1')).toEqual({ was: 'running', stopped: true });
+    // a stop returns once the writer has ended the output (and let go of the file): read at once, the end is there
+    expect(readRun('grid1')!.logWriter).toBe(true);
+    expect(untimed(readLog('grid1', 5, []).lines).slice(-1)).toEqual(['---- 2oolkit: the output of the bot ended ----']);
     await ended(r.pid!);
     expect(botStatus('grid1')).toMatchObject({ state: 'stopped', stoppedAt: expect.any(String) });
     expect(await stopBot('grid1')).toEqual({ was: 'stopped', stopped: false });
