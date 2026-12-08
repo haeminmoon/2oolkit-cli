@@ -40,15 +40,14 @@ describe('key registration page', () => {
     expect(script).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function/);
   });
 
-  it('has every text in both languages', () => {
+  it('speaks English only, and has every text it asks for (owner, 2026-12-08: one language, whatever the browser)', () => {
+    expect(page).not.toMatch(/[\uac00-\ud7a3]/);
+    expect(script).not.toMatch(/navigator\.language/);
     const start = script.indexOf('var TEXT = ') + 'var TEXT = '.length;
-    const end = script.indexOf('var lang = ');
-    const text = vm.runInNewContext(`(${script.slice(start, script.lastIndexOf('};', end) + 1)})`) as Record<'ko' | 'en', Record<string, string>>;
-    expect(Object.keys(text.ko).sort()).toEqual(Object.keys(text.en).sort());
+    const end = script.indexOf('function t(');
+    const text = vm.runInNewContext(`(${script.slice(start, script.lastIndexOf('};', end) + 1)})`) as Record<string, string>;
     const used = [...script.matchAll(/\bt\('([a-z_]+)'/g)].map((m) => m[1]);
     expect(used.length).toBeGreaterThan(30);
-    for (const key of used) expect(text.en[key], key).toBeTypeOf('string');
-    // Placeholders match between the languages.
-    for (const key of Object.keys(text.en)) expect((text.ko[key].match(/\{[a-z]+\}/g) ?? []).sort(), key).toEqual((text.en[key].match(/\{[a-z]+\}/g) ?? []).sort());
+    for (const key of used) expect(text[key], key).toBeTypeOf('string');
   });
 });

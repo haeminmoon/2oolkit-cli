@@ -137,66 +137,36 @@ button:disabled { opacity:.55; cursor:default; }
 <script nonce="__NONCE__">
 (function () {
   'use strict';
+  // English only (owner, 2026-12-08): the product speaks one language, whatever the browser's.
   var TEXT = {
-    ko: {
-      title: '2oolkit 키 등록',
-      lead_keychain: '입력한 키는 이 컴퓨터의 macOS 키체인에만 저장됩니다. AI와의 대화나 외부 서버로는 보내지 않습니다.',
-      lead_dpapi: '입력한 키는 이 컴퓨터에만, 로그인한 Windows 계정으로 암호화해 저장됩니다. AI와의 대화나 외부 서버로는 보내지 않습니다.',
-      lead_file: '입력한 키는 이 컴퓨터에만, 본인만 읽을 수 있는 파일로 저장됩니다. AI와의 대화나 외부 서버로는 보내지 않습니다.',
-      exchange: '거래소', default_account: '기본 계정', new_account: '+ 새 계정 추가', new_account_title: '새 계정',
-      accounts: '등록된 계정', acct_ready: '사용 가능', acct_missing: '필수 항목 부족: {keys}', acct_items: '저장된 항목 {n}개',
-      edit: '수정', close: '닫기', delete_account: '삭제', cancel: '취소',
-      new_account_name: '새 계정 이름', new_account_hint: '예: sub1 (영문 소문자, 숫자, -, _)',
-      bad_account_name: '계정 이름은 영문 소문자나 숫자로 시작하고, 영문 소문자·숫자·-·_ 로 32자까지 쓸 수 있습니다.',
-      stored_replace: '새 값을 입력하면 교체됩니다',
-      locked: '터미널에서 바꿉니다: 2oolkit config set {id} {key}',
-      from_env: '환경변수 값이 우선 적용되고 있습니다',
-      chars: '{n}자', lines: '여러 줄 키 {n}줄',
-      docs: 'API 문서 ↗',
-      help_summary: '{name} 키 만드는 방법', help_manage: '{name}에서 키 만들기 ↗', help_guide: '공식 안내 ↗',
-      help_signup_q: '계정이 없다면', help_signup: '{name} 가입하기 ↗',
-      help_partner: '파트너 링크',
-      save: '저장', saving: '저장 중…', saved_ok: '저장했습니다: {keys}', cleared_ok: '지웠습니다: {keys}', nothing: '입력한 값이 없습니다.',
-      ready: '필수 항목이 모두 등록됐습니다. 아래 완료를 누른 뒤, 하던 곳(Claude 또는 터미널)으로 돌아가세요.', missing: '아직 없는 필수 항목: {keys}',
-      failed: '저장하지 못했습니다 — {key}: {message}',
-      remove_confirm: '{name}에 저장된 키를 모두 삭제할까요? 되돌릴 수 없습니다.', removed: '삭제했습니다.',
-      finish: '완료', finished: '완료했습니다. 이 창은 닫아도 됩니다.',
-      expires: '이 화면은 약 {n}분 뒤 만료됩니다.',
-      expired: '이 화면은 만료됐거나 이미 닫혔습니다. Claude에게 다시 “키 등록”이라고 말하거나, 터미널에서 2oolkit setup 을 실행해 주세요.',
-      error: '문제가 생겼습니다: {message}'
-    },
-    en: {
-      title: '2oolkit key registration',
-      lead_keychain: 'Keys you enter are stored only in the macOS Keychain of this computer. They are never sent to an AI conversation or to any server.',
-      lead_dpapi: 'Keys you enter are stored only on this computer, encrypted for the Windows account that is signed in. They are never sent to an AI conversation or to any server.',
-      lead_file: 'Keys you enter are stored only on this computer, in a file that only you can read. They are never sent to an AI conversation or to any server.',
-      exchange: 'Exchange', default_account: 'Default account', new_account: '+ Add another account', new_account_title: 'New account',
-      accounts: 'Registered accounts', acct_ready: 'ready', acct_missing: 'missing: {keys}', acct_items: 'stored settings: {n}',
-      edit: 'Edit', close: 'Close', delete_account: 'Delete', cancel: 'Cancel',
-      new_account_name: 'New account name', new_account_hint: 'e.g. sub1 (lowercase letters, digits, - and _)',
-      bad_account_name: 'An account name starts with a lowercase letter or digit and may use lowercase letters, digits, - and _ (up to 32 characters).',
-      stored_replace: 'Type a new value to replace it',
-      locked: 'Changed in a terminal: 2oolkit config set {id} {key}',
-      from_env: 'An environment variable currently overrides this',
-      chars: '{n} characters', lines: 'multi-line key, {n} lines',
-      docs: 'API docs ↗',
-      help_summary: '{name}: how to get a key', help_manage: 'Create the key at {name} ↗', help_guide: 'Official guide ↗',
-      help_signup_q: 'No account yet?', help_signup: 'Sign up at {name} ↗',
-      help_partner: 'partner link',
-      save: 'Save', saving: 'Saving…', saved_ok: 'Saved: {keys}', cleared_ok: 'Cleared: {keys}', nothing: 'Nothing was entered.',
-      ready: 'Every required item is registered. Press Done below, then go back to where you were (Claude or the terminal).', missing: 'Required items still missing: {keys}',
-      failed: 'Could not save — {key}: {message}',
-      remove_confirm: 'Delete every stored key of {name}? This cannot be undone.', removed: 'Deleted.',
-      finish: 'Done', finished: 'Done. You can close this window.',
-      expires: 'This page closes in about {n} min.',
-      expired: 'This page has expired or was already closed. Ask Claude to "register keys" again, or run 2oolkit setup in a terminal.',
-      error: 'Something went wrong: {message}'
-    }
+    title: '2oolkit key registration',
+    lead_keychain: 'Keys you enter are stored only in the macOS Keychain of this computer. They are never sent to an AI conversation or to any server.',
+    lead_dpapi: 'Keys you enter are stored only on this computer, encrypted for the Windows account that is signed in. They are never sent to an AI conversation or to any server.',
+    lead_file: 'Keys you enter are stored only on this computer, in a file that only you can read. They are never sent to an AI conversation or to any server.',
+    exchange: 'Exchange', default_account: 'Default account', new_account: '+ Add another account', new_account_title: 'New account',
+    accounts: 'Registered accounts', acct_ready: 'ready', acct_missing: 'missing: {keys}', acct_items: 'stored settings: {n}',
+    edit: 'Edit', close: 'Close', delete_account: 'Delete', cancel: 'Cancel',
+    new_account_name: 'New account name', new_account_hint: 'e.g. sub1 (lowercase letters, digits, - and _)',
+    bad_account_name: 'An account name starts with a lowercase letter or digit and may use lowercase letters, digits, - and _ (up to 32 characters).',
+    stored_replace: 'Type a new value to replace it',
+    locked: 'Changed in a terminal: 2oolkit config set {id} {key}',
+    from_env: 'An environment variable currently overrides this',
+    chars: '{n} characters', lines: 'multi-line key, {n} lines',
+    docs: 'API docs ↗',
+    help_summary: '{name}: how to get a key', help_manage: 'Create the key at {name} ↗', help_guide: 'Official guide ↗',
+    help_signup_q: 'No account yet?', help_signup: 'Sign up at {name} ↗',
+    help_partner: 'partner link',
+    save: 'Save', saving: 'Saving…', saved_ok: 'Saved: {keys}', cleared_ok: 'Cleared: {keys}', nothing: 'Nothing was entered.',
+    ready: 'Every required item is registered. Press Done below, then go back to where you were (Claude or the terminal).', missing: 'Required items still missing: {keys}',
+    failed: 'Could not save — {key}: {message}',
+    remove_confirm: 'Delete every stored key of {name}? This cannot be undone.', removed: 'Deleted.',
+    finish: 'Done', finished: 'Done. You can close this window.',
+    expires: 'This page closes in about {n} min.',
+    expired: 'This page has expired or was already closed. Ask Claude to "register keys" again, or run 2oolkit setup in a terminal.',
+    error: 'Something went wrong: {message}'
   };
-  var lang = String(navigator.language || 'en').toLowerCase().indexOf('ko') === 0 ? 'ko' : 'en';
-  document.documentElement.lang = lang;
   function t(key, vars) {
-    var s = TEXT[lang][key] || TEXT.en[key] || key;
+    var s = TEXT[key] || key;
     Object.keys(vars || {}).forEach(function (k) { s = s.split('{' + k + '}').join(String(vars[k])); });
     return s;
   }
@@ -519,8 +489,8 @@ button:disabled { opacity:.55; cursor:default; }
   // that still needs a key, one quiet line under the fields; for an account that has its keys, nothing.
   function renderHelp(x) {
     var help = x.help || {};
-    var steps = (help.steps && (help.steps[lang] || help.steps.en)) || [];
-    var guide = help.guide && (help.guide[lang] || help.guide.en || help.guide.ko);
+    var steps = help.steps || [];
+    var guide = help.guide;
     var first = storedProfiles(x).length === 0;
     var box = $('help');
     box.classList.toggle('hidden', !(help.manage || guide || steps.length || (x.docs && x.docs[0])) || !keysWanted(x));

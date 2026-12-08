@@ -10,7 +10,7 @@ import { RELEASE_REPO, UPDATE_CHECK_EVERY_MS, fetchLatestVersion, installationOf
  */
 const tty = { isTTY: true };
 const INSTALLED = '/opt/2oolkit/app/2oolkit.cjs'; // what the install scripts set up
-const NOTE = (latest: string) => [`2oolkit ${latest} is out — this is 0.1.5 (새 버전이 나왔습니다). To update:`, '  2oolkit update'];
+const NOTE = (latest: string) => [`2oolkit ${latest} is out — this is 0.1.5. To update:`, '  2oolkit update'];
 
 let dir: string;
 let clock: number;

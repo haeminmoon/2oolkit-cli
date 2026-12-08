@@ -27,26 +27,29 @@ const OWN_HOSTS: Record<string, RegExp> = {
   variational: /(^|\.)variational\.io$/,
 };
 
-const addresses = (help: KeyHelp): string[] => [help.signup?.url, help.manage, help.guide?.ko, help.guide?.en].filter((a): a is string => typeof a === 'string');
+const addresses = (help: KeyHelp): string[] => [help.signup?.url, help.manage, help.guide].filter((a): a is string => typeof a === 'string');
+
+/** Exchanges whose own site has Korean menus only: a step names the button as the site shows it. */
+const KOREAN_SITE = new Set(['upbit', 'bithumb', 'kiwoom', 'toss']);
 
 describe('how to get a key, per exchange', () => {
-  it('every exchange says where the key is made or how, with steps in Korean and English', () => {
+  it('every exchange says where the key is made or how, with steps in English (the product speaks English only)', () => {
     expect(Object.keys(OWN_HOSTS).sort()).toEqual(EXCHANGES.map((ex) => ex.id).sort());
     for (const ex of EXCHANGES) {
       const help = ex.keyHelp;
       expect(help, ex.id).toBeDefined();
-      expect(help!.manage ?? help!.guide?.ko ?? help!.guide?.en, `${ex.id}: a key page or a guide`).toBeTypeOf('string');
+      expect(help!.manage ?? help!.guide, `${ex.id}: a key page or a guide`).toBeTypeOf('string');
       expect(help!.signup?.url, `${ex.id}: where to sign up`).toBeTypeOf('string');
-      const { ko, en } = help!.steps ?? { ko: [], en: [] };
-      expect(ko.length, `${ex.id}: steps`).toBeGreaterThanOrEqual(2);
-      expect(ko.length, `${ex.id}: steps`).toBeLessThanOrEqual(6);
-      expect(en.length, `${ex.id}: the same steps in both languages`).toBe(ko.length);
-      for (const step of [...ko, ...en]) {
+      const steps = help!.steps ?? [];
+      expect(steps.length, `${ex.id}: steps`).toBeGreaterThanOrEqual(2);
+      expect(steps.length, `${ex.id}: steps`).toBeLessThanOrEqual(6);
+      for (const step of steps) {
         expect(step.length, `${ex.id}: "${step}"`).toBeLessThanOrEqual(100);
         expect(step, ex.id).not.toMatch(/&[a-z]+;|[<>`]|\s{2,}|^\s|\s$/); // plain text: it is shown as it is
+        expect(step.replace(/\([^)]*\)|[가-힣·]+/g, ''), `${ex.id}: English`).toMatch(/[A-Za-z]{3}/);
+        // Korean only where it names a button of a site that has Korean menus only
+        if (!KOREAN_SITE.has(ex.id)) expect(step, `${ex.id}: English only`).not.toMatch(/[가-힣]/);
       }
-      for (const step of ko) expect(step, `${ex.id}: Korean`).toMatch(/[가-힣]/);
-      for (const step of en) expect(step.replace(/\([^)]*\)|[가-힣·]+/g, ''), `${ex.id}: English`).toMatch(/[A-Za-z]{3}/);
     }
   });
 
@@ -76,7 +79,7 @@ describe('how to get a key, per exchange', () => {
     for (const code of codes) expect(code.length, code).toBeGreaterThanOrEqual(6);
     for (const ex of EXCHANGES) {
       const help = ex.keyHelp!;
-      const unmarked = [help.signup?.partner ? undefined : help.signup?.url, help.manage, help.guide?.ko, help.guide?.en].filter((a): a is string => typeof a === 'string');
+      const unmarked = [help.signup?.partner ? undefined : help.signup?.url, help.manage, help.guide].filter((a): a is string => typeof a === 'string');
       for (const address of unmarked) {
         const url = new URL(address);
         expect(url.search, `${ex.id}: ${address}`).toBe('');
@@ -89,8 +92,9 @@ describe('how to get a key, per exchange', () => {
 
   it('the page gets all of it, and only plain https addresses', () => {
     for (const info of describeExchanges(EXCHANGES)) expect(info.help, info.id).toEqual(EXCHANGES.find((ex) => ex.id === info.id)!.keyHelp);
-    const odd: KeyHelp = { signup: { url: 'javascript:alert(1)', partner: true }, manage: 'http://example.com/keys', guide: { ko: 'https://example.com/a b', en: 'https://example.com/guide' }, steps: { ko: ['하나'], en: ['one'] } };
-    expect(pageHelp(odd)).toEqual({ guide: { en: 'https://example.com/guide' }, steps: { ko: ['하나'], en: ['one'] } });
+    const odd: KeyHelp = { signup: { url: 'javascript:alert(1)', partner: true }, manage: 'http://example.com/keys', guide: 'https://example.com/a b', steps: ['one'] };
+    expect(pageHelp(odd)).toEqual({ steps: ['one'] });
+    expect(pageHelp({ guide: 'https://example.com/guide' })).toEqual({ guide: 'https://example.com/guide' });
     expect(pageHelp(undefined)).toBeUndefined();
     expect(pageHelp({})).toBeUndefined();
   });

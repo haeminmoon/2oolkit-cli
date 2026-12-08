@@ -43,9 +43,10 @@ export interface KeyHelp {
   signup?: { url: string; partner?: boolean };
   /** The page of the exchange where a signed-in person creates the key. */
   manage?: string;
-  /** The exchange's own article on creating the key, in the languages it exists in. */
-  guide?: { ko?: string; en?: string };
-  steps?: { ko: string[]; en: string[] };
+  /** The exchange's own article on creating the key: the English one where there is one. */
+  guide?: string;
+  /** What to do there, in English: the product speaks English only (owner, 2026-12-08). */
+  steps?: string[];
 }
 
 /** What every exchange folder exports as `exchange` from its index.ts. */

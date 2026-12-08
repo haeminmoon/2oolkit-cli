@@ -17,13 +17,12 @@ export function pageHelp(help: KeyHelp | undefined): KeyHelp | undefined {
   if (!help) return undefined;
   const signup = httpsOnly(help.signup?.url);
   const manage = httpsOnly(help.manage);
-  const ko = httpsOnly(help.guide?.ko);
-  const en = httpsOnly(help.guide?.en);
+  const guide = httpsOnly(help.guide);
   const out: KeyHelp = {
     ...(signup ? { signup: { url: signup, ...(help.signup?.partner ? { partner: true } : {}) } } : {}),
     ...(manage ? { manage } : {}),
-    ...(ko || en ? { guide: { ...(ko ? { ko } : {}), ...(en ? { en } : {}) } } : {}),
-    ...(help.steps?.ko.length && help.steps.en.length ? { steps: { ko: [...help.steps.ko], en: [...help.steps.en] } } : {}),
+    ...(guide ? { guide } : {}),
+    ...(help.steps?.length ? { steps: [...help.steps] } : {}),
   };
   return Object.keys(out).length ? out : undefined;
 }

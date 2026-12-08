@@ -144,7 +144,7 @@ describe('the bot settings page, on the server side', () => {
     for (const name of ['OKX_DEMO', 'LIGHTER_TESTNET', 'BYBIT_ENV']) expect(() => save({ name: 'e1', create: true, strategy: 'DEMO_GRID', accounts: {}, settings: { [name]: 'true' } }), name).toThrow(/which environment an account is for|comes from the account/);
   });
 
-  it('is one page with no backtick, no inline handler and every text in both languages', () => {
+  it('is one page with no backtick, no inline handler and every text in English (no other language)', () => {
     const page = renderBotPage('NONCE123');
     expect(page.match(/nonce="NONCE123"/g)).toHaveLength(2);
     expect(page).not.toContain('`');
@@ -154,14 +154,17 @@ describe('the bot settings page, on the server side', () => {
     expect(page).not.toMatch(/\b(src|href|action)\s*=\s*["']?(https?:)?\/\//i);
     const script = /<script nonce="NONCE123">([\s\S]*?)<\/script>/.exec(page)![1];
     expect(() => new Function(script)).not.toThrow();
-    const keys = (lang: string) => [...new RegExp(`${lang}: \\{([\\s\\S]*?)\\n    \\}`).exec(script)![1].matchAll(/(?:^|[,{\s])([a-z_]+): '/g)].map((m) => m[1]).sort();
-    expect(keys('ko')).toEqual(keys('en'));
-    expect(keys('ko').length).toBeGreaterThan(40);
+    // English only (owner, 2026-12-08): not a word of Korean, and no choice by the browser's language
+    expect(page).not.toMatch(/[\uac00-\ud7a3]/);
+    expect(script).not.toMatch(/navigator\.language/);
+    const texts = /var TEXT = \{([\s\S]*?)\n {2}\};/.exec(script)![1];
+    const keys = () => [...texts.matchAll(/(?:^|[,{\s])([a-z_]+): '/g)].map((m) => m[1]).sort();
+    expect(keys().length).toBeGreaterThan(40);
     // every text the script asks for exists
     for (const used of new Set([...script.matchAll(/\bt\('([a-z_]+)'/g)].map((m) => m[1]))) {
       if (used.endsWith('_')) continue; // a name that is put together: the state of a bot
-      expect(keys('en'), used).toContain(used);
+      expect(keys(), used).toContain(used);
     }
-    for (const state of ['running', 'stopped', 'exited', 'new']) expect(keys('en')).toContain(`state_${state}`);
+    for (const state of ['running', 'stopped', 'exited', 'new']) expect(keys()).toContain(`state_${state}`);
   });
 });

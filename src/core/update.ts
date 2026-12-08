@@ -203,7 +203,7 @@ export function startUpdateCheck(options: UpdateCheckOptions): UpdateCheck {
     notice(): string[] {
       const latest = readCache(file)?.latest;
       if (!latest || !newerVersion(options.version, latest)) return [];
-      return [`2oolkit ${latest} is out — this is ${options.version} (새 버전이 나왔습니다). To update:`, `  ${command}`];
+      return [`2oolkit ${latest} is out — this is ${options.version}. To update:`, `  ${command}`];
     },
   };
 }

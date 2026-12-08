@@ -178,9 +178,9 @@ describe.skipIf(!enabled)('key registration page in headless Chrome', () => {
     expect(shown).toMatchObject({
       shown: true,
       open: true, // nothing is registered yet
-      steps: okx.steps!.en,
+      steps: okx.steps,
       manage: { href: okx.manage, text: 'Create the key at OKX ↗', target: '_blank', rel: 'noopener noreferrer' },
-      guide: { href: okx.guide!.en, text: 'Official guide ↗' },
+      guide: { href: okx.guide, text: 'Official guide ↗' },
       // where to sign up sits next to the exchange, with its two-word tag; the box is about the key only
       signup: { href: okx.signup!.url, text: 'Sign up at OKX ↗' },
       partner: 'partner link',
@@ -196,7 +196,7 @@ describe.skipIf(!enabled)('key registration page in headless Chrome', () => {
     expect(await evaluate(`[!!document.querySelector('.tip'), document.getElementById('signup-row').parentElement.className, document.getElementById('help').contains(document.getElementById('help-signup'))]`)).toEqual([false, 'head', false]);
     // an exchange whose sign-up link is its own: no partner note
     const upbit = EXCHANGES.find((ex) => ex.id === 'upbit')!.keyHelp!;
-    expect(await pick('upbit')).toMatchObject({ steps: upbit.steps!.en, guide: { href: upbit.guide!.ko }, signup: { href: new URL(upbit.signup!.url).href }, partner: null });
+    expect(await pick('upbit')).toMatchObject({ steps: upbit.steps, guide: { href: upbit.guide }, signup: { href: new URL(upbit.signup!.url).href }, partner: null });
     await pick('okx');
   });
 
@@ -398,15 +398,17 @@ describe.skipIf(!enabled)('key registration page in headless Chrome', () => {
     expect([await accounts(), await editor()]).toEqual([[], 'below the list']);
   });
 
-  it('survives a reload (token kept for the tab), speaks Korean, and closes on Done', async () => {
+  it('survives a reload (token kept for the tab), speaks English in a Korean browser too, and closes on Done', async () => {
     await setLanguage('ko-KR');
     await send('Page.reload');
-    await waitFor(`document.readyState === 'complete' && !document.getElementById('app').classList.contains('hidden') && document.getElementById('save').textContent === '저장'`, 'the reloaded page');
-    expect(await evaluate('document.title')).toBe('2oolkit 키 등록');
-    expect(await evaluate('document.documentElement.lang')).toBe('ko');
+    await waitFor(`document.readyState === 'complete' && !document.getElementById('app').classList.contains('hidden') && document.getElementById('save').textContent === 'Save'`, 'the reloaded page');
+    expect(await evaluate('document.title')).toBe('2oolkit key registration');
+    expect(await evaluate('document.documentElement.lang')).toBe('en');
+    // the product speaks English only (owner, 2026-12-08): not a word of Korean in the page, whatever the browser's language
+    expect(await evaluate(`/[\\uac00-\\ud7a3]/.test(document.documentElement.outerHTML)`)).toBe(false);
     await evaluate(`document.getElementById('finish').click()`);
     await waitFor(`!document.getElementById('final').classList.contains('hidden')`, 'the closing message');
-    expect(await evaluate(`[document.getElementById('final').textContent, document.getElementById('app').classList.contains('hidden')]`)).toEqual(['완료했습니다. 이 창은 닫아도 됩니다.', true]);
+    expect(await evaluate(`[document.getElementById('final').textContent, document.getElementById('app').classList.contains('hidden')]`)).toEqual(['Done. You can close this window.', true]);
     expect((await session.done).reason).toBe('finished');
     expect(await evaluate(`sessionStorage.getItem('2oolkit-setup')`)).toBe(null);
   });
@@ -415,7 +417,7 @@ describe.skipIf(!enabled)('key registration page in headless Chrome', () => {
     const next = await startSetupSession({ modules: EXCHANGES, version: '0.0.0-test' });
     try {
       await openPage(`http://127.0.0.1:${next.port}/`);
-      expect(await evaluate(`[document.getElementById('app').classList.contains('hidden'), document.getElementById('final').textContent.slice(0, 12)]`)).toEqual([true, '이 화면은 만료됐거나 ']);
+      expect(await evaluate(`[document.getElementById('app').classList.contains('hidden'), document.getElementById('final').textContent.slice(0, 12)]`)).toEqual([true, 'This page ha']);
       await openPage(`http://127.0.0.1:${next.port}/#${'x'.repeat(43)}`);
       await waitFor(`!document.getElementById('final').classList.contains('hidden')`, 'the expired message');
       expect(await evaluate(`document.getElementById('app').classList.contains('hidden')`)).toBe(true);

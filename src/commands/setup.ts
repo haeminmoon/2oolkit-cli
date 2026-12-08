@@ -68,7 +68,7 @@ export function keySetupOffer(version: string, deps: KeySetupOfferDeps = {}): Mi
     const say = deps.say ?? ((line: string) => console.error(line));
     const profile = missing.profile ?? DEFAULT_PROFILE;
     const who = profile === DEFAULT_PROFILE ? missing.exchange : `${missing.exchange} (account ${profile})`;
-    const answer = await (deps.ask ?? askLine)(`${who} needs keys that are not registered yet (${missing.missing.join(', ')}). Open the key registration page in your browser now? (키 등록 페이지를 열까요?) [Y/n] `);
+    const answer = await (deps.ask ?? askLine)(`${who} needs keys that are not registered yet (${missing.missing.join(', ')}). Open the key registration page in your browser now? [Y/n] `);
     const said = answer?.trim().toLowerCase();
     if (said !== '' && said !== 'y' && said !== 'yes') return 'declined';
     const session = await (deps.start ?? startSetupSession)({ modules: EXCHANGES, version, exchange: missing.exchange, profile, idleMs: DEFAULT_IDLE_MS });

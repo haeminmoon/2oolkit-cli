@@ -73,7 +73,7 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
 | `index.ts` | exports `exchange: ExchangeModule` plus the client class(es) and public types |
 | `client.ts` | API client. **No commander, no console, no process.env** — bots import it as a library |
 | `credentials.ts` | `CredentialSpec[]` (env vars named `<EXCHANGE>_<KEY>`; `label` where the exchange's own key page has another word for the setting) |
-| `key-help.ts` | `KEY_HELP: KeyHelp` — where a person signs up, where the key is made, the exchange's own guide, and the steps there (Korean and English) |
+| `key-help.ts` | `KEY_HELP: KeyHelp` — where a person signs up, where the key is made, the exchange's own guide, and the steps there (in English) |
 | `commands.ts` | CLI groups built with `readCommand` / `writeCommand` / `action` |
 | `signing.ts`, `types.ts`, `constants.ts` | as needed |
 | `__tests__/*.test.ts` | offline unit tests + `describe.skipIf(!process.env.LIVE)` live public tests |
@@ -171,7 +171,9 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   Windows, since a command line is visible to other users) — never to a log, and never into an MCP tool result.
   `--no-open` prints it for the person at the terminal. Tests never open a browser (`VITEST`, `TOOLKIT_NO_BROWSER=1`).
 - `page.ts` is one raw string: no backtick or `${` inside, no inline handlers, DOM built with `textContent` (never
-  `innerHTML`), every text in Korean and English (`page.test.ts`). After changing the page run
+  `innerHTML`), every text in English and in English only — whatever the browser's language, no Korean in a page
+  (owner, 2026-12-08: the product speaks English; `page.test.ts`, the bot page's `forms.test.ts`, and a step of
+  `KeyHelp` names a Korean button only for an exchange whose site has Korean menus only). After changing the page run
   `LIVE_BROWSER=1 npx vitest run src/setup/__tests__/browser-live.test.ts` — headless Chrome driven over the DevTools
   protocol with `ws`, no browser-automation dependency.
 - For the exchange that is selected the page says how to get the key (`KeyHelp` of the module, `renderHelp` in
