@@ -62,8 +62,8 @@ export function decimalsOf(unit: string): number {
 /**
  * Effective initial margin fraction = max(1/leverage, initialMarginFraction, offHoursInitialMarginFraction).
  *
- * Production note: stocks/indices raise the margin fraction outside regular trading hours and
- * apply it to positions already open (QQQ: 4% RTH / 6% off-hours — a 25x entry got 6%). Size against the
+ * Production observation: stocks/indices raise the margin fraction outside regular trading hours and
+ * apply it to positions already open (an index market: 4% in regular hours, 6% off-hours). Size against the
  * maximum of the three regardless of the current session. Missing/invalid fractions are ignored.
  */
 export function effectiveMarginFraction(

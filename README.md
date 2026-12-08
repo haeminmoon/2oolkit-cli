@@ -1,10 +1,28 @@
 # @2oolkit/cli
 
 A trading toolkit: one CLI, one library and an MCP server for your exchange and brokerage accounts — market data,
-orders, positions and trading bots.
+orders, positions and trading bots. Ask your AI assistant to check markets, place orders and run bots: 2oolkit never
+shows it your API keys.
 
 Supported: Hyperliquid, Lighter, GRVT, Pacifica, Backpack, Flipster, QFEX, Arcus, Variational, OKX, Bybit, Binance,
 Upbit, Bithumb, Kiwoom Securities, Toss Securities.
+
+## Your keys never reach the AI
+
+- **You type keys into a page in your own browser**, served by 2oolkit on your computer for a few minutes — never
+  into the chat. The AI can only ask for that page to be opened.
+- **No AI tool of 2oolkit takes or returns a key.** What 2oolkit shows an AI — command output, errors, a bot's log —
+  goes through a filter that masks keys first.
+- **Keys stay on your computer**, in the operating system's secret store (macOS Keychain, Windows data protection;
+  on Linux a file only you can read). They sign requests to the exchange, and a bot gets them only in its own
+  process's environment. There is no 2oolkit server.
+- **Nothing is sent without you.** An order or a bot start needs your approval in a dialog the AI cannot answer.
+  Withdrawals, transfers and key management cannot be reached through the AI at all.
+- **Open source**, and each of these protections has a test.
+
+One limit, plainly: an AI tool that you also let run shell commands on your computer can run any program you can,
+including the one that reads your keychain. 2oolkit never hands it a key; keep that tool's approval for shell
+commands on.
 
 ## Install
 

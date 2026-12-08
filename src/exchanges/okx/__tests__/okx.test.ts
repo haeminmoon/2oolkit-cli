@@ -263,7 +263,7 @@ describe('okx conversions (fixed vectors)', () => {
     expect(u.roundPriceToTick(BTC, '59445.17')).toBe('59445.2');
     expect(u.roundPriceToTick(PEPE, 0.00000351537)).toBe('0.0000035154');
     expect(() => u.roundPriceToTick(DOGE, 0)).toThrow('Invalid price');
-    // 0.05821 × 1.01 = 0.0587921 → floor 0.05879 (matches a 2026-11-30 production order)
+    // 0.05821 × 1.01 = 0.0587921 → floor 0.05879
     expect(u.slippageLimitPrice(DOGE, 'buy', 0.05821, 1)).toBe('0.05879');
     expect(u.slippageLimitPrice(DOGE, 'sell', 0.0582, 1)).toBe('0.05762');
     expect(u.slippageLimitPrice(DOGE, 'buy', 0.05, 50)).toBe('0.055'); // clamped to 10%

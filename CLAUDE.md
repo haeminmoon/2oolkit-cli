@@ -32,7 +32,7 @@ src/
 ├── setup/                 key registration page: session.ts (127.0.0.1 server + token), page.ts (the one self-contained page),
 │                          forms.ts (what is shown and stored), browser.ts (open the default browser), launcher.ts (one page at a time),
 │                          peer.ts (Linux: whose connection it is)
-├── mcp/                   MCP server over stdio (no SDK): server.ts (JSON-RPC), tools.ts (5 tools), bot-tools.ts (3 bot tools),
+├── mcp/                   MCP server over stdio (no SDK): server.ts (JSON-RPC), tools.ts (6 tools), bot-tools.ts (3 bot tools),
 │                          catalog.ts (command tree → access policy), argv.ts (validated input → argv), runner.ts (one child
 │                          process per command)
 ├── core/
@@ -154,7 +154,7 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
 - `2oolkit setup` and the MCP tool `open_key_setup` show the same page: a short-lived HTTP server on 127.0.0.1 (random
   port) that stores what the user types through `setConfigValue`. It can add, replace and delete credentials and never
   returns one: a long secret is reported by its first and last four characters (`secretEnds`, a third of it at
-  most; owner 2026-12-08, to tell keys apart), a passphrase, a phrase of words, an address, a short secret or a PEM
+  most, so that keys can be told apart), a passphrase, a phrase of words, an address, a short secret or a PEM
   block as present/absent, a key id through `maskId`, only plain settings in full (`forms.ts`). A secret whose name
   rules out its ends (`mayShowEnds`) is not even read, and a page that opens reads the store anew
   (`forgetCachedSecrets`: the MCP server lives long). Keep it that way — no endpoint that reads a secret back, and
@@ -179,9 +179,8 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   missing. Addresses reach the page only as plain `https` (`pageHelp`), must be on the exchange's own hosts
   (`key-help.test.ts`) and were read on the exchange's site, not written from memory; a step that could not be
   confirmed there stays general. A sign-up link that is 2oolkit's partner link carries `partner: true`: the page puts
-  a short tag next to it ("partner link" — the owner wanted no sentence there) and the README says in one sentence
-  what that means — and lists no link (owner, 2026-12-08: no referral link in the README, and no Korean in it;
-  `fee-disclosure.test.ts`).
+  a short tag next to it ("partner link", no sentence) and the README says in one sentence what that means and
+  lists no link; the README has no Korean either (owner's decision, 2026-12-08; `fee-disclosure.test.ts`).
 - Keys that are missing when a command needs them (`MissingCredentialsError`): a person at a terminal is asked and
   shown this page on that exchange and account, and the command they typed then goes on (`keySetupOffer`, set by the
   CLI entry only; never for `--json`, a pipe, an AI tool's child process, CI or a test); an AI tool is told to offer
@@ -212,13 +211,13 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   something is to be entered (`pickProfile`): nothing is registered for the exchange yet, or the account the page
   was opened for lacks a required item (or cannot be told to be complete: an exchange without a required setting).
   A complete save closes it again. The help box is open only for the first account of an exchange, and is not there
-  at all for an account whose keys are in (`keysWanted`; owner, 2026-12-08). An exchange with keys is marked in the
+  at all for an account whose keys are in (`keysWanted`). An exchange with keys is marked in the
   picker with a mark that is green by itself (an option takes no colour of the page).
 - What is on the screen belongs to one exchange (`shown`): the moment another one is picked, list and fields are
   taken away until its answer is there, and Save and each row's Delete refuse to act for any exchange but the one
   they were drawn for — keys typed for one exchange must never be stored under another whose settings have the same
   names (`browser-live.test.ts` holds the answer back and presses the old buttons).
-- One thing is said once on the page, each in its place (owner, 2026-12-07: compact, clean, nothing twice):
+- One thing is said once on the page, each in its place (owner's decision, 2026-12-07):
   where to sign up sits next to the exchange picker and only while no account is registered there; the how-to box
   holds the steps, one button to the exchange's key page and its guide and the developer documentation as small
   links — open and first for a first account, one quiet line under the fields of another account that still lacks a key, and
@@ -233,8 +232,8 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   (`Emulation.setEmulatedMedia`, `Page.captureScreenshot`) against `2oolkit setup <exchange> --no-open`.
 - An account that is opened looks loaded (`storedPicture`): a key identifier by its ends, a long secret by its ends
   with dots between (`abcd••••••••wxyz`), a passphrase or a short secret as dots. It is a
-  picture in the input's placeholder — never in its value — and the page still gets no stored secret (owner asked
-  for the keys to be loaded for editing; the stored values are not read back, by the rule above). A key field is
+  picture in the input's placeholder — never in its value — and the page still gets no stored secret (the
+  stored values are not read back, by the rule above). A key field is
   sent only once an input or a paste was seen in it (`entered`): a value a fill-in tool put there in silence looks
   like the picture beside it and must not replace the stored key. `applySave` refuses, before anything is written, a
   key made of the picture's characters or of what the terminal prints for a masked value.
@@ -262,8 +261,8 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   go only into a variable named after its own exchange, a secret only into one whose name says it is one, and never
   into the variable of another setting of the exchange (the secret key as `OKX_API_KEY`). Which keys of an account
   the program gets is in every start preview (`keys` per account) and in the page's start question.
-- A catalog is optional (user decision, 2026-12-06: the program is installed alone and the person says which bot to
-  run, as they did with a `setting.env` by hand). Without one (`BotCatalog.absent`) a strategy is its name plus the
+- A catalog is optional (owner's decision, 2026-12-06: the program is installed alone and the person says which bot
+  to run). Without one (`BotCatalog.absent`) a strategy is its name plus the
   accounts that were named (`strategyWithoutCatalog`), and its keys go into the variables the runtime reads for that
   exchange — `RUNTIME_ACCOUNT` in `catalog.ts`, the same for every strategy (`_A` / `_B` for two accounts of one
   exchange, one environment setting for both). The table is what bot programs up to 1.2.2 read (OKX and Lighter came
@@ -272,8 +271,8 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   for a demo or test environment is refused rather than run on the real one. No account is ever filled in, settings are passed on as given under
   the same refusals (reserved, account variables, secret-looking names), and `bot create --settings-file` takes a
   `setting.env` without its keys (`settingsFromFile`). A new exchange in the runtime is one entry in that table.
-- Where the list comes from (owner, 2026-12-07: "봇이 자기소개를 하는게 가장 좋을것 같아. 그래야 의존성이 떨어지잖아?
-  cli의 역할은 단순하게 봇을 편하게 사용할수있게끔 하는거야"): the bot program itself. It makes the list from its own
+- Where the list comes from (owner's decision, 2026-12-07: the bot describes itself, so the CLI depends on it less;
+  the CLI only makes the bot easy to use): the bot program itself. It makes the list from its own
   setting samples when it is built and prints it when started with `--describe-strategies`, before it reads a setting
   file, updates itself or opens a connection. `ensureDescribed` (`bot/describe.ts`) asks the installed program —
   after an install, before a command plans with the list, when the bot page is opened — through a link in an empty
@@ -303,7 +302,7 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   profile is resolved and its values go into the environment of that one process — not into `setting.env`, `bot.json`,
   `run.json` or anything printed. The process gets `baseEnvironment()` (a short pass-through list), not this process's
   environment.
-- Logs (`log-writer.ts`, owner 2026-12-08: one file per day, a week kept): a bot's output goes through a pipe to a
+- Logs (`log-writer.ts`: one file per day, a week kept): a bot's output goes through a pipe to a
   small program of its own (`LOG_WRITER`, this Node.js with `-e`, detached, with no key in its environment) that puts
   the time in front of each line, writes `logs/<YYYY-MM-DD>.log` by the computer's date, marks each start and the end
   of the output, removes files older than `KEEP_DAYS`, keeps at most `DAY_LIMIT_BYTES` of a day (its own start and
@@ -346,7 +345,7 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   file was written for) — the value of a key line never leaves the text box, which is emptied at once
   (`bot-page-live.test.ts` records every request body). A change sends the bot's whole accounts and settings, so
   what is no longer listed is removed.
-- The page is guided where the bot program came with a list of its strategies (owner, 2026-12-07: most people do
+- The page is guided where the bot program came with a list of its strategies (most people do
   not know the settings): the strategy is chosen from the list, grouped by the exchanges it trades on; the account
   rows are that strategy's slots and nothing else, each offering the accounts of its own exchange; the settings its
   sample names are fields with what they mean (`StrategyOption` in `forms.ts` — what the page is told of a strategy
@@ -358,7 +357,7 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   (`suggestBotName`) when the page creates a bot; the label is what the person calls it (`label` in `bot.json`,
   `isBotLabel`: up to 60 characters of plain text; `--label` in `bot create|copy|set`). Nothing but showing it is
   done with a label.
-- How the page asks for a value (owner, 2026-12-07: "값을 적는게 애매하다면 체크박스나 드롭다운"): a switch for
+- How the page asks for a value: a switch for
   on/off (one whose default is not known says so rather than "off"), buttons for up to four short choices, a list for
   more, a number field with its unit, one chip per value for a list (numbers as numbers; a symbol typed in small
   letters in capitals, one in mixed case such as `kPEPE` as typed, each once), two fields for a list of two, written
@@ -371,10 +370,9 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   bottom of the screen) and the first one in view; what the server still refuses comes back with the names it is
   about (`BotInputError.fields`) and is marked the same way. A bot that runs is edited under a line that says how a
   change reaches it, with the setting's `change` note and the account note. After a save the bot's monitor opens.
-- The page starts and stops a bot (owner, 2026-12-07 — until then starting stayed with `--yes` and the approval
-  dialog of `run_bot`), but only where whoever opened it could start a bot anyway (`allowControl`): `bot setup` at a
-  terminal, or an MCP server started with `--allow-write`. A read-only server's page shows bots, makes them and
-  changes stopped ones; its routes for start and stop answer 404 and it does not change a running bot (that changes
+- The page starts and stops a bot (owner's decision, 2026-12-07), but only where whoever opened it could start a
+  bot anyway (`allowControl`): `bot setup` at a terminal, or an MCP server started with `--allow-write`. A
+  read-only server's page shows bots, makes them and changes stopped ones; its routes for start and stop answer 404 and it does not change a running bot (that changes
   what it trades at its next checkpoint) — a model that drives a browser could otherwise press the button. Starts and
   stops from a page the MCP server opened are written to its audit log (`onControl`; nothing is done when the
   `execute` line cannot be written).
@@ -428,8 +426,8 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   which the bot program is told an account's environment — that comes from the account. In the page a value that
   runs over several lines or is a PEM block is a key whatever its name says, and only names that look like setting
   names are asked about; text that was pasted is emptied on apply, on save, on close and when the page ends.
-- Without a browser the same reading and writing is done in the terminal (owner, 2026-12-07: it has to be as smooth
-  on a server): `bot settings <name>` prints the settings as the text of a setting file, `bot edit <name>` opens that
+- Without a browser the same reading and writing is done in the terminal (as smooth
+  on a server as with a browser): `bot settings <name>` prints the settings as the text of a setting file, `bot edit <name>` opens that
   text in `$VISUAL` / `$EDITOR` and applies it on close (a terminal is required; the file is in the bot's own folder
   and removed afterwards; the file path is an argument of the editor, never part of the command text),
   `bot set --settings-file` takes such a text as the whole of the settings, `bot copy` makes a second bot. All of
@@ -500,7 +498,7 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   each short enough to read before running, and wrapped in one function called on the last line.
 - The program has no `--version` option of its own in the command tree (`main` in `index.ts` answers `2oolkit
   --version`): commander takes a parent's option also after a subcommand, so a subcommand that reuses a parent's flag
-  never sees it (`bot install --version <x>` once printed the CLI's version). `cli-structure.test.ts` fails when any
+  never sees it. `cli-structure.test.ts` fails when any
   command reuses a flag of a command above it. A command that starts this CLI again passes each option and its value
   as one argument (`--name=value`).
 - "A newer version is out" (`core/update.ts`, called by `main` only): a note on stderr after every command for as
@@ -526,8 +524,8 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   in one file, licenses of what is compiled in at its end), `2oolkit-cli.tgz` (the npm package) and `SHA256SUMS`. The
   tag must equal the version in `package.json`. Nobody uploads a release file by hand.
 - The install scripts run for real on Linux, macOS and Windows in `test.yml` (machine's Node, own Node, a tampered
-  download, Windows PowerShell 5.1 and PowerShell 7). There is no Claude Desktop extension: it was removed in favour of
-  this path (user decision, 2026-12-06).
+  download, Windows PowerShell 5.1 and PowerShell 7). There is no Claude Desktop extension (owner's decision,
+  2026-12-06).
 
 ### Testing
 - `src/__tests__/setup-env.ts` runs before every test file: empty temp `TOOLKIT_HOME`, credential env vars and
@@ -562,7 +560,7 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   co-author and tagger addresses are GitHub no-reply addresses (`git config publishguard.allowedemail <regex>` widens
   it for one clone; the no-reply address of the assistant that co-writes here is allowed as a co-author). An address
   in a pushed commit stays public.
-- Node.js versions (user decision, 2026-12-06): only lines that still get security fixes. `engines` names the oldest
+- Node.js versions (owner's decision, 2026-12-06): only lines that still get security fixes. `engines` names the oldest
   one (22 today), the test matrix runs every supported line (22, 24, 26), the installers download the current LTS
   line for 2oolkit's own use (`NODE_LINE`). When a line reaches its end of life (nodejs.org release schedule) it
   leaves `engines`, the matrix and the build target together — no workaround is written for an unsupported line.
@@ -579,7 +577,7 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
 
 ### COVERAGE.md sections (every exchange)
 1. Endpoint tables: documented endpoint/channel → client method → CLI command → how verified.
-2. `## Not in the official docs`: every behaviour the docs do not back (production workaround, live probe
+2. `## Not in the official docs`: every behaviour the docs do not back (production observation, live probe
    finding, builder/referral defaults) with its source and why it is kept.
 3. `## Exchange-specific semantics`: symbol format, quantity units, market-order semantics, precision/tick rules,
    timestamps/nonces, rate limits, environments — what a caller must know that differs between exchanges.
@@ -587,7 +585,7 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
 5. `## Verification`: unit/live test counts, dry-run sweep result, signature probes.
 
 ## Decisions
-- No license or registration gates: the CLI never checks a 2oolkit license or referral registration.
+- No license, sign-up or referral checks of any kind.
 - Keys stay on the user's machine: the operating system's secret store where there is one (macOS Keychain, Windows
   data protection), otherwise the 0600 config file. No
   hosted service ever holds a user's keys, and nothing in the CLI prints a stored secret.
@@ -615,6 +613,6 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   (regenerate when ethers is upgraded). `npm audit` must stay at 0.
 
 ## Private notes
-Maintainer-only notes live in `CLAUDE.local.md` and `private/` (both gitignored). Committed files describe behaviour
-only; provenance, migration notes, the verification record and the roadmap stay private.
-- Never read credential files (`.env`, `*.env`, key JSON files, `~/.2oolkit`, `~/.<id>-cli`).
+Maintainer-only notes live in `CLAUDE.local.md` and `private/` (both gitignored); committed files describe behaviour
+only.
+- Never read credential files (`.env`, `*.env`, key JSON files, `~/.2oolkit`).

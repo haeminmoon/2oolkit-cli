@@ -4,31 +4,31 @@
 import crypto from 'crypto';
 
 /**
- * Lighter(zkLighter) 서명용 암호 프리미티브 — 순수 TypeScript(BigInt) 구현.
+ * Cryptographic primitives for Lighter (zkLighter) signing, in pure TypeScript (BigInt).
  *
- * Lighter 는 EIP-712 가 아니라 자체 스킴으로 트랜잭션을 서명한다. 공식 서명기는 Go 로 작성돼
- * 네이티브 라이브러리/WASM 으로 배포되는데, 이 리포는 단일 실행 파일로 패키징되므로
- * 바이너리 자산 없이 동작하도록 공식 레퍼런스(github.com/elliottech/poseidon_crypto)를 그대로 옮겼다.
+ * Lighter signs transactions with its own scheme, not EIP-712. The official signer is written in Go
+ * and shipped as a native library / WASM; this is a straight port of the official implementation
+ * (github.com/elliottech/poseidon_crypto) that runs without native or WASM assets.
  *
- *   - Goldilocks 소수체 F_p (p = 2^64 − 2^32 + 1)
- *   - 5차 확장체 F_{p^5} = F_p[X] / (X^5 − 3)
- *   - ECgFp5 곡선 — 소수 위수 군(코팩터 없음), 원소가 F_{p^5} 값 하나로 정규 인코딩된다
- *   - Poseidon2 해시 (폭 12, rate 8, S-box x^7, 전체 8 + 부분 22 라운드)
- *   - Schnorr 서명: r = k·G, e = H(r ‖ H(m)), s = k − e·sk (mod n). 서명 = s(40B LE) ‖ e(40B LE)
+ *   - Goldilocks prime field F_p (p = 2^64 − 2^32 + 1)
+ *   - Quintic extension field F_{p^5} = F_p[X] / (X^5 − 3)
+ *   - ECgFp5 curve — a prime-order group (no cofactor); an element's canonical encoding is one F_{p^5} value
+ *   - Poseidon2 hash (width 12, rate 8, S-box x^7, 8 full + 22 partial rounds)
+ *   - Schnorr signature: r = k·G, e = H(r ‖ H(m)), s = k − e·sk (mod n). Signature = s(40B LE) ‖ e(40B LE)
  *
- * 검증 근거 (수정 시 반드시 다시 돌릴 것):
- *   - 기준 구현의 고정 벡터(Poseidon2·곡선·Schnorr) 대조
- *   - backtest/lighter-signing-crosscheck.ts — 공식 서명기와 해시·서명 교차 검증
+ * How it is verified (run again after any change):
+ *   - compared with the fixed vectors (Poseidon2, curve, Schnorr) of the official implementation
+ *     (github.com/elliottech/poseidon_crypto)
  *
- * ⚠ BigInt 연산은 상수 시간이 아니다. 봇이 로컬에서 자기 키로 서명하는 용도 전제이며,
- *   남의 입력으로 서명 시간을 원격 측정당하는 서비스 형태로는 쓰지 말 것.
+ * ⚠ BigInt arithmetic is not constant-time. It assumes a signer that runs locally with its own key;
+ *   do not use it in a service where others' input lets them time the signing remotely.
  */
 
-// ─── Goldilocks 소수체 ────────────────────────────────────────────────
+// ─── Goldilocks prime field ───────────────────────────────────────────
 
 export const GL_P = 0xffffffff00000001n;
 
-// 모든 원소는 정규형 [0, p) 로 유지한다 — 아래 연산은 정규형 입력을 전제한다
+// Every element is kept in canonical form [0, p); the operations below assume canonical inputs
 export const glAdd = (a: bigint, b: bigint): bigint => {
   const s = a + b;
   return s >= GL_P ? s - GL_P : s;
@@ -53,17 +53,17 @@ export function glPow(base: bigint, exp: bigint): bigint {
   return result;
 }
 
-// 0 의 역원은 0 으로 정의한다 (레퍼런스의 InverseOrZero 와 동일)
+// The inverse of 0 is defined as 0 (same as InverseOrZero in the official implementation)
 export const glInvOrZero = (a: bigint): bigint =>
   a === 0n ? 0n : glPow(a, GL_P - 2n);
 
 const GL_TWO_ADICITY = 32n;
 const GL_POWER_OF_TWO_GENERATOR = 7277203076849721926n;
 
-/** 제곱근 (Tonelli–Shanks). 비제곱잉여면 null */
+/** Square root (Tonelli–Shanks). null for a quadratic non-residue */
 export function glSqrt(a: bigint): bigint | null {
   if (a === 0n) return 0n;
-  // 오일러 판정: a^((p-1)/2) == 1 이어야 제곱잉여
+  // Euler's criterion: a^((p-1)/2) must be 1 for a quadratic residue
   if (glPow(a, (GL_P - 1n) >> 1n) !== 1n) return null;
 
   const t = (GL_P - 1n) >> GL_TWO_ADICITY;
@@ -91,14 +91,14 @@ export function glSqrt(a: bigint): bigint | null {
   return x;
 }
 
-// ─── 5차 확장체 F_{p^5} ───────────────────────────────────────────────
+// ─── Quintic extension field F_{p^5} ──────────────────────────────────
 
 export type Fp5 = readonly [bigint, bigint, bigint, bigint, bigint];
 
 export const FP5_ZERO: Fp5 = [0n, 0n, 0n, 0n, 0n];
 export const FP5_ONE: Fp5 = [1n, 0n, 0n, 0n, 0n];
 
-// X^5 = 3, 프로베니우스용 5차 단위근
+// X^5 = 3; fifth root of unity for the Frobenius
 const FP5_DTH_ROOT = 1041288259238279555n;
 const FROB_POWERS = (count: number): bigint[] => {
   let z0 = FP5_DTH_ROOT;
@@ -146,7 +146,7 @@ export const fp5Neg = (a: Fp5): Fp5 => [
 
 export const fp5Double = (a: Fp5): Fp5 => fp5Add(a, a);
 
-// 계수별로 곱을 모두 더한 뒤 한 번만 줄인다 (BigInt 라 중간 오버플로 없음)
+// Adds up all products per coefficient, then reduces once (BigInt, so no intermediate overflow)
 export function fp5Mul(a: Fp5, b: Fp5): Fp5 {
   const [a0, a1, a2, a3, a4] = a;
   const [b0, b1, b2, b3, b4] = b;
@@ -170,7 +170,7 @@ export function fp5Square(a: Fp5): Fp5 {
   ];
 }
 
-// 기저체 스칼라 곱
+// Multiplication by a base-field scalar
 export const fp5Scale = (a: Fp5, k: bigint): Fp5 => [
   (a[0] * k) % GL_P,
   (a[1] * k) % GL_P,
@@ -179,7 +179,8 @@ export const fp5Scale = (a: Fp5, k: bigint): Fp5 => [
   (a[4] * k) % GL_P,
 ];
 
-// (k·X) 를 곱한다 — 곡선 상수 B = 263·X 계열 전용 지름길. X^5 = 3 이므로 계수가 한 칸씩 밀린다
+// Multiplies by (k·X): a shortcut for the curve constant B = 263·X and its multiples.
+// Since X^5 = 3, the coefficients shift by one place
 const fp5MulKX = (a: Fp5, k: bigint): Fp5 => [
   (3n * k * a[4]) % GL_P,
   (k * a[0]) % GL_P,
@@ -199,12 +200,12 @@ const fp5Frob = (x: Fp5, powers: bigint[]): Fp5 => [
 export const fp5Frobenius = (x: Fp5): Fp5 => fp5Frob(x, FROB1);
 const fp5Frobenius2 = (x: Fp5): Fp5 => fp5Frob(x, FROB2);
 
-// a · f 의 상수항만 (노름 계산용)
+// Only the constant term of a · f (for the norm)
 const fp5MulConstTerm = (a: Fp5, f: Fp5): bigint =>
   (a[0] * f[0] + 3n * (a[1] * f[4] + a[2] * f[3] + a[3] * f[2] + a[4] * f[1])) %
   GL_P;
 
-/** 역원 (0 이면 0). a^(p^4+p^3+p^2+p) 를 프로베니우스로 구하고 노름의 역원을 곱한다 */
+/** Inverse (0 for 0): a^(p^4+p^3+p^2+p) through the Frobenius, times the inverse of the norm */
 export function fp5InvOrZero(a: Fp5): Fp5 {
   if (fp5IsZero(a)) return FP5_ZERO;
   const d = fp5Frobenius(a);
@@ -220,7 +221,7 @@ const fp5ExpPowerOf2 = (x: Fp5, power: number): Fp5 => {
   return res;
 };
 
-/** 제곱근. 없으면 null (부호는 정규화하지 않는다 — fp5CanonicalSqrt 참고) */
+/** Square root, or null if there is none (the sign is not normalized — see fp5CanonicalSqrt) */
 export function fp5Sqrt(x: Fp5): Fp5 | null {
   const v = fp5ExpPowerOf2(x, 31);
   const d = fp5Mul(fp5Mul(x, fp5ExpPowerOf2(v, 32)), fp5InvOrZero(v));
@@ -232,7 +233,7 @@ export function fp5Sqrt(x: Fp5): Fp5 | null {
   return fp5Scale(fp5InvOrZero(e), s);
 }
 
-// 레퍼런스의 Sgn0 — 첫 비영 계수가 짝수면 true
+// Sgn0 as the official implementation computes it: in effect, true when the first coefficient is even (0 included)
 function fp5Sgn0(x: Fp5): boolean {
   let sign = false;
   let zero = true;
@@ -251,13 +252,13 @@ export function fp5CanonicalSqrt(x: Fp5): Fp5 | null {
   return fp5Sgn0(s) ? fp5Neg(s) : s;
 }
 
-/** 르장드르 기호: 제곱잉여 1, 비제곱잉여 p−1, 0 이면 0 */
+/** Legendre symbol: 1 for a quadratic residue, p−1 for a non-residue, 0 for 0 */
 export function fp5Legendre(x: Fp5): bigint {
   const frob1 = fp5Frobenius(x);
   const frob2 = fp5Frobenius(frob1);
   const frob1x2 = fp5Mul(frob1, frob2);
   const frob2of = fp5Frobenius2(frob1x2);
-  // x^(1+p+p^2+p^3+p^4) 는 기저체 원소 — 상수항만 필요
+  // x^(1+p+p^2+p^3+p^4) is in the base field — only the constant term is needed
   const xr = fp5MulConstTerm(fp5Mul(x, frob1x2), frob2of);
   return glPow(xr, (GL_P - 1n) >> 1n);
 }
@@ -268,7 +269,7 @@ export function fp5ToBytes(e: Fp5): Buffer {
   return out;
 }
 
-/** 40바이트 리틀엔디언 → F_{p^5}. 각 limb 가 정규형(< p)이 아니면 거부한다 */
+/** 40 bytes little-endian → F_{p^5}. Rejects any limb that is not canonical (< p) */
 export function fp5FromBytes(bytes: Uint8Array): Fp5 {
   if (bytes.length !== 40) {
     throw new Error(`❌ Fp5 expects 40 bytes, got ${bytes.length}`);
@@ -285,7 +286,7 @@ export function fp5FromBytes(bytes: Uint8Array): Fp5 {
   return limbs as unknown as Fp5;
 }
 
-// ─── Poseidon2 (Goldilocks, 폭 12) ────────────────────────────────────
+// ─── Poseidon2 (Goldilocks, width 12) ─────────────────────────────────
 
 const P2_WIDTH = 12;
 const P2_RATE = 8;
@@ -454,7 +455,8 @@ const p2Sbox = (x: bigint): bigint => {
   return (x3 * x4) % GL_P;
 };
 
-// 4원소 묶음마다 circ(2,3,1,1) 을 곱하고, 같은 자리(mod 4)끼리의 합을 더한다. rc 가 있으면 함께 더한다
+// Multiplies each group of 4 elements by circ(2,3,1,1), then adds the sum of the elements in the same
+// position (mod 4). Adds rc as well when it is given
 function p2ExternalLinear(s: bigint[], rc?: bigint[]): void {
   for (let i = 0; i < P2_WIDTH; i += 4) {
     const s0 = s[i];
@@ -478,14 +480,14 @@ function p2ExternalLinear(s: bigint[], rc?: bigint[]): void {
   }
 }
 
-/** Poseidon2 순열 (제자리 갱신). 입력은 길이 12 */
+/** Poseidon2 permutation (in place). The input has length 12 */
 export function poseidon2Permute(s: bigint[]): void {
   if (s.length !== P2_WIDTH) {
     throw new Error(`❌ Poseidon2 state must have ${P2_WIDTH} elements`);
   }
   for (let i = 0; i < P2_WIDTH; i++) s[i] %= GL_P;
 
-  // 앞쪽 전체 라운드 4회: (선형층) → [+RC, S-box, 선형층] × 4
+  // First 4 full rounds: (linear layer) → [+RC, S-box, linear layer] × 4
   p2ExternalLinear(s, P2_EXTERNAL_CONSTANTS[0]);
   for (let r = 1; r <= P2_ROUNDS_F_HALF; r++) {
     for (let i = 0; i < P2_WIDTH; i++) s[i] = p2Sbox(s[i]);
@@ -495,7 +497,7 @@ export function poseidon2Permute(s: bigint[]): void {
     );
   }
 
-  // 부분 라운드 22회: s[0] 에만 +RC 와 S-box, 이어서 내부 선형층(대각 + 전체 합)
+  // 22 partial rounds: +RC and S-box on s[0] only, then the internal linear layer (diagonal + sum of all)
   for (let r = 0; r < P2_ROUNDS_P; r++) {
     s[0] = p2Sbox((s[0] + P2_INTERNAL_CONSTANTS[r]) % GL_P);
     let sum = 0n;
@@ -505,7 +507,7 @@ export function poseidon2Permute(s: bigint[]): void {
     }
   }
 
-  // 뒤쪽 전체 라운드 4회: [+RC, S-box, 선형층] × 4
+  // Last 4 full rounds: [+RC, S-box, linear layer] × 4
   for (let r = P2_ROUNDS_F_HALF; r < 2 * P2_ROUNDS_F_HALF; r++) {
     const rc = P2_EXTERNAL_CONSTANTS[r];
     for (let i = 0; i < P2_WIDTH; i++) s[i] = p2Sbox((s[i] + rc[i]) % GL_P);
@@ -514,8 +516,8 @@ export function poseidon2Permute(s: bigint[]): void {
 }
 
 /**
- * 스펀지 해시 (패딩 없음, rate 칸을 **덮어쓰는** plonky2 방식).
- * 마지막 블록이 rate 보다 짧으면 나머지 칸은 직전 순열 결과를 그대로 둔다.
+ * Sponge hash (no padding; the plonky2 way, which **overwrites** the rate cells).
+ * If the last block is shorter than the rate, the other cells keep the previous permutation's output.
  */
 export function poseidon2HashNToM(
   input: readonly bigint[],
@@ -538,7 +540,7 @@ export function poseidon2HashNToM(
   }
 }
 
-/** 원소 4개짜리 해시 (그룹 주문의 주문별 해시에 쓰인다) */
+/** Hash with a 4-element output (used for the hash of each order in a grouped order) */
 export const poseidon2HashNoPad = (input: readonly bigint[]): bigint[] =>
   poseidon2HashNToM(input, 4);
 
@@ -547,13 +549,13 @@ export const poseidon2HashTwoToOne = (
   b: readonly bigint[],
 ): bigint[] => poseidon2HashNoPad([...a, ...b]);
 
-/** 트랜잭션 해시·서명 챌린지에 쓰는 F_{p^5} 출력 해시 */
+/** Hash with an F_{p^5} output, for transaction hashes and the signature challenge */
 export const poseidon2HashToFp5 = (input: readonly bigint[]): Fp5 =>
   poseidon2HashNToM(input, 5) as unknown as Fp5;
 
-// ─── ECgFp5 스칼라체 ──────────────────────────────────────────────────
+// ─── ECgFp5 scalar field ──────────────────────────────────────────────
 
-/** 군의 위수 n (소수, 약 2^319) */
+/** Group order n (prime, about 2^319) */
 export const EC_ORDER =
   1067993516717146951041484916571792702745057740581727230159139685185762082554198619328292418486241n;
 
@@ -581,7 +583,7 @@ const leBytesToBigInt = (bytes: Uint8Array): bigint => {
   return v;
 };
 
-/** 40바이트 리틀엔디언 → 스칼라. n 이상이면 mod n 으로 줄인다 (레퍼런스와 동일) */
+/** 40 bytes little-endian → scalar, reduced mod n when ≥ n (as in the official implementation) */
 export function scalarFromBytes(bytes: Uint8Array): bigint {
   if (bytes.length !== 40) {
     throw new Error(`❌ scalar expects 40 bytes, got ${bytes.length}`);
@@ -589,27 +591,27 @@ export function scalarFromBytes(bytes: Uint8Array): bigint {
   return scalarMod(leBytesToBigInt(bytes));
 }
 
-// F_{p^5} 원소(해시 출력)를 320비트 정수로 보고 mod n
+// Reads an F_{p^5} element (a hash output) as a 320-bit integer, mod n
 export const scalarFromFp5 = (e: Fp5): bigint =>
   scalarMod(
     e[0] | (e[1] << 64n) | (e[2] << 128n) | (e[3] << 192n) | (e[4] << 256n),
   );
 
-/** [1, n) 균등 난수 스칼라 — API 키 생성용 (기각 표본추출이라 편향 없음) */
+/** Uniformly random scalar in [1, n), for API key generation (rejection sampling, so no bias) */
 export function randomScalar(): bigint {
   for (;;) {
     const bytes = crypto.randomBytes(40);
-    bytes[39] &= 0x7f; // 319비트로 자른다 (n < 2^319)
+    bytes[39] &= 0x7f; // cut to 319 bits (n < 2^319)
     const v = leBytesToBigInt(bytes);
     if (v !== 0n && v < EC_ORDER) return v;
   }
 }
 
-// ─── ECgFp5 곡선 ──────────────────────────────────────────────────────
+// ─── ECgFp5 curve ─────────────────────────────────────────────────────
 
 /**
- * 분수 좌표 (x, u) = (X/Z, U/T), u = x/y. 중립원 N 은 u = 0.
- * 덧셈 공식은 완전(complete)하다 — 같은 점·중립원 등 특수 경우 분기가 없다.
+ * Fractional coordinates (x, u) = (X/Z, U/T), u = x/y. The neutral element N has u = 0.
+ * The addition formulas are complete — no branch for special cases (equal points, the neutral element, …).
  */
 export interface EcPoint {
   x: Fp5;
@@ -618,7 +620,7 @@ export interface EcPoint {
   t: Fp5;
 }
 
-// 곡선 y^2 = x(x^2 + a·x + b), a = 2, b = 263·X
+// Curve y^2 = x(x^2 + a·x + b), a = 2, b = 263·X
 const EC_A: Fp5 = [2n, 0n, 0n, 0n, 0n];
 const EC_B1 = 263n;
 const EC_B_MUL4: Fp5 = [0n, 4n * EC_B1, 0n, 0n, 0n];
@@ -645,7 +647,7 @@ export const EC_GENERATOR: EcPoint = {
 
 export const ecIsNeutral = (p: EcPoint): boolean => fp5IsZero(p.u);
 
-// 같은 군 원소인지 (u1/t1 == u2/t2)
+// Whether two points are the same group element (u1/t1 == u2/t2)
 export const ecEquals = (p: EcPoint, q: EcPoint): boolean =>
   fp5Equals(fp5Mul(p.u, q.t), fp5Mul(q.u, p.t));
 
@@ -686,20 +688,20 @@ export function ecDouble(p: EcPoint): EcPoint {
   };
 }
 
-/** 군 원소 → F_{p^5} 정규 인코딩 w = t/u (중립원은 0) */
+/** Group element → canonical encoding in F_{p^5}, w = t/u (0 for the neutral element) */
 export const ecEncode = (p: EcPoint): Fp5 => fp5Mul(p.t, fp5InvOrZero(p.u));
 
-/** 정규 인코딩 복원. 유효하지 않은 인코딩이면 null */
+/** Decodes a canonical encoding. null for an invalid encoding */
 export function ecDecode(w: Fp5): EcPoint | null {
-  // w = y/x 이므로 x^2 − (w^2 − a)·x + b = 0 을 풀고, 두 해 중 제곱잉여가 아닌 쪽을 택한다
+  // Since w = y/x, solve x^2 − (w^2 − a)·x + b = 0 and take the root that is not a quadratic residue
   const e = fp5Sub(fp5Square(w), EC_A);
   const delta = fp5Sub(fp5Square(e), EC_B_MUL4);
   const r = fp5CanonicalSqrt(delta);
   if (r === null) {
-    // 판별식이 제곱잉여가 아니면 w = 0(중립원)만 유효
+    // When the discriminant is not a quadratic residue, only w = 0 (the neutral element) is valid
     return fp5IsZero(w) ? { ...EC_NEUTRAL } : null;
   }
-  const half = (GL_P + 1n) >> 1n; // 2 의 역원
+  const half = (GL_P + 1n) >> 1n; // inverse of 2
   const x1 = fp5Scale(fp5Add(e, r), half);
   const x2 = fp5Scale(fp5Sub(e, r), half);
   const x = fp5Legendre(x1) === 1n ? x2 : x1;
@@ -708,7 +710,7 @@ export function ecDecode(w: Fp5): EcPoint | null {
 
 const WINDOW_BITS = 4;
 const WINDOW_SIZE = 1 << WINDOW_BITS; // 16
-const SCALAR_WINDOWS = 80; // 320비트 / 4
+const SCALAR_WINDOWS = 80; // 320 bits / 4
 
 // d·P (d = 1..15)
 function ecMultiples(p: EcPoint): EcPoint[] {
@@ -719,7 +721,7 @@ function ecMultiples(p: EcPoint): EcPoint[] {
   return out;
 }
 
-/** 임의 점의 스칼라 곱 (4비트 고정 윈도우). 서명 검증에서만 쓴다 */
+/** Scalar multiplication of any point (fixed 4-bit window). Used only to verify signatures */
 export function ecMul(p: EcPoint, scalar: bigint): EcPoint {
   const k = scalarMod(scalar);
   const table = ecMultiples(p);
@@ -732,7 +734,7 @@ export function ecMul(p: EcPoint, scalar: bigint): EcPoint {
   return acc;
 }
 
-// 생성원 고정 기저 테이블: G_TABLE[j][d-1] = d · 16^j · G. 처음 쓸 때 한 번만 만든다
+// Fixed-base table of the generator: G_TABLE[j][d-1] = d · 16^j · G. Built once, on first use
 let G_TABLE: EcPoint[][] | undefined;
 
 function generatorTable(): EcPoint[][] {
@@ -748,7 +750,7 @@ function generatorTable(): EcPoint[][] {
   return table;
 }
 
-/** k·G — 테이블 덧셈 80회 (더블링 없음). 서명·공개키 계산의 주 경로 */
+/** k·G — 80 table additions (no doublings). The main path for signatures and public keys */
 export function ecMulGenerator(scalar: bigint): EcPoint {
   const k = scalarMod(scalar);
   const table = generatorTable();
@@ -760,22 +762,22 @@ export function ecMulGenerator(scalar: bigint): EcPoint {
   return acc;
 }
 
-// ─── Schnorr 서명 ─────────────────────────────────────────────────────
+// ─── Schnorr signatures ───────────────────────────────────────────────
 
 export interface SchnorrSignature {
   s: bigint;
   e: bigint;
 }
 
-/** 공개키 = sk·G 의 정규 인코딩 (F_{p^5} 원소 하나, 40바이트) */
+/** Public key = canonical encoding of sk·G (one F_{p^5} element, 40 bytes) */
 export const schnorrPublicKey = (sk: bigint): Fp5 =>
   ecEncode(ecMulGenerator(sk));
 
 /**
- * 서명용 난수 k 를 뽑는다 (hedged nonce).
- * OS 난수 64바이트에 비밀키와 메시지를 섞어 SHA-512 로 뽑으므로, 난수원이 약해져도
- * (가상머신 스냅샷 복제 등) 같은 k 가 다른 메시지에 재사용되지 않는다.
- * k 가 한 번이라도 재사용·노출되면 비밀키가 그대로 복원된다.
+ * Draws the signing nonce k (hedged nonce).
+ * It is SHA-512 over 64 bytes of OS randomness, the private key and the message, so a weakened random
+ * source (a cloned virtual machine snapshot, for example) does not reuse one k for different messages.
+ * A k that is ever reused or exposed gives away the private key.
  */
 function deriveNonce(sk: bigint, msg: Fp5): bigint {
   for (;;) {
@@ -786,15 +788,15 @@ function deriveNonce(sk: bigint, msg: Fp5): bigint {
       .update(scalarToBytes(sk))
       .update(fp5ToBytes(msg))
       .digest();
-    // 512비트를 n 으로 줄인다 — 편향 2^-193 수준으로 무시 가능
+    // Reduces 512 bits mod n — a bias of about 2^-193, negligible
     const k = scalarMod(leBytesToBigInt(digest));
     if (k !== 0n) return k;
   }
 }
 
 /**
- * 해시된 메시지(F_{p^5})에 서명한다.
- * @param k 테스트 전용 — 고정 벡터 대조에만 넘긴다. 운영 경로에서는 절대 지정하지 말 것
+ * Signs a hashed message (F_{p^5}).
+ * @param k for tests only — passed only to check fixed vectors. Never set it in production code
  */
 export function schnorrSign(
   msg: Fp5,
@@ -814,7 +816,7 @@ export function schnorrSign(
   return { s, e };
 }
 
-/** 서명 검증: r = s·G + e·pk 를 복원해 e == H(r ‖ H(m)) 인지 본다 */
+/** Verifies a signature: recovers r = s·G + e·pk and checks that e == H(r ‖ H(m)) */
 export function schnorrVerify(
   publicKey: Fp5,
   msg: Fp5,
@@ -844,12 +846,12 @@ export function signatureFromBytes(bytes: Uint8Array): SchnorrSignature {
   };
 }
 
-// ─── 자가 검증 (Known Answer Test) ────────────────────────────────────
+// ─── Self-test (Known Answer Test) ────────────────────────────────────
 
 const limbsToScalar = (l: readonly bigint[]): bigint =>
   l[0] | (l[1] << 64n) | (l[2] << 128n) | (l[3] << 192n) | (l[4] << 256n);
 
-// 레퍼런스 리포 signature/schnorr/schnorr_test.go 의 고정 벡터 (sk, H(m), k → s, e)
+// Fixed vector from signature/schnorr/schnorr_test.go of the official implementation (sk, H(m), k → s, e)
 const KAT = {
   sk: [
     12235002942052073545n,
@@ -891,9 +893,10 @@ const KAT = {
 let katPassed = false;
 
 /**
- * 서명 경로 전체(고정 기저 곱 → 인코딩 → Poseidon2 → 스칼라 연산 → 검증)를 고정 벡터로 한 번 확인한다.
- * 빌드·런타임 문제로 연산이 어긋난 상태에서 실거래 서명을 내보내지 않기 위한 장치 —
- * 어긋나면 던져서 서명 자체를 막는다. 프로세스당 1회만 실제로 계산한다.
+ * Checks the whole signing path (fixed-base multiplication → encoding → Poseidon2 → scalar arithmetic
+ * → verification) once against a fixed vector, so that no real trade is signed while a build or
+ * runtime problem has broken the arithmetic: a mismatch throws and so blocks signing. Only the first
+ * call per process computes it.
  */
 export function assertCryptoSelfTest(): void {
   if (katPassed) return;

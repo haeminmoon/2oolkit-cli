@@ -10,8 +10,8 @@ stream plus the `PING` client method, 86 CLI commands (15 write commands, all be
 
 Verification legend:
 - **route**: `__tests__/routes.test.ts` — HTTP method, path, exact query/body and an Ed25519 signature that verifies
-  against `instruction=<doc instruction>&…&timestamp&window` (offline, mocked fetch). Every instruction in the table
-  below was also diffed against the spec's per-route `**Instruction:**` text by script (65/65 equal).
+  against `instruction=<doc instruction>&…&timestamp&window` (offline, mocked fetch). A script also compared every
+  instruction in the table below with the spec's per-route `**Instruction:**` text: all 65 operations match.
 - **vector**: fixed signing vector (doc example, RFC 8032, or independent-signer cross-check) in `signing.test.ts` /
   `client.test.ts`.
 - **probe**: signature-acceptance probe against the live API with a key generated on the spot (see Verification).
@@ -27,7 +27,7 @@ Verification legend:
 | multi-valued query param: each value, in query order | `queryPairs` (stable sort) | route; probe P5 |
 | **query values are signed exactly as sent in the URL** (the server does not percent-decode before verifying) | `queryPairs` encodes, `queryString` builds the URL from the same pairs | probes P3/P4/P9/P10; unit tests "signed bytes = sent bytes" |
 | batch: one `instruction=orderExecute&…` block per order in batch order, timestamp/window once | `buildBatchSigningString` | vector (doc batch example, incl. its signature); nested/array fields dropped per order (unit) |
-| Ed25519 over UTF-8, base64 signature; headers `X-API-Key` (base64 public key), `X-Signature`, `X-Timestamp` (ms, ±10 min of server time), `X-Window` (≤ 600000) | tweetnacl `sign.detached`, `signedHeaders` | RFC 8032 test 1; production-signer cross-check; probe P1 vs P2 |
+| Ed25519 over UTF-8, base64 signature; headers `X-API-Key` (base64 public key), `X-Signature`, `X-Timestamp` (ms, ±10 min of server time), `X-Window` (≤ 600000) | tweetnacl `sign.detached`, `signedHeaders` | RFC 8032 test 1; independent-signer cross-check (Node crypto); probe P1 vs P2 |
 | secret = base64 32-byte seed (64-byte seed‖pub also accepted) | `secretKeyFromBase64` | unit |
 | WebSocket: sign `instruction=subscribe&timestamp&window`; `signature: [key, sig, ts, window]`; unsubscribe `[key]` | `ws.ts` `buildWsRequest` | vector + unit |
 
@@ -134,7 +134,7 @@ permessage-deflate is offered by default (server support since 2026-08-03).
 | A bad signature is `400 INVALID_CLIENT_REQUEST "Invalid signature[, could not verify signature]"`, not `INVALID_SIGNATURE` | live probes P2/P3, 2026-12-05 | `act()` turns it (and any 401) into an actionable hint pointing at `account api-key`. |
 | GET /api/v1/klines rejects windows wider than 2000 bars (`400 INVALID_CLIENT_REQUEST`, "Time range … too long") | live check (`live.test.ts`: 2100 bars → 400) | `market klines` refuses wider ranges unless `--paginate`; `getKlinesRange` walks ≤ 2000-bar windows. |
 | `PING` is accepted silently (no ack even with an `id`); without `params` it is error 4002 | live check 2026-12-05 (`live.test.ts`) | `buildWsPing` always sends `params: []`. |
-| A 64-byte secret (seed‖public key) is accepted as well as the documented 32-byte seed | production practice (tweetnacl-style 64-byte secret keys) | Some tools export the 64-byte form; the first 32 bytes are the seed. |
+| A 64-byte secret (seed‖public key) is accepted as well as the documented 32-byte seed | design choice (tweetnacl-style 64-byte secret keys) | Some tools export the 64-byte form; the first 32 bytes are the seed. |
 | `GET /api/v1/borrowLend/position/liquidationPrice` answers 401 `UNAUTHORIZED` without auth and has no instruction | live probe (`live.test.ts`) | Basis for excluding it. |
 
 ## Exchange-specific semantics
@@ -187,12 +187,12 @@ permessage-deflate is offered by default (server support since 2026-08-03).
 ## Verification
 
 - Unit (offline): `npx vitest run src/exchanges/backpack` → 121 tests in 4 files (`signing`, `client`, `routes` —
-  one test per documented operation — and `commands`); typecheck clean for this folder.
+  one test per implemented operation — and `commands`); typecheck clean for this folder.
 - Live public (`LIVE=1`): 8 tests (status/ping/time, markets, market data, klines cap + pagination, assets/stocks/
   borrow-lend, liquidation-price 401, WebSocket PING, WebSocket stream + error 4014) — all pass (129/129 with LIVE=1).
   CLI smoke runs through `src/dev.ts`: `market ticker/depth/klines`, `stock quote`, `stream trades --count 2`.
 - Dry-run sweep: `SWEEP_ONLY=backpack LIVE=1 npx vitest run src/__tests__/dry-run-sweep.test.ts` → 15/15 write
-  commands REACHED, 0 violations, 0 skips (offline run passes too). `order batch` uses fixture args (two post-only
+  commands reached their preview, 0 violations, 0 skips (offline run passes too). `order batch` uses fixture args (two post-only
   orders); `position close` gets a canned `GET /api/v1/position` reply — its preview needs the position's side and
   size, so that read stays before `confirmWrite`. The fixture exports with `module.exports` because the sweep loads
   it with `require()`.
@@ -203,11 +203,11 @@ permessage-deflate is offered by default (server support since 2026-08-03).
 |---|---|---|---|---|
 | P1 | GET /api/v1/capital | correct | 200 `{}` | correct signature accepted (unknown key → empty balances) |
 | P2 | GET /api/v1/capital | over another timestamp | 400 "Invalid signature" | the endpoint verifies before key lookup: P1 is a real acceptance |
-| P3 | GET /wapi/v1/history/borrowLend?sources=Manual%2CAutoLend&limit=5 (old client) | raw comma | 400 "Invalid signature, could not verify signature" | **bug**: old client sent `%2C` but signed `,` |
+| P3 | GET /wapi/v1/history/borrowLend?sources=Manual%2CAutoLend&limit=5 | raw comma (`,` signed, `%2C` sent) | 400 "Invalid signature, could not verify signature" | a signed string that differs from the URL bytes sent is rejected |
 | P4 | same URL | URLSearchParams-style `sources=Manual%2CAutoLend` | 401 Unauthorized | the server signs the URL bytes as sent; 401 = signature passed, key unknown |
 | P5 | GET /wapi/v1/history/fills, `marketType=SPOT&marketType=PERP` | via client | 401 | multi-valued params signed in query order |
 | P6 | GET /api/v1/account/limits/order with `reduceOnly=false&autoBorrow=true` | via client | 400 "Account not found" | boolean query values accepted |
 | P7 | POST /api/v1/orders, 2 post-only bids at 1 USDC | via client (batch) | 401 | inconclusive — see P8 |
 | P8 | same batch | wrong signature | 401 | this route answers 401 before verifying, so P7 proves nothing; the batch string is covered by the doc vector |
 | P9 | GET …/borrowLend?sources=Manual,AutoLend&limit=5 | raw comma, sent raw | 401 | literal commas work when sent literally |
-| P10 | GET …/borrowLend?limit=5&positionId=a%20b%26c%2Bd&sources=Manual,AutoLend (fixed client) | via client | 401 | the fix: signed bytes = sent bytes, reserved characters included |
+| P10 | GET …/borrowLend?limit=5&positionId=a%20b%26c%2Bd&sources=Manual,AutoLend | via client | 401 | signed bytes = sent bytes, reserved characters included |

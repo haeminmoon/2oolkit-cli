@@ -1,7 +1,7 @@
 /**
  * Arcus request/response types. Responses are typed loosely (the client returns the exchange payload
  * unchanged); fields follow https://docs.arcus.xyz (OpenAPI version openapi-2026.12.01) plus
- * production notes.
+ * production observations.
  */
 import type {
   BatchGrouping,

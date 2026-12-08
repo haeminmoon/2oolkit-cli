@@ -1,5 +1,5 @@
 /**
- * GRVT constants: environments, enums and production defaults.
+ * GRVT constants: environments, enums and 2oolkit defaults.
  * Docs: https://developers.grvt.io (llms.txt, reference/*, contract.json) and
  * github.com/gravity-technologies/api-spec (artifacts/apidocs, the older api-docs.grvt.io source).
  */
@@ -207,8 +207,8 @@ export type GrvtFundingAggType = (typeof FUNDING_AGG_TYPES)[number];
 export const ORDERBOOK_DEPTHS = [10, 50, 100, 500] as const;
 
 /**
- * Instrument hashes for the oldest perps. `instrument_hash` has come back empty/null from the API in
- * production, so this table is kept as a fallback when signing (production workaround).
+ * Instrument hashes for the oldest perps. `instrument_hash` has come back empty/null from the API
+ * (production observation), so this table is kept as a fallback when signing.
  */
 export const INSTRUMENT_HASH_FALLBACK: Record<string, string> = {
   BTC_USDT_Perp: '0x030501',

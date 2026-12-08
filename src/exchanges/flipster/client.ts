@@ -156,7 +156,7 @@ export interface PreparedRequest {
  * orderbook, contracts) and the WebSocket handshake. See `signing.ts` for the canonical string.
  *
  * No automatic retries: Update Position Size adds quantity and a retried 5xx would double the fill
- * (production lesson). Callers that want retries must make them idempotency-aware.
+ * (design choice). Callers that want retries must make them idempotency-aware.
  */
 export class FlipsterClient {
   readonly baseUrl: string;
@@ -320,7 +320,7 @@ export class FlipsterClient {
 
   /**
    * Throws ActionableError if any perpetual symbol (e.g. BTCUSDT.PERP) is not API-tradable.
-   * Production lesson: symbols visible in the app/contract list can be missing from the API list.
+   * Production observation: symbols visible in the app/contract list can be missing from the API list.
    */
   async assertPerpetualSymbolsTradable(symbols: string[]): Promise<void> {
     const res = await this.getTradableSymbols();
@@ -362,7 +362,7 @@ export class FlipsterClient {
 
   // ─── Position (Multiple-Position Mode) ────────────────────────────
   // Calling these in One-Way Mode returns InvalidAccountTradeMode.
-  // Slot assignment (production, 2026-08-28): Open Position takes the LOWEST free slot, slot 0 included —
+  // Slot assignment (production observation, 2026-08-28): Open Position takes the lowest free slot, slot 0 included —
   // contrary to the docs ("never allocates slot 0"). Place Order always nets into slot 0. Decide position
   // ownership by symbol, not by slot number.
 

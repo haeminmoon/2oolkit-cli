@@ -168,24 +168,24 @@ that only query (`bridge/withdrawal-quote`, `referral/daily_data`) are reads; ev
 - **`raw` takes plain routes only** (letters, digits, `_`, `-`, `/`, an optional plain query): a path with a fragment,
   a backslash, `;`, an escape or dot segments is refused, and `isReadRoute` never calls such a path a read. A gateway
   route is one name after the version (`/full/v1/<route>`). What is classified as a read is exactly what is sent.
-- **`metadata.broker = "2OOLKIT"`** on every order and algo order (production
-  practice). Kept as the non-secret setting `broker`
-  (env `GRVT_BROKER`, `none` to omit) per the CLAUDE.md decision on builder/referral codes. The docs and
+- **`metadata.broker = "2OOLKIT"`** on every order and algo order (2oolkit default). Kept as the non-secret setting
+  `broker` (env `GRVT_BROKER`, `none` to omit), per the project policy on builder/referral codes (README "Builder codes
+  and fees"). The docs and
   `contract.json` define `BrokerTag` as an enum: `UNSPECIFIED`(0), `COIN_ROUTES`(1), `ALERTATRON`(2), `ORIGAMI`(3) —
   `2OOLKIT` is not a documented value. Live probe 2026-12-05 on public endpoints: the gateway decodes unknown enum
   names to the zero value (`funding` `agg_type:"BOGUS"` → default aggregation; `instruments` `kind:["NOT_A_KIND"]` →
-  `[]`; `kline` `type:"NOT_A_TYPE"` → 1003 because 0 is invalid there). So `2OOLKIT` most likely arrives as
-  `UNSPECIFIED` (harmless, no attribution). Not verifiable without keys; set `broker` to a documented tag or `none` if
-  GRVT ever rejects it.
-- **Order signature lifetime 28 days** (production practice). The docs
+  `[]`; `kline` `type:"NOT_A_TYPE"` → 1003 because 0 is invalid there). Whether the order routes decode
+  `metadata.broker` the same way is not verifiable without keys; `broker none` omits the field, and a documented tag
+  can be set instead if GRVT rejects it.
+- **Order signature lifetime 28 days** (2oolkit default). The docs
   allow up to 30 days (TP/SL up to 180) and say the SDKs use 24 h; GTT orders are cancelled when their signature
   expires, so resting orders need the longer lifetime. Other signatures use 24 h (SDK default). An order that
   cannot rest — market, IOC, FOK — is signed for 10 minutes (`IMMEDIATE_ORDER_TTL_MS`): it needs its signature only
   while it is being sent, and a copy of the request should not stay valid for weeks.
-- **`INSTRUMENT_HASH_FALLBACK`** table used only when `instrument_hash` comes back empty (production workaround:
+- **`INSTRUMENT_HASH_FALLBACK`** table used only when `instrument_hash` comes back empty (production observation:
   `instrument_hash` can come back missing or null). The contract says to use the API hash
   and compute locally only when the instrument list is unavailable; the live test asserts the table still matches.
-- **Login sends `Cookie: rm=true;`** (remember-me; production practice). Undocumented but harmless: it is not
+- **Login sends `Cookie: rm=true;`** (remember-me; design choice). Undocumented but harmless: it is not
   the `gravity` cookie the docs warn about ("a login that carries it replaces that session").
 - **Leverage via `set_position_config` keeping the other value**: when only `--leverage` (or only `--mode`) is given,
   the CLI reads `get_all_initial_leverage` after `--yes` to keep the current margin type (or leverage). Production
@@ -254,15 +254,14 @@ that only query (`bridge/withdrawal-quote`, `referral/daily_data`) are reads; ev
 - **Account administration** (sub-account creation, API-key/signer management except the builder API key, address
   books, multisig thresholds, strategy creation/settings, algo-trading opt-in) — *not in the API*: GRVT web app only.
 - **`AddSessionKey`** signed type — *not in the API*: contract says no call signs it yet.
-- **2oolkit license gate** and the referred-by edge lookup behind it — *out of scope* (CLAUDE.md decision).
 - **Authenticated behaviour** of every session/signed endpoint beyond the probes below — *not verifiable* without a
   funded account (no real credentials are used).
 
 ## Verification
 
-- **Unit (offline)**: 98 tests — `signing.test.ts` 44 (all 19 official signing cases incl. vault + wallet login and the
+- **Unit (offline)**: 100 tests — `signing.test.ts` 44 (all 19 official signing cases incl. vault + wallet login and the
   bulk two-element case, over-precision rejection, 15 official `order_checks` cases, manual AuthorizeBuilder /
-  AddAccountSignerWithBuilder digests), `builders.test.ts` 26, `client.test.ts` 14, `client-extra.test.ts` 14
+  AddAccountSignerWithBuilder digests), `builders.test.ts` 28, `client.test.ts` 14, `client-extra.test.ts` 14
   (contract field types incl. list filters, trade limit, rate limits, edge errors, wallet login, key sub account,
   pre-send checks, bulk shapes, vault signing, deposit/bridge/builder edge calls, CLI previews).
 - **Live (`LIVE=1`, public only)**: 13 tests — instrument metadata/hash table, currencies, ticker/mini/book/trades,
@@ -270,7 +269,7 @@ that only query (`bridge/withdrawal-quote`, `referral/daily_data`) are reads; ev
   rate-limit headers, list-vs-scalar filter (1003), pre-send checks on live limits, WS `v1.mini.s`, WS `v1.book.d`
   with global sequence numbers. CLI smoke: `market trades/ticker/time`, `raw GET /time`, `raw POST mini`,
   `stream orderbook --delta --count 2`, `order create` pre-send rejection (2064).
-- **Dry-run sweep** (`SWEEP_ONLY=grvt LIVE=1`): 30/30 write commands REACHED, 0 violations, 0 skips; offline run
+- **Dry-run sweep** (`SWEEP_ONLY=grvt LIVE=1`): 30/30 write commands reached their preview, 0 violations, 0 skips; offline run
   passes. The fixture supplies realistic order args, a canned edge `withdrawal-info` and `withdrawal-quote` (listed in
   `readPost`: "Get a quote. Nothing moves yet."). Only public market-data reads and the faked login happen before
   previews (plus those two canned edge reads for `wallet bridge-withdraw`).

@@ -18,7 +18,7 @@ describe.skipIf(!process.env.LIVE)('grvt live (public)', () => {
     expect(Number(inst.tick_size)).toBeGreaterThan(0);
   });
 
-  it('production instrument-hash fallback table matches the live hashes', async () => {
+  it('the built-in instrument-hash fallback table matches the live hashes', async () => {
     const perps = await client.getAllInstruments({ kinds: ['PERPETUAL'] });
     const live = new Map(perps.map((i) => [i.instrument, i.instrument_hash]));
     for (const [name, hash] of Object.entries(INSTRUMENT_HASH_FALLBACK)) {

@@ -980,7 +980,7 @@ function candleQuery(p: { symbol: string; interval: string; startTime: number; e
     interval: p.interval,
     start_time: p.startTime,
     end_time: p.endTime,
-    // Workaround: clamp so an oversized limit never yields a raw HTTP 400.
+    // Design choice: clamp so an oversized limit never yields a raw HTTP 400.
     limit: p.limit === undefined ? undefined : Math.min(Math.max(1, Math.floor(p.limit)), CANDLE_MAX_BARS),
   };
 }

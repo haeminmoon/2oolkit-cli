@@ -84,19 +84,19 @@ group (from each operation's description) matches `rateLimitGroupFor()` and the 
   403 `edge-blocked`; `/oauth2/jwks.json`, `/oauth2/revoke`, `/oauth2/introspect` → 404 `not-found`. Kept because it is
   the documented JWKS feature and the only endpoint that works without credentials.
 - **Auto account** — without `accountSeq` the client uses the first `BROKERAGE` account from `GET /api/v1/accounts`
-  (cached per client). Source: production practice. Kept: the docs
+  (cached per client). Source: design choice. Kept: the docs
   only say accounts is the entry point; the CLI previews show `auto (…)` when nothing is configured.
-- **Token refresh margin 60 s and the 12 h fallback lifetime** when `expires_in` is missing — production
-  practice (`TOKEN_REFRESH_MARGIN_MS`). The docs give `expires_in` (example 86400) and no margin.
+- **Token refresh margin 60 s and the 12 h fallback lifetime** when `expires_in` is missing — 2oolkit default
+  (`TOKEN_REFRESH_MARGIN_MS`). The docs give `expires_in` (example 86400) and no margin.
 - **Shared token file + re-read before re-issuing** (`FileTokenStore` at `<config dir>/cache/toss-token.json`, 0600;
-  after a token 401 the store is re-read before issuing) — implementation of the FAQ advice "하나의 토큰을 공유해
-  사용하세요. 프로세스마다 토큰을 따로 발급하면 서로를 무효화합니다"; the mechanism itself is ours.
+  after a token 401 the store is re-read before issuing) — implementation of the FAQ advice to share one token
+  (issuing a separate token per process makes them invalidate each other); the mechanism itself is a design choice.
 - **5xx / network retries for GET only** (2 retries, backoff). The docs list `500 internal-error / maintenance` but
   prescribe no retry; a non-GET is never retried (could duplicate an order).
 - **Client-side throttle** at the documented TPS per group (ORDER_INFO 3/s in 09:00–09:10 KST). overview.md only
   says clients *may* slow down pre-emptively when `X-RateLimit-Remaining` drops; disable with `rateLimit: false`.
 - **Local order validation** that the server would also do (exact-one-of qty/amount, tif/market combinations, OCO/OTO
-  sides, decimals, ≥ 1억 / > 30억 KRW guards) — doc rules enforced before the dry-run preview, so a preview is
+  sides, decimals, ≥ 100,000,000 / > 3,000,000,000 KRW guards) — doc rules enforced before the dry-run preview, so a preview is
   always a body the server accepts in shape.
 
 ## Exchange-specific semantics
@@ -121,16 +121,16 @@ group (from each operation's description) matches `rateLimitGroupFor()` and the 
   schema still says OPG is "not supported" for responses — request docs win).
 - **High-value guard**: an order (create/modify, and LIMIT conditional orders per leg) of ≥ 100,000,000 KRW needs
   `confirmHighValueOrder: true` (`--confirm-high-value`); above 3,000,000,000 KRW it is always rejected
-  (`422 max-order-amount-exceeded`; the modify schema says "30억원 이상", the error table "초과" — we reject only
-  above, the server decides the boundary). Checked locally only where the notional is known (KR LIMIT); US and MARKET
-  orders are left to the server.
-- **Modify / cancel**: modify returns a NEW `orderId`; KR modify requires `quantity` (positive integer), US modify
+  (`422 max-order-amount-exceeded`; the modify schema says "30억원 이상" (3,000,000,000 KRW or more), the error
+  table "초과" (above) — the builders reject only above, the server decides the boundary). Checked locally only
+  where the notional is known (KR LIMIT); US and MARKET orders are left to the server.
+- **Modify / cancel**: modify returns a new `orderId`; KR modify requires `quantity` (positive integer), US modify
   accepts price only (`400 us-modify-quantity-not-supported`). `order modify` requires `--type` so a limit order is
   never turned into a market order by default. `409 opposite-pending-order-exists` blocks an order while an opposite
   open order exists on the same symbol (not for conditional orders).
 - **Conditional orders**: SINGLE / OCO (both SELL, first trigger > price > second trigger, LIMIT only) / OTO (BUY then
   SELL, LIMIT only); one OCO/OTO per symbol. KR triggers fire in the KRX regular session only, US in every session.
-  Modify replaces the whole order and returns a NEW `conditionalOrderId` (WATCHING/PAUSED only); cancel (204) leaves
+  Modify replaces the whole order and returns a new `conditionalOrderId` (WATCHING/PAUSED only); cancel (204) leaves
   orders it already placed alive. `expireDate` at most one year ahead.
 - **Idempotency**: `clientOrderId` (≤ 36 `[A-Za-z0-9_-]`) is valid for 10 minutes (`409 request-in-progress`,
   `422 idempotency-key-conflict`).
@@ -152,8 +152,8 @@ group (from each operation's description) matches `rateLimitGroupFor()` and the 
   `Retry-After` above `maxRetryWaitMs` (30 s) is thrown with `retryAfter` instead.
 - **WebSocket**: 2 connections per account (a third kicks the oldest), 100 topics per connection (`codes` summed),
   5 declarations/s (`rate-limit-exceeded` → re-declare after ~1 s, no Retry-After), server closes after 180 s without
-  client frames (text `PING` every 60 s). No snapshot on subscribe. Market data is LOSSY; personal channels are
-  LOSSLESS only within one connection (and dropped after 2 s of backpressure) — resync via REST after a reconnect.
+  client frames (text `PING` every 60 s). No snapshot on subscribe. Market data is lossy; personal channels are
+  lossless only within one connection (and dropped after 2 s of backpressure) — resync via REST after a reconnect.
 - **Environments**: production only (`https://openapi.tossinvest.com`); no testnet/sandbox is documented.
 
 ## Excluded
@@ -171,18 +171,18 @@ group (from each operation's description) matches `rateLimitGroupFor()` and the 
 
 ## Verification
 
-- Offline: `npx vitest run src/exchanges/toss` → **97 passed** (+4 live-only skipped) across `builders`, `client`,
-  `commands`, `stream`, `token` tests. `LIVE=1` → **101 passed**. `npx tsc --noEmit` prints nothing for this folder.
+- Offline: `npx vitest run src/exchanges/toss` → **98 passed** (+4 live-only skipped) across `builders`, `client`,
+  `commands`, `stream`, `token` tests. `LIVE=1` also runs the 4 live tests, which passed. `npx tsc --noEmit` prints nothing for this folder.
 - Live tests (no keys involved): unauthenticated `GET /api/v1/prices` → 401 `edge-blocked` with `referenceId`;
   `GET /oauth2/jwks` → RS256 keys + AUTH rate-limit headers; unknown path → BFF 404 `not-found` with `requestId`;
   WebSocket handshake with a bogus token → HTTP 401, `connect()` refreshes once then rejects.
 - Dry-run sweep: `SWEEP_ONLY=toss LIVE=1 npx vitest run src/__tests__/dry-run-sweep.test.ts` → **8/8 write commands
-  REACHED** the preview (`order create|modify|cancel`, `conditional create|modify|cancel`, `auth refresh`, `raw POST`)
+  reached** the preview (`order create|modify|cancel`, `conditional create|modify|cancel`, `auth refresh`, `raw POST`)
   with **zero network requests**; offline run also passes. Fixture: `__tests__/dry-run.fixture.ts` (argv only).
 - Signature/credential probes (throwaway values generated on the spot; nothing can move funds), 2026-12-05:
   1. `issueToken` with a random `client_id`/`client_secret` → `401 invalid_client` "Client authentication failed:
      client_id" — the form body is parsed as sent (a malformed body would be `400 invalid_request`).
   2. Same with an empty `client_secret` → `400 invalid_request` "OAuth 2.0 Parameter: client_secret" — OAuth2 error
      shape mapped to `TossApiError`.
-  3. Probe 1 repeated after the header fallback → `requestId` taken from the `X-Request-Id` header (`5LHutPkk1Q2bK83b`).
+  3. Probe 1 repeated to check the header fallback → `requestId` taken from the `X-Request-Id` header.
   4. WebSocket handshake with a bogus bearer token (`not-a-token`) → HTTP 401 (also the live test above).

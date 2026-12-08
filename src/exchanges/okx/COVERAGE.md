@@ -432,17 +432,17 @@ Kept on purpose; each item names its source.
 
 - **51001 for an unknown instId** (not an empty list) → `findInstrument` returns null, `getInstrument` throws — production
   observation; reconfirmed live 2026-12-05 (`getTicker NOPE-USDT-SWAP` → 51001).
-- **Auto clock re-sync**: 50102/50112 re-reads `/public/time` and resends once. The docs only advise syncing; production
-  practice. Such requests are rejected at the auth layer, so the retry cannot double-execute.
+- **Auto clock re-sync**: 50102/50112 re-reads `/public/time` and resends once. The docs only advise syncing; 2oolkit
+  default. Such requests are rejected at the auth layer, so the retry cannot double-execute.
 - **Client-side slippage cap for market orders** (`placeMarketOrder`, `order place -t market --max-slippage`): IOC at
-  best ask/bid × (1 ± %), floored/ceiled to tickSz, `pxAmendType 1`, clamp 0.01–10 % — production practice.
+  best ask/bid × (1 ± %), floored/ceiled to tickSz, `pxAmendType 1`, clamp 0.01–10 % — design choice.
   OKX's own `slippagePct` is SPOT/MARGIN only.
 - **Idempotent setters** `ensurePositionMode` / `ensureLeverage` (skip no-op changes; 59107 otherwise) and
-  `assertApiKeyTradable` / `assertInstrumentsTradable` — production practice.
-- **`getRecentCandles`** pages `/market/candles` then `/market/history-candles` — production practice.
-- **10-minute instrument cache** (`getInstrumentCached`) and decimal coin↔contract math — production
-  practice (float division drifted off lotSz → 51121 in production).
-- **`OKX_DEMO=true`** also selects demo — production practice.
+  `assertApiKeyTradable` / `assertInstrumentsTradable` — design choice.
+- **`getRecentCandles`** pages `/market/candles` then `/market/history-candles` — design choice.
+- **10-minute instrument cache** (`getInstrumentCached`) and decimal coin↔contract math — design choice. The math is
+  decimal because float division can leave a size off a lotSz multiple, which OKX rejects with 51121.
+- **`OKX_DEMO=true`** also selects demo — design choice.
   It is read as a yes/no switch (`true`, `1`, `yes`, `on`); a value that is neither yes nor no is an error rather than
   live. It applies to every account, named ones included: it can only make a request less real.
 - **`speedBump` on single `order place`**: the REST Place-order table omits it, while Place-multiple-orders, Amend and
@@ -513,15 +513,15 @@ even though they touch earn/loan balances, because the docs place them under acc
 ## Verification
 
 - **Unit tests** (offline): 296 — `okx.test.ts` 35 (signing vectors, envelopes, conversions, CLI builders, WS),
-  `okx-endpoints.test.ts` 236 (122 endpoints added or changed in this audit + array-body signing + client-side
-  guards; 110 pre-existing signed endpoints with method, path, query/body, auth headers and a re-computed signature over
-  the captured bytes; 2 docs-inventory checks), `okx-cli.test.ts` 25 (flag → payload mapping through the real command tree with a fetch
+  `okx-endpoints.test.ts` 236 (122 endpoint cases with method, path, query/body and auth; 110 signed-endpoint cases
+  that also check the key headers and re-compute the signature over the captured bytes; array-body signing;
+  client-side guards; 2 docs-inventory checks), `okx-cli.test.ts` 25 (flag → payload mapping through the real command tree with a fetch
   that throws: sizing notes, price/tgtCcy/outcome validation, bots, RFQ, spread, ws-trade, transfers).
 - **Live** (`LIVE=1`, public only): 13 — 8 in `okx.test.ts`, 5 in `okx-live.test.ts` (event contracts, grid
   calculators incl. the public POST `min-investment`, block-trading data, spreads, business-endpoint WS). Plus a
-  one-off smoke over all 65 pre-existing public GET endpoints on 2026-12-05 (all answered; `estimated-settlement-info`
-  re-checked with a listed BTC-USD future) and CLI checks of every new public command and stream.
-- **Dry-run sweep**: `SWEEP_ONLY=okx LIVE=1` → 105/105 write commands REACHED the preview, 0 skipped, 0 requests of
+  one-off smoke over 65 public GET endpoints on 2026-12-05 (all answered; `estimated-settlement-info` re-checked with
+  a listed BTC-USD future) and CLI checks of further public commands and streams.
+- **Dry-run sweep**: `SWEEP_ONLY=okx LIVE=1` → 105/105 write commands reached the preview, 0 skipped, 0 requests of
   any kind (no write command reads before its preview). Offline sweep: no violations. 15 fixture argv
   (`__tests__/dry-run.fixture.ts`) cover inputs the generator cannot guess (JSON legs, ranges, distinct accounts,
   instIdCode, `/api/v5` raw path).

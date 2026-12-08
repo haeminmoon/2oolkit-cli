@@ -16,7 +16,7 @@ export function registerAccountCommands(cmd: Command): void {
     .option('--asset <code>', 'filter by asset, e.g. USDT')
     .action(action(async (opts) => privateClient().getBalance({ asset: opts.asset })));
 
-  readCommand(account, 'equity', 'Total account value = max(/account wallet+uPnL, /account/margin cross+isolated+uPnL) — production-verified')
+  readCommand(account, 'equity', 'Total account value = max(/account wallet+uPnL, /account/margin cross+isolated+uPnL), as the app shows it')
     .option('--with-raw', 'include the raw /account and /account/margin payloads')
     .action(
       action(async (opts) => {

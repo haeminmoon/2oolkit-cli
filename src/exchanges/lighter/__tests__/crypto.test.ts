@@ -71,7 +71,7 @@ describe('lighter.crypto — reference vectors', () => {
       11997661877740155273n,
       12485021000320141292n,
     ]);
-    // 체의 위수 이상인 입력도 같은 값으로 줄여 처리해야 한다
+    // Inputs at or above the field order must be reduced to the same values
     const P = c.GL_P;
     expect(
       c.poseidon2HashNoPad([
@@ -216,17 +216,17 @@ describe('lighter.crypto — reference vectors', () => {
     const k = c.randomScalar();
     const viaTable = c.ecMulGenerator(k);
     expect(c.ecEquals(viaTable, c.ecMul(c.EC_GENERATOR, k))).toBe(true);
-    // n·G = 중립원
+    // n·G = neutral element
     const nMinus1 = c.ecMul(c.EC_GENERATOR, c.EC_ORDER - 1n);
     expect(c.ecIsNeutral(nMinus1)).toBe(false);
     expect(c.ecIsNeutral(c.ecAdd(nMinus1, c.EC_GENERATOR))).toBe(true);
-    // 더블링 == 자기 자신과의 덧셈 (완전 공식)
+    // Doubling == adding a point to itself (complete formulas)
     expect(c.ecEquals(c.ecDouble(viaTable), c.ecAdd(viaTable, viaTable))).toBe(
       true,
     );
     const decoded = c.ecDecode(c.ecEncode(viaTable));
     expect(decoded && c.ecEquals(decoded, viaTable)).toBe(true);
-    // 0 은 중립원으로만 복원되고, 곡선 위에 없는 값은 거부된다
+    // 0 decodes only to the neutral element, and values that are not on the curve are rejected
     expect(c.ecIsNeutral(c.ecDecode(c.FP5_ZERO) as c.EcPoint)).toBe(true);
     let rejected = 0;
     for (let i = 1n; i <= 40n; i++) {
@@ -243,7 +243,7 @@ describe('lighter.crypto — reference vectors', () => {
     expect(root).not.toBeNull();
     expect([...c.fp5Square(root as c.Fp5)]).toEqual([...c.fp5Square(a)]);
     expect([...c.fp5FromBytes(c.fp5ToBytes(a))]).toEqual([...a]);
-    // 정규형이 아닌 limb 는 거부
+    // A non-canonical limb is rejected
     const bad = Buffer.alloc(40, 0xff);
     expect(() => c.fp5FromBytes(bad)).toThrow(/not canonical/);
     expect(() => c.fp5FromBytes(Buffer.alloc(39))).toThrow(/40 bytes/);
@@ -374,7 +374,7 @@ describe('lighter.crypto — reference vectors', () => {
       expect(sig.e).toBe(limbs(v.e));
       const pk = c.schnorrPublicKey(sk);
       expect(c.schnorrVerify(pk, msg, sig)).toBe(true);
-      // 서명·메시지·키 중 하나라도 다르면 실패
+      // Fails if the signature, the message or the key differs
       expect(c.schnorrVerify(pk, msg, { s: sig.s, e: sig.e ^ 1n })).toBe(false);
       expect(c.schnorrVerify(pk, msg, { s: sig.s ^ 1n, e: sig.e })).toBe(false);
       const otherMsg = c.poseidon2HashToFp5([1n]);
@@ -382,7 +382,7 @@ describe('lighter.crypto — reference vectors', () => {
       expect(c.schnorrVerify(c.schnorrPublicKey(sk + 1n), msg, sig)).toBe(
         false,
       );
-      // 정규형이 아닌(n 이상) 서명 값은 거부 — 서명 변조 방지
+      // Non-canonical signature values (n or more) are rejected — against signature malleability
       expect(
         c.schnorrVerify(pk, msg, { s: sig.s + c.EC_ORDER, e: sig.e }),
       ).toBe(false);
@@ -394,7 +394,7 @@ describe('lighter.crypto — reference vectors', () => {
     const msg = c.poseidon2HashToFp5([42n]);
     const a = c.schnorrSign(msg, sk);
     const b = c.schnorrSign(msg, sk);
-    // 같은 메시지라도 서명은 달라야 한다 (k 재사용 = 개인키 노출)
+    // Two signatures of the same message must differ (reusing k = exposing the private key)
     expect(a.s === b.s && a.e === b.e).toBe(false);
     const pk = c.schnorrPublicKey(sk);
     expect(c.schnorrVerify(pk, msg, a)).toBe(true);

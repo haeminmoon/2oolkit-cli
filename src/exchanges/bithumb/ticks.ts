@@ -2,7 +2,7 @@ import Decimal from 'decimal.js';
 
 /**
  * Bithumb KRW-market price units (tick sizes).
- * The official API docs do not publish this table; it is the table used in production for order pricing.
+ * The official API docs do not publish this table (source: production observation).
  * A wrong tick is rejected by the exchange with `invalid_price` / `invalid_price_bid|ask`, never silently rounded.
  * For BTC-quoted pairs use `market.bid.price_unit` from `getOrderChance()`.
  */

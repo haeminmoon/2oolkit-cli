@@ -29,9 +29,10 @@ const sigOf = (txInfo: string): Buffer =>
 const blankSig = (txInfo: string): string =>
   txInfo.replace(/"Sig":"[^"]*"/, '"Sig":""');
 
-// ─── 서명 (실제 체인 트랜잭션이 기준) ────────────────────────────────
+// ─── Signing (checked against real chain transactions) ────────────────
 
-// 2026-12-03 메인넷(체인 ID 304)에 실행된 트랜잭션. hash = 서명한 해시, info = 서버가 저장한 tx_info (Sig 는 비어 온다)
+// Transactions executed on mainnet (chain ID 304) on 2026-12-03. hash = the signed hash, info = tx_info as
+// stored by the server (Sig comes back empty)
 const CHAIN_TXS = {
   updateLeverage: {
     type: 20,
@@ -90,7 +91,8 @@ describe('lighter.signing — on-chain transactions', () => {
     }
   });
 
-  // 해시는 키와 무관하므로 아무 키로 같은 입력을 서명하면 체인의 hash·info 가 그대로 나와야 한다
+  // The hash does not depend on the key, so signing the same input with any key must give the chain's hash
+  // and info exactly
   it('signer reproduces the on-chain order (integrator attribute) byte for byte', () => {
     const tx = CHAIN_TXS.orderWithIntegrator;
     const signer = signerFor(719528, 10);
@@ -167,7 +169,7 @@ describe('lighter.signing — on-chain transactions', () => {
     );
     expect(signed.txHash).toBe(tx.hash);
     expect(blankSig(signed.txInfo)).toBe(tx.info);
-    // 다른 주인에게 보낼 때 L1 지갑이 서명할 본문
+    // The message the L1 wallet signs for a transfer to another owner
     expect(signed.messageToSign).toBe(
       [
         'Transfer',
@@ -212,7 +214,7 @@ describe('lighter.signing — signer behaviour', () => {
     expect(lighterPublicKeyFromPrivateKey(key.privateKey)).toBe(
       signer.publicKey,
     );
-    // 0x 유무와 대소문자는 무관
+    // The 0x prefix and letter case do not matter
     expect(
       lighterPublicKeyFromPrivateKey(key.privateKey.slice(2).toUpperCase()),
     ).toBe(signer.publicKey);
@@ -290,14 +292,14 @@ describe('lighter.signing — signer behaviour', () => {
   });
 
   it('keeps 64-bit order indexes exact in tx_info', () => {
-    const big = '34058472731072770'; // 2^53 초과 — number 로는 표현 불가
+    const big = '34058472731072770'; // above 2^53 — not representable as a number
     const signed = signer.signCancelOrder(
       { marketIndex: 120, index: big },
       opts,
     );
     expect(signed.txInfo).toContain(`"Index":${big},`);
     expect(parseLighterTxInfo(signed.txInfo).Index).toBe(BigInt(big));
-    // 정밀도가 이미 깨진 number 는 받지 않는다
+    // A number that has already lost precision is refused
     expect(() =>
       signer.signCancelOrder(
         { marketIndex: 120, index: 34058472731072770 },
@@ -365,11 +367,11 @@ describe('lighter.signing — signer behaviour', () => {
   it('enforces attribute rules and scopes attributes to the tx kind', () => {
     const attrsOf = (txInfo: string) =>
       parseLighterTxInfo(txInfo).L2TxAttributes;
-    // 수수료는 파트너 계정 없이 못 쓴다
+    // A fee cannot be used without a partner account
     expect(() =>
       signer.signCreateOrder(limitOrder, { ...opts, integratorTakerFee: 10 }),
     ).toThrow(/integratorAccountIndex/);
-    // 자기체결 모드와 파트너 수수료는 함께 못 쓴다
+    // Self-trade mode and a partner fee cannot be used together
     expect(() =>
       signer.signCreateOrder(limitOrder, {
         ...opts,
@@ -385,7 +387,7 @@ describe('lighter.signing — signer behaviour', () => {
         selfTradeEqualityMode: 1,
       }),
     ).toThrow(/reduce mode/);
-    // 기본값은 속성으로 치지 않는다 → 해시도 속성 없는 것과 같다
+    // Default values do not count as attributes → the hash is the same as without attributes
     const plain = signer.signCreateOrder(limitOrder, opts);
     const defaults = signer.signCreateOrder(limitOrder, {
       ...opts,
@@ -396,14 +398,14 @@ describe('lighter.signing — signer behaviour', () => {
     });
     expect(attrsOf(plain.txInfo)).toBeNull();
     expect(defaults.txHash).toBe(plain.txHash);
-    // 주문과 무관한 속성은 섞여 들어가지 않는다
+    // Attributes that do not apply to an order are left out
     const stray = signer.signCreateOrder(limitOrder, {
       ...opts,
       cancelAllMarketIndex: 7,
       orderVersion: 3,
     });
     expect(stray.txHash).toBe(plain.txHash);
-    // 속성이 있으면 해시가 달라지고 tx_info 에 실린다
+    // An attribute changes the hash and appears in tx_info
     const skip = signer.signCreateOrder(limitOrder, {
       ...opts,
       skipNonce: true,
@@ -431,7 +433,7 @@ describe('lighter.signing — signer behaviour', () => {
       '5': 120n,
     });
     expect(one.txHash).not.toBe(all.txHash);
-    // 255 는 "전 마켓" 표식이라 속성 없음과 같다
+    // 255 marks "all markets", so it is the same as no attribute
     const nil = signer.signCancelAllOrders(
       { timeInForce: LIGHTER_CANCEL_ALL_TIF.IMMEDIATE },
       { ...opts, cancelAllMarketIndex: 255 },
@@ -486,7 +488,7 @@ describe('lighter.signing — signer behaviour', () => {
     expect(
       hashLighterTxInfo(MAINNET, LIGHTER_TX_TYPE.CREATE_GROUPED_ORDERS, info),
     ).toBe(signed.txHash);
-    // 주문 순서가 바뀌면 해시도 바뀐다
+    // Reordering the orders changes the hash
     expect(
       signer.signCreateGroupedOrders(OTOCO, [entry, sl, tp], opts).txHash,
     ).not.toBe(signed.txHash);
@@ -538,7 +540,7 @@ describe('lighter.signing — signer behaviour', () => {
     expect(
       hashLighterTxInfo(MAINNET, LIGHTER_TX_TYPE.UPDATE_MARGIN, info),
     ).toBe(signed.txHash);
-    // 상위 32비트만 다른 금액과 해시가 달라야 한다
+    // The hash must differ from that of an amount that differs only in the upper 32 bits
     const other = signer.signUpdateMargin(
       { marketIndex: 120, usdcAmount: 12345n, direction: 1 },
       opts,
@@ -579,7 +581,7 @@ describe('lighter.signing — signer behaviour', () => {
     const attached = attachLighterL1Signature(signed, l1Sig);
     expect(parseLighterTxInfo(attached.txInfo).L1Sig).toBe(l1Sig);
     expect(attached.txHash).toBe(signed.txHash);
-    // 잘못된 서명·이미 채워진 자리·자리 없는 트랜잭션은 거부
+    // A malformed signature, a slot that is already filled and a transaction without a slot are rejected
     expect(() => attachLighterL1Signature(signed, '0x1234')).toThrow(
       /65 bytes/,
     );
@@ -605,7 +607,7 @@ describe('lighter.signing — signer behaviour', () => {
     const parts = token.split(':');
     expect(parts.slice(0, 3)).toEqual([String(deadline), '12345', '5']);
     expect(parts[3]).toMatch(/^[0-9a-f]{160}$/);
-    // 메시지를 8바이트씩 리틀엔디언 체 원소로 → Poseidon2 → 서명
+    // Message as little-endian field elements of 8 bytes each → Poseidon2 → signature
     const message = Buffer.from(parts.slice(0, 3).join(':'), 'utf8');
     const elems: bigint[] = [];
     for (let i = 0; i < message.length; i += 8) {

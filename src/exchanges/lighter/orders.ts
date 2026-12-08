@@ -13,7 +13,7 @@ import {
 
 /**
  * Human units ↔ signed integers, and order construction rules.
- * Pure functions (no network): the CLI previews their output before signing; bots call them directly.
+ * Pure functions (no network): the CLI previews their output before signing; library users call them directly.
  *
  * Rules follow docs.lighter.xyz "Signing Transactions" / "Order Types & Matching" and the official
  * signer's Validate (re-checked by LighterSigner before anything is signed).

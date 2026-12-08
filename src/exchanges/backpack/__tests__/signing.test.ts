@@ -23,7 +23,7 @@ const SEED = Buffer.from(RFC_SEED_HEX, 'hex').toString('base64'); // nWGxne/9WmC
 const PUB = Buffer.from(RFC_PUB_HEX, 'hex').toString('base64'); // 11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=
 
 /** Independent signer: PKCS#8 DER prefix + Node crypto Ed25519. */
-function productionSign(seedB64: string, message: string): string {
+function nodeCryptoSign(seedB64: string, message: string): string {
   const raw = Buffer.from(seedB64, 'base64').subarray(0, 32);
   const der = Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), raw]);
   return nodeSign(null, Buffer.from(message), createPrivateKey({ key: der, format: 'der', type: 'pkcs8' })).toString('base64');
@@ -140,9 +140,9 @@ describe('backpack query signing: signed bytes = sent bytes', () => {
 
   it('a URLSearchParams string differs from ours only by the encoded comma', () => {
     const ours = queryString(queryPairs({ limit: 5, sources: 'Manual,AutoLend' }));
-    const bot = new URLSearchParams({ limit: '5', sources: 'Manual,AutoLend' }).toString();
-    expect(bot).toBe('limit=5&sources=Manual%2CAutoLend');
-    expect(ours).toBe(bot.replace('%2C', ','));
+    const urlEncoded = new URLSearchParams({ limit: '5', sources: 'Manual,AutoLend' }).toString();
+    expect(urlEncoded).toBe('limit=5&sources=Manual%2CAutoLend');
+    expect(ours).toBe(urlEncoded.replace('%2C', ','));
   });
 });
 
@@ -181,7 +181,7 @@ describe('backpack ed25519 keys and signatures', () => {
     ];
     for (const [msg, sig] of vectors) {
       expect(signMessage(msg, SEED)).toBe(sig);
-      expect(productionSign(SEED, msg)).toBe(sig);
+      expect(nodeCryptoSign(SEED, msg)).toBe(sig);
       expect(verifySignature(msg, sig, PUB)).toBe(true);
     }
   });

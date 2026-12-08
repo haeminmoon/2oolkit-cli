@@ -96,7 +96,7 @@ export function snapToStep(value: string, step: string, mode: 'floor' | 'ceil' |
   return units.mul(s).toFixed(stepDecimals(step));
 }
 
-// ─── Account equity (production quirk) ────────────────────────────────
+// ─── Account equity (production observation) ──────────────────────────
 
 export interface AccountEquity {
   /** max(walletTotal, marginsTotal) over the candidates that are > 0. */
@@ -135,8 +135,8 @@ function dec(v: unknown): Decimal | null {
 /**
  * Total account value as shown in the Flipster app.
  *
- * Flipster books the same account value in different fields over time (2026-08, production: a
- * ~2.6k bonus credit moved from the margin rows into /account within a day), so this
+ * Flipster books the same account value in different fields over time (production observation,
+ * 2026-08: a bonus credit moved from the margin rows into /account within a day), so this
  * computes two formulas and takes the larger:
  *   [A] /account:        totalWalletBalance + totalUnrealizedPnl
  *   [B] /account/margin: Σ marginBalance (cross) + Σ reservedForIsolatedMargin + isolated uPnL

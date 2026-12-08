@@ -650,7 +650,7 @@ describe('flipster stream helpers', () => {
   });
 });
 
-describe.skipIf(!process.env.LIVE)('flipster live (public, audit)', () => {
+describe.skipIf(!process.env.LIVE)('flipster live (public)', () => {
   it('captures the x-ratelimit-* headers on a public call', async () => {
     const c = new FlipsterClient();
     expect(await c.ping()).toEqual({});

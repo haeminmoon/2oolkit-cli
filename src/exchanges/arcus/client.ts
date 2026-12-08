@@ -360,7 +360,7 @@ export class ArcusClient {
 
   /**
    * GET /v1/candles — `to` (µs) is required by the API; defaults to now. `from` XOR `countback` (≤ 1500).
-   * Production note: returns newest first with the forming bar (isFinal=false) at [0] — sort by
+   * Production observation: returns newest first with the forming bar (isFinal=false) at [0] — sort by
    * openTime before series math.
    */
   getCandles(params: GetCandlesParams) {

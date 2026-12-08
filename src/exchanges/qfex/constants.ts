@@ -20,7 +20,7 @@ export interface QfexEndpoints {
 
 /**
  * Production runs on qfex.com. UAT (`qfex.io`) is a separate exchange instance with no real funds — the same API,
- * but prod keys are rejected there (that is the "api.qfex.io → 401 invalid HMAC signature" seen in production).
+ * but prod keys are rejected there ("api.qfex.io → 401 invalid HMAC signature"; production observation).
  */
 export const QFEX_ENDPOINTS: Record<QfexEnv, QfexEndpoints> = {
   prod: {
@@ -144,7 +144,7 @@ export const QFEX_ACCEPTED_STATUSES: ReadonlySet<string> = new Set([
 
 export const isQfexRejectedStatus = (status: string): boolean => !QFEX_ACCEPTED_STATUSES.has(status);
 
-/** `client_order_id` / `client_twap_id` length bounds (server rejects outside 1–36, measured in production). */
+/** `client_order_id` / `client_twap_id` length bounds (server rejects outside 1–36; production observation). */
 export const QFEX_CLIENT_ID_MAX = 36;
 
 /** `/user/positions` on an account that never deposited answers 500 with this detail (measured). */

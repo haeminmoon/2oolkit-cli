@@ -26,7 +26,7 @@ describe('builder codes and fees are disclosed', () => {
   );
 
   it('the README has the section, under the heading the install scripts point to', () => {
-    // Where it sits in the README is the owner's choice (2026-12-07: at the end). What a person is told before
+    // The section sits at the end of the README. What a person is told before
     // anything is installed is what the install scripts print, with a link to this heading.
     expect(start).toBeGreaterThan(0);
     expect(README.match(/^## Builder codes and fees$/gm)).toHaveLength(1);
@@ -46,9 +46,9 @@ describe('builder codes and fees are disclosed', () => {
 
   it('a sign-up link that is 2oolkit’s partner link is explained in the README, not listed, and tagged on the page', () => {
     const partner = EXCHANGES.filter((ex) => ex.keyHelp?.signup?.partner).map((ex) => ({ exchange: ex.id, url: ex.keyHelp!.signup!.url }));
-    // A new partner link is a decision of the owner: add it here when it is made.
+    // A new partner link is added here together with its sign-up link in the module's key help.
     expect(partner.map((p) => p.exchange).sort()).toEqual(['backpack', 'flipster', 'grvt', 'hyperliquid', 'lighter', 'okx', 'pacifica', 'variational']);
-    // Owner, 2026-12-08: no referral link in the README. One sentence says what the tag on the page means.
+    // The README lists no referral link; one sentence says what the tag on the page means.
     for (const p of partner) expect(README, p.exchange).not.toContain(p.url);
     expect(README).toMatch(/"partner link" is 2oolkit's referral link: the\s+exchange pays 2oolkit a reward/);
     const page = fs.readFileSync(path.join(ROOT, 'src/setup/page.ts'), 'utf8');
@@ -58,7 +58,7 @@ describe('builder codes and fees are disclosed', () => {
   });
 
   it('the README is in English only', () => {
-    // Owner, 2026-12-08: the product speaks English, its README too.
+    // The product speaks English, its README too.
     expect(README.match(/[\u1100-\u11FF\u3130-\u318F\uAC00-\uD7AF]+/g)).toBeNull();
   });
 

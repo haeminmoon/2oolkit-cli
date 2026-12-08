@@ -492,7 +492,7 @@ export class TossClient {
     return this.request('POST', '/api/v1/orders', { body, account: acct(opts), group: 'ORDER' });
   }
 
-  /** POST /api/v1/orders/{orderId}/modify — returns the NEW orderId. KR: quantity required; US: price only. */
+  /** POST /api/v1/orders/{orderId}/modify — returns the new orderId. KR: quantity required; US: price only. */
   modifyOrder(orderId: string, body: TossOrderModifyRequest, opts: TossAccountOption = {}): Promise<TossOrderOperationResponse> {
     return this.request('POST', `/api/v1/orders/${seg(orderId)}/modify`, { body, account: acct(opts), group: 'ORDER' });
   }
@@ -529,7 +529,7 @@ export class TossClient {
     });
   }
 
-  /** POST /api/v1/conditional-orders/{id}/modify — full replacement; returns a NEW conditionalOrderId. */
+  /** POST /api/v1/conditional-orders/{id}/modify — full replacement; returns a new conditionalOrderId. */
   modifyConditionalOrder(
     conditionalOrderId: string,
     body: TossConditionalOrderModifyRequest,

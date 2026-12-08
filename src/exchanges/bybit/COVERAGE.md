@@ -4,7 +4,7 @@ Spec: <https://bybit-exchange.github.io/docs/v5/intro>, audited against the docs
 (`github.com/bybit-exchange/docs`, commit `617841e`, 2026-12-04: every `docs/v5/**/*.mdx` page, `sidebars.js`,
 `changelog/v5.mdx`, `enum.mdx`, `error.mdx`) and the official signing examples
 (`github.com/bybit-exchange/api-usage-examples`, `V5_demo/api_demo/Encryption_HMAC.*`, `Encryption_RSA.py`).
-Production fixes are listed under "Not in the official docs".
+Behaviour the docs do not back is listed under "Not in the official docs".
 
 Verification legend: **L** live call against the mainnet public API (`LIVE=1` tests and/or CLI smoke run) ·
 **U** unit test (request building / signing / mocked fetch) · **D** reached its preview in the dry-run sweep with zero
@@ -13,25 +13,24 @@ requests sent · **K** needs API keys — not callable here (the signed request 
 ## Inventory (docs → code)
 
 The docs publish 469 REST operations (unique method + path, `<APIEndpoint>` of every page). 251 are implemented;
-the other 218 are excluded below by product line (earn, loans, broker, fiat, …). Before this audit 160 were
-implemented.
+the other 218 are excluded below by product line (earn, loans, broker, fiat, …).
 
 | Docs area (folder) | Documented | Implemented | Notes |
 |---|---|---|---|
-| Market (+ announcements, system status) | 28 | 28 | options endpoints added (historical volatility, new delivery price, option base coins, corporate actions) |
+| Market (+ announcements, system status) | 28 | 28 | incl. options endpoints (historical volatility, new delivery price, option base coins, corporate actions) |
 | Trade (order) + strategy orders | 13 + 4 | 17 | + WebSocket order entry (6 ops) |
-| Bots (under Trade) | 18 | 18 | added |
-| Position | 12 | 12 | closed options positions added |
-| Account (incl. coin greeks) | 29 | 29 | option asset info, coin greeks added |
+| Bots (under Trade) | 18 | 18 | |
+| Position | 12 | 12 | incl. closed options positions |
+| Account (incl. coin greeks) | 29 | 29 | incl. option asset info, coin greeks |
 | Demo trading | 2 | 2 | |
 | Asset (incl. convert, small balances, portfolio margin) | 45 | 38 | fiat-convert (7) excluded |
 | User (sub accounts, API keys, TradFi agreement) | 17 | 15 | referral code / invitations (2) excluded |
 | Spot margin trade (UTA) | 25 | 25 | |
-| RFQ trading | 16 | 16 | added |
-| Event trading (market makers) | 10 | 10 | added |
+| RFQ trading | 16 | 16 | |
+| Event trading (market makers) | 10 | 10 | |
 | Web3 / Alpha: trade, prediction, farm | 10 + 17 + 8 | 27 | farm (earn) excluded |
-| Pre-upgrade | 6 | 6 | added |
-| Rate limit for Pros / institution connection | 4 + 3 | 7 | added |
+| Pre-upgrade | 6 | 6 | |
+| Rate limit for Pros / institution connection | 4 + 3 | 7 | |
 | Abandoned endpoints | 16 | 1 | `set-tpsl-mode` kept, the rest excluded |
 | Spread trading | 12 | 0 | suspended 2026-12-01 |
 | Earn / finance (78), crypto loan (10 + 29), institutional loan (9), broker (11), affiliate (3), referral (4), card (8), file (2), TM on-chain (3), leveraged tokens (5), RWA stocks (9), tax (3) | 174 | 0 | excluded |
@@ -416,20 +415,20 @@ through the dry-run gate. Verified: L (GET), D (POST).
 - **`testnet` (legacy flag) is a yes/no switch**: `true`, `1`, `yes`, `on` select testnet when `env` is not set; a
   value that is neither yes nor no is an error, and so is `testnet=true` together with an explicit `env=mainnet` —
   two settings that disagree about real money are not resolved by picking one.
-- **recvWindow default 10000 ms** (docs: 5000) to absorb latency / clock drift — production
-  practice (`DEFAULT_RECV_WINDOW = 10_000`). Overridable (`recvWindow` option / `BYBIT_RECV_WINDOW`).
+- **recvWindow default 10000 ms** (docs: 5000) to absorb latency / clock drift — 2oolkit default
+  (`DEFAULT_RECV_WINDOW = 10_000`). Overridable (`recvWindow` option / `BYBIT_RECV_WINDOW`).
 - **Unknown symbol on instruments-info → 10001**, not an empty list; `findInstrument` maps it to `null` — production
   observation (measured 2026-09-28).
 - **Signed GET with bad auth → empty-body HTTP 401** (POST: 200 + 10003); surfaces as `HttpError` — production
   observation.
 - **`setLeverage` / `switchPositionMode` absorb 110043 / 110025** ("not modified") by default (`{ ignoreNotModified:
   false }` / CLI `--strict` surface them); 34040 is deliberately not absorbed (the docs say it also means "missing
-  parameter") — production practice.
-- **`placeMarketOrder` forces `marketUnit=baseCoin` for spot and clamps slippage Percent to 0.01-10** — production
-  practice (the 0.01-10 range itself is documented on /v5/order/create).
+  parameter") — 2oolkit default.
+- **`placeMarketOrder` forces `marketUnit=baseCoin` for spot and clamps slippage Percent to 0.01-10** — design
+  choice (the 0.01-10 range itself is documented on /v5/order/create).
 - **Long/short ratio period `1d`, not the enum page's `4d`**: `period=4d` returns an empty list, `1d` returns data
   (live probe 2026-12-05; the endpoint page lists `1d`).
-- **Historical volatility `quoteCoin` default `USD` returns `[]`**: options are USDT-quoted now; pass
+- **Historical volatility `quoteCoin` default `USD` returns `[]`**: options are USDT-quoted; pass
   `--quote-coin USDT` (live probe 2026-12-05).
 - **Option WS acks may arrive after the first data push** (live probe 2026-12-05); the CLI does not depend on the order.
 - **RFQ `config` / `public-trades` and spot-grid `validate-input` are signed** even though the names / the docs'
@@ -557,11 +556,12 @@ through the dry-run gate. Verified: L (GET), D (POST).
   `bot.test.ts` 26, `alpha.test.ts` 32. Signing: HMAC and RSA fixed vectors for the docs GET/POST sign strings, for
   full client requests (signed GET query, signed POST body, encoded `No%20VIP` query value) and the WS auth string;
   expected values computed with OpenSSL, independently of this code. Transport tests (mocked fetch) assert method,
-  path, exact query/body and signature for every added endpoint and every RFQ / event / bot / Alpha method.
+  path, exact query/body and signature for the options, pre-upgrade, rate-limit and institution endpoints
+  (`bybit-audit.test.ts`) and every RFQ / event / bot / Alpha method.
 - **Live (`LIVE=1`, public only)**: 18 tests — `bybit.live.test.ts` 9, `bybit-audit.live.test.ts` 4 (options market
-  data, new option endpoints, RPI book, VIP data, option WS), `rfq-event.live.test.ts` 5. All pass (2026-12-05).
+  data, option endpoints, RPI book, VIP data, option WS), `rfq-event.live.test.ts` 5. All pass (2026-12-05).
 - **Dry-run sweep** (`SWEEP_ONLY=bybit LIVE=1 npx vitest run src/__tests__/dry-run-sweep.test.ts`): 94 write
-  commands, **94 REACHED, 0 skipped, 0 violations, 0 requests sent** (no write command reads before its preview).
+  commands, **94 reached, 0 skipped, 0 violations, 0 requests sent** (no write command reads before its preview).
   Fixture `__tests__/dry-run.fixture.ts` merges one part per product line (`__tests__/fixture-parts/*.ts`).
 - **Signature-acceptance probes**: none. HMAC keys cannot be generated on the spot (Bybit issues them), and an RSA
   key only works after its public key is registered on an account — a fresh key is rejected as an unknown API key

@@ -1521,7 +1521,7 @@ export class LighterClient {
   /**
    * Unique-across-markets client order index (1 … 2^48−1):
    *   [ seconds since 2025-01-01 : 31 bits ][ API key index : 8 bits ][ slot : 9 bits ]
-   * Increasing within a process, never clashes between bots on different API keys.
+   * Increasing within a process, never clashes between programs on different API keys.
    */
   nextClientOrderIndex(): number {
     const nowSec = Math.floor(Date.now() / 1000) - CLIENT_ORDER_EPOCH_SEC;

@@ -89,7 +89,7 @@ Verification legend
 | Helper | What |
 |---|---|
 | `cancelAllOrders({symbol?})` / `order cancel-all` | GET pending orders, then DELETE each in turn; reports failures per order |
-| `getAccountEquity()` / `account equity`, pure `computeAccountEquity()` | production balance formula (see below) |
+| `getAccountEquity()` / `account equity`, pure `computeAccountEquity()` | balance formula from production observation (see below) |
 | `getFundingHistory()` / `account funding` | Get Execution History with `execType=FUNDING` |
 | `assertSymbolsTradable` / `assertPerpetualSymbolsTradable`, `getContractBySymbol` | checks against GET /trade/symbol; contract object/array normalisation |
 | `snapToStep`, `stepDecimals`, `getPriceDigitFromTickSize`, `getAmountDigitFromUnitOrderQty`, `convertMinutesToInterval`, `parseKlineInterval`, `msToNs`, `nsToMs` | precision with decimal.js (no float math); interval and nanosecond conversions |
@@ -99,8 +99,8 @@ Verification legend
 
 | Behaviour | Source | Why kept |
 |---|---|---|
-| Query keys sorted before signing | production practice | harmless: the signature covers whatever is sent; it makes the signed string deterministic |
-| `api-expires` = now + 30 s | production practice (`DEFAULT_EXPIRES_OFFSET_SEC = 30`) | absorbs clock drift; `syncTime()` available too |
+| Query keys sorted before signing | design choice | harmless: the signature covers whatever is sent; it makes the signed string deterministic |
+| `api-expires` = now + 30 s | 2oolkit default (`DEFAULT_EXPIRES_OFFSET_SEC = 30`) | absorbs clock drift; `syncTime()` available too |
 | Error body is also the bare string `{"error":"api.unauthorized"}`, with header `x-prex-error-type` | live probe 2026-12-05 | parsed alongside the documented object form; the header is the fallback when the body has none |
 | Unknown method/path → `403 text/plain "Invalid Origin"` | live probe 2026-12-05 | mapped to an `ActionableError` ("does not serve …"). Otherwise the generic 403 handler prints a misleading "check credentials" hint |
 | `x-ratelimit-limit` (100) / `-remaining` / `-reset` (Unix s) on every response | live probe 2026-12-05 | exposed via `getRateLimit()` |
@@ -108,14 +108,14 @@ Verification legend
 | `STOP_LIMIT` + `limitPrice` on Place Order | Place Order field descriptions (`price`, `limitPrice`), absent from the `OrderType` enum | accepted (`-t stop_limit --trigger-price X -p Y`); the server may reject it |
 | Orderbook `limit` | Get Orderbook prose only ("Optional parameters such as limit") | sent only when given |
 | Referee History / Download `userId` filter | page prose only ("filtering by date range, `username`, and `userId`") | sent only when given (`--user-id`) |
-| Leverage 1–100 also enforced on Open Position / Set Position Leverage | Set Leverage spec gives `min 1 max 100`; the position specs give no bounds; production practice | same server-side leverage range |
+| Leverage 1–100 also enforced on Open Position / Set Position Leverage | Set Leverage spec gives `min 1 max 100`; the position specs give no bounds; design choice | same server-side leverage range |
 | `/account/margin` returns a bare array, not `{margins}` | production observation | payload returned unchanged; `marginRows()` / equity accept both |
-| Equity = max([A] `/account` totalWalletBalance + totalUnrealizedPnl, [B] Σ marginBalance + Σ reservedForIsolatedMargin + isolated uPnL); `totalMarginBalance` actually holds the isolated *available* amount, and `availableBalance` misses collateral (use Σ `crossMarginAvailable`) | production observation (2026-08 measurements: D1 A=3303/B=5924/app 5912, D2 A=5892/B=5466/app 5890) | only formula that matched the app; [B] is dropped when an isolated uPnL is null |
+| Equity = max([A] `/account` totalWalletBalance + totalUnrealizedPnl, [B] Σ marginBalance + Σ reservedForIsolatedMargin + isolated uPnL); `totalMarginBalance` actually holds the isolated *available* amount, and `availableBalance` misses collateral (use Σ `crossMarginAvailable`) | production observation (matched the app's equity on two days, 2026-08) | only formula that matched the app; [B] is dropped when an isolated uPnL is null |
 | Open Position takes the **lowest free slot, slot 0 included** | production observation (measured 2026-08-28); the docs say Open Position "never allocates slot 0" | shown in the `position open` preview; decide ownership by symbol, not slot |
 | API-tradable symbols differ from the app/contract list → pre-flight check | production observation | `order create` / `position open` check GET /trade/symbol after `--yes` (`--no-check-tradable` skips) |
-| No automatic retries (Update Position Size adds quantity, so a retried 5xx doubles the fill) | production practice | core/http never retries; `position resize` preview warns |
+| No automatic retries (Update Position Size adds quantity, so a retried 5xx doubles the fill) | design choice | core/http never retries; `position resize` preview warns |
 | Ticker frames: `SNAPSHOT` then `UPDATE`; UPDATE rows can be partial | production observation | `mergeStreamRow()` keeps previous values for absent/blank fields |
-| WS heartbeat: ping 20 s, pong timeout 10 s, open timeout 15 s, reconnect 3 s, "no message for 30 s" → reconnect | production practice | production defaults; stale detection is the opt-in `staleTimeoutMs` (account topics can be legitimately quiet) |
+| WS heartbeat: ping 20 s, pong timeout 10 s, open timeout 15 s, reconnect 3 s, "no message for 30 s" → reconnect | 2oolkit default | defaults; stale detection is the opt-in `staleTimeoutMs` (account topics can be legitimately quiet) |
 | Kline row = `[startTime(ns), open, high, low, close, volume, turnover]` | production observation (the docs list the fields, but not their order) | typing only |
 
 ## Exchange-specific semantics
@@ -170,9 +170,8 @@ Verification legend
 | Reading the current trade mode | *not in the API* (`GET /account/trade-mode` → 403 Invalid Origin, probe 2026-12-05) |
 | Order/fill WebSocket topics, WebSocket order entry | *not in the API* (only the 7 topics above are documented) |
 | Sandbox/testnet | *not in the API* (announced for the future) |
-| Browser (puppeteer) automation | *out of scope* (CLAUDE.md decision) |
-| 2OOLKIT sign-up-code (affiliate) gate | *out of scope* (CLAUDE.md: license/referral gates are not implemented) |
-| Response shapes of authenticated endpoints; Adjust Position Margin body; whether the server accepts our signatures | *not verifiable* without a key (HMAC: a fake key proves nothing, so no signature probes) |
+| Browser automation | *out of scope* (no browser automation) |
+| Response shapes of authenticated endpoints; Adjust Position Margin body; whether the server accepts these signatures | *not verifiable* without a key (HMAC: a fake key proves nothing, so no signature probes) |
 
 ## Verification
 
@@ -186,7 +185,7 @@ Verification legend
   - `flipster.test.ts` (42): signing vectors, request building, transport, guards, equity helper, utils, builders, WS auth.
   - `stream.test.ts` (3): local WS server checks the handshake signature, subscribe, `--count`, and reconnect + resubscribe.
     One run on 2026-12-05 failed this file's first test once under parallel load; 40 reruns did not reproduce it.
-- **Dry-run sweep** (`SWEEP_ONLY=flipster`, offline and `LIVE=1`): 11/11 write commands REACHED the preview, with 0 requests and 0 WebSocket
+- **Dry-run sweep** (`SWEEP_ONLY=flipster`, offline and `LIVE=1`): 11/11 write commands reached the preview, with 0 requests and 0 WebSocket
   frames, and nothing skipped (`__tests__/dry-run.fixture.ts` supplies realistic argv; no canned reads needed).
 - **Signature probes**: none. Flipster is HMAC, so a self-generated key proves nothing.
 - **Unauthenticated probes, 2026-12-05** (no credentials; nothing can change state):

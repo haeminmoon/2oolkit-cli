@@ -8,7 +8,7 @@ import { hideFromInspection } from '../../core/inspect';
  *       joined with `&`, in the order sent. `signature` is appended last.
  *       HMAC-SHA256 → lowercase hex; RSA (RSASSA-PKCS1-v1_5 / SHA-256) and Ed25519 → base64, then
  *       percent-encoded inside the query string.
- * WebSocket API: params (except `signature`) sorted by name, `k=v` joined with `&`, NOT percent-encoded,
+ * WebSocket API: params (except `signature`) sorted by name, `k=v` joined with `&`, not percent-encoded,
  *       signed as UTF-8 bytes; the base64/hex signature goes into the JSON params as-is.
  */
 

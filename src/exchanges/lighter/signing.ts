@@ -62,22 +62,23 @@ import {
 } from './types';
 
 /**
- * Lighter 트랜잭션 해시·서명·직렬화.
- * 공식 서명기(github.com/elliottech/lighter-go 의 types/txtypes)를 옮긴 것이다.
+ * Lighter transaction hashing, signing and serialization.
+ * A port of the official signer (types/txtypes of github.com/elliottech/lighter-go).
  *
- *   서명 대상 = Poseidon2( chainId, txType, nonce, expiredAt, accountIndex, apiKeyIndex, …타입별 필드 )
- *   속성(L2TxAttributes)이 있으면 Poseidon2( 위 해시 ‖ 속성 해시 ) 를 서명한다.
- *   tx_info = Go 구조체 필드명 그대로의 JSON (Sig 는 80바이트 서명의 base64)
+ *   Signed hash = Poseidon2( chainId, txType, nonce, expiredAt, accountIndex, apiKeyIndex, …fields of the type )
+ *   With attributes (L2TxAttributes), Poseidon2( the hash above ‖ attribute hash ) is signed instead.
+ *   tx_info = JSON with the Go struct field names unchanged (Sig = the signature in base64: 80 bytes Schnorr, 64 ECDSA)
  *
- * 해시 배치(HASH_BODY)와 JSON 필드 순서(JSON_FIELDS)는 한 곳에만 정의하고, 서명 경로와
- * 체인 데이터 대조(hashLighterTxInfo)가 **같은 표**를 쓴다 — 표가 틀리면 대조에서 바로 드러난다.
+ * The hash layout (HASH_BODY) and JSON field order (JSON_FIELDS) are defined in one place; the signing
+ * path and the check against chain data (hashLighterTxInfo) use **the same tables**, so a wrong table
+ * shows up in that check at once.
  */
 
 type TxInfo = Record<string, any>;
 
-// ─── 정수 정규화 ──────────────────────────────────────────────────────
+// ─── Integer normalization ────────────────────────────────────────────
 
-/** number/bigint/문자열 정수를 bigint 로. 범위를 벗어나거나 정수가 아니면 던진다 */
+/** A number/bigint/string integer as bigint. Throws when it is out of range or not an integer */
 export function toLighterInt(
   name: string,
   value: LighterInt | boolean | undefined | null,
@@ -90,7 +91,7 @@ export function toLighterInt(
   } else if (typeof value === 'boolean') {
     v = value ? 1n : 0n;
   } else if (typeof value === 'number') {
-    // 2^53 을 넘는 값이 number 로 들어오면 이미 정밀도가 깨진 상태다 — 조용히 틀린 값에 서명하지 않는다
+    // A value above 2^53 given as a number has already lost precision — never sign a wrong value silently
     if (!Number.isSafeInteger(value)) {
       throw new Error(
         `❌ Lighter ${name} must be a safe integer (pass large values as string or bigint): ${value}`,
@@ -111,7 +112,7 @@ export function toLighterInt(
 const L = LIGHTER_LIMITS;
 const U8_MAX = 255n;
 
-// ─── 타입별 해시 배치 · JSON 필드 순서 ────────────────────────────────
+// ─── Hash layout per type · JSON field order ──────────────────────────
 
 const ORDER_FIELDS = [
   'MarketIndex',
@@ -126,11 +127,11 @@ const ORDER_FIELDS = [
   'OrderExpiry',
 ] as const;
 
-// 64비트 금액은 32비트 두 조각(하위, 상위)으로 나눠 해시에 넣는다
+// A 64-bit amount goes into the hash as two 32-bit halves (low, high)
 const lo32 = (v: bigint): bigint => v & 0xffffffffn;
 const hi32 = (v: bigint): bigint => v >> 32n;
 
-// 공통 머리(chainId, txType, nonce, expiredAt, 계정, API 키) 뒤에 붙는 타입별 필드
+// Fields of each type, after the common head (chainId, txType, nonce, expiredAt, account, API key)
 const HASH_BODY: Record<number, (i: TxInfo) => bigint[]> = {
   [LIGHTER_TX_TYPE.CHANGE_PUB_KEY]: (i) => [...(i.PubKeyElems as bigint[])],
   [LIGHTER_TX_TYPE.CREATE_SUB_ACCOUNT]: () => [],
@@ -166,7 +167,7 @@ const HASH_BODY: Record<number, (i: TxInfo) => bigint[]> = {
     i.MarginMode,
   ],
   [LIGHTER_TX_TYPE.CREATE_GROUPED_ORDERS]: (i) => {
-    // 주문마다 4원소 해시를 만들고 앞에서부터 둘씩 접는다
+    // Hashes each order to 4 elements and folds the hashes two at a time from the front
     let aggregated: bigint[] = [0n, 0n, 0n, 0n];
     (i.Orders as TxInfo[]).forEach((order, idx) => {
       const orderHash = poseidon2HashNoPad(ORDER_FIELDS.map((f) => order[f]));
@@ -265,7 +266,8 @@ function ecdsaPubKeyElems(pubKey: Buffer): bigint[] {
 const TAIL = ['ExpiredAt', 'Nonce', 'Sig', 'L2TxAttributes'];
 const TAIL_L1 = ['ExpiredAt', 'Nonce', 'Sig', 'L1Sig', 'L2TxAttributes'];
 
-// Go 구조체 선언 순서 그대로 (서버는 필드명으로 읽으므로 순서는 무관하지만 공식 서명기와 같게 맞춘다)
+// In the declaration order of the Go structs (the server reads fields by name, so the order does not
+// matter, but it is kept the same as the official signer's)
 const JSON_FIELDS: Record<number, string[]> = {
   [LIGHTER_TX_TYPE.CHANGE_PUB_KEY]: [
     'AccountIndex',
@@ -470,13 +472,13 @@ const JSON_FIELDS: Record<number, string[]> = {
 // arrays; []byte (Sig) as base64. lighter-go 2d0bde5 changed PubKey from []byte to [40]byte.
 const FIXED_BYTE_ARRAYS = new Set(['Memo', 'PubKey', 'Symbol']);
 
-// 계정 인덱스 필드명이 이체·출금만 다르다
+// Transfers and withdrawals are the only ones with another name for the account index field
 const accountIndexOf = (info: TxInfo): bigint =>
   info.AccountIndex !== undefined ? info.AccountIndex : info.FromAccountIndex;
 
-// ─── 속성 (L2TxAttributes) ────────────────────────────────────────────
+// ─── Attributes (L2TxAttributes) ──────────────────────────────────────
 
-// 속성 타입 → 기본값. 기본값과 같으면 "없음"으로 취급돼 해시에 들어가지 않는다
+// Attribute type → default value. A value equal to the default counts as "none" and is not hashed
 const ATTRIBUTE_NIL: Record<number, bigint> = {
   [LIGHTER_TX_ATTRIBUTE.INTEGRATOR_ACCOUNT_INDEX]: 0n,
   [LIGHTER_TX_ATTRIBUTE.INTEGRATOR_TAKER_FEE]: 0n,
@@ -495,8 +497,8 @@ type AttributeMap = Map<number, bigint>;
 type AttributeScope = 'order' | 'modify' | 'cancelAll' | 'basic';
 
 /**
- * 옵션에서 이 트랜잭션 종류에 의미가 있는 속성만 골라 담는다.
- * (예: 주문에 cancelAllMarketIndex 가 섞이면 해시만 달라지고 서버가 거부한다)
+ * Takes from the options only the attributes that mean something for this kind of transaction.
+ * (e.g. a cancelAllMarketIndex in an order would only change the hash, and the server would reject it)
  */
 function buildAttributes(
   opts: LighterTxAttributes,
@@ -607,13 +609,13 @@ function validateAttributes(attrs: AttributeMap): void {
   }
 }
 
-// 기본값이 아닌 속성만, 타입 오름차순으로
+// Only the attributes that are not at their default, in ascending order of type
 const activeAttributes = (attrs: AttributeMap): [number, bigint][] =>
   [...attrs.entries()]
     .filter(([type, value]) => value !== ATTRIBUTE_NIL[type])
     .sort((a, b) => a[0] - b[0]);
 
-// 속성이 있으면 (트랜잭션 해시 ‖ 속성 해시) 를 한 번 더 해시한다
+// With attributes, (transaction hash ‖ attribute hash) is hashed once more
 function aggregateAttributes(txHash: Fp5, attrs: AttributeMap): Fp5 {
   const active = activeAttributes(attrs);
   if (active.length === 0) return txHash;
@@ -625,7 +627,7 @@ function aggregateAttributes(txHash: Fp5, attrs: AttributeMap): Fp5 {
   return poseidon2HashToFp5([...txHash, ...poseidon2HashToFp5(elems)]);
 }
 
-// ─── 해시 · 직렬화 ────────────────────────────────────────────────────
+// ─── Hashing · serialization ──────────────────────────────────────────
 
 function hashTxInfo(chainId: number, txType: number, info: TxInfo): Fp5 {
   const body = HASH_BODY[txType];
@@ -656,7 +658,8 @@ function jsonValue(key: string, value: any): string {
   if (typeof value === 'bigint') return value.toString();
   if (typeof value === 'string') return JSON.stringify(value);
   if (Buffer.isBuffer(value)) {
-    // Go 의 []byte 는 base64, 고정 길이 배열([32]byte Memo·Symbol, [40]/[33]byte PubKey)은 숫자 배열로 직렬화된다
+    // Go serializes []byte as base64, and fixed-size arrays ([32]byte Memo/Symbol, [40]/[33]byte PubKey)
+    // as number arrays
     return FIXED_BYTE_ARRAYS.has(key)
       ? `[${[...value].join(',')}]`
       : JSON.stringify(value.toString('base64'));
@@ -688,11 +691,12 @@ function serializeTxInfo(txType: number, info: TxInfo): string {
 }
 
 /**
- * tx_info JSON 을 64비트 정수를 잃지 않고 읽는다 (모든 정수 → bigint).
- * 서버가 돌려주는 tx.info 를 다시 해시해 볼 때 쓴다.
+ * Parses tx_info JSON without losing 64-bit integers (every integer → bigint).
+ * Used to re-hash a tx.info that the server returns.
  */
 export function parseLighterTxInfo(json: string): TxInfo {
-  // 값 자리에 있는 맨 정수만 문자열로 감싼다 (문자열 안의 숫자는 앞이 따옴표라 걸리지 않는다)
+  // Wraps only the bare integers in value positions in a string (digits inside a string follow a quote,
+  // so they do not match)
   const quoted = json.replace(
     /([:[,]\s*)(-?\d+)(?=\s*[,}\]])/g,
     (_m, pre, num) => `${pre}"#${num}"`,
@@ -713,8 +717,8 @@ export function parseLighterTxInfo(json: string): TxInfo {
 }
 
 /**
- * 파싱된 tx_info(필드명은 Go 구조체 그대로)로부터 서명 대상 해시(hex 80자)를 다시 계산한다.
- * 체인에 올라간 실제 트랜잭션의 hash 와 대조해 해시 배치가 서버와 같은지 검증하는 데 쓴다.
+ * Recomputes the signed hash (80 hex chars) from a parsed tx_info (field names as in the Go structs).
+ * Used to check, against the hash of a real transaction on chain, that the hash layout matches the server's.
  */
 export function hashLighterTxInfo(
   chainId: number,
@@ -739,7 +743,7 @@ export function hashLighterTxInfo(
   return fp5ToBytes(hashTxInfo(chainId, txType, info)).toString('hex');
 }
 
-// ─── 주문 정규화 · 검증 ───────────────────────────────────────────────
+// ─── Order normalization · validation ─────────────────────────────────
 
 function normalizeOrder(o: LighterOrderParams): TxInfo {
   const marketIndex = toLighterInt(
@@ -758,7 +762,7 @@ function normalizeOrder(o: LighterOrderParams): TxInfo {
     0n,
     L.MAX_ORDER_BASE_AMOUNT,
   );
-  // 수량 0 은 "포지션 전량"을 뜻하며 reduce-only 에서만 허용된다
+  // A quantity of 0 means "the whole position" and is allowed only with reduce-only
   if (baseAmount === 0n && reduceOnly !== 1n) {
     throw new Error(
       '❌ Lighter baseAmount must be positive (0 needs reduceOnly)',
@@ -802,7 +806,7 @@ const T = LIGHTER_ORDER_TYPE;
 const IOC = BigInt(LIGHTER_TIME_IN_FORCE.IMMEDIATE_OR_CANCEL);
 const GTT = BigInt(LIGHTER_TIME_IN_FORCE.GOOD_TILL_TIME);
 
-// 주문 종류별 TIF·만료·트리거 조합 규칙 (공식 서명기의 Validate 와 동일)
+// Rules for combining TIF, expiry and trigger per order type (same as Validate of the official signer)
 function assertOrderShape(
   o: TxInfo,
   allowed: 'any' | 'parent' | 'child',
@@ -879,7 +883,7 @@ function assertGroupedOrders(groupingType: number, orders: TxInfo[]): void {
       seen.add(o.ClientOrderIndex);
     }
   }
-  // TP 하나 + SL 하나
+  // One TP + one SL
   const assertSiblings = (pair: TxInfo[]) => {
     if (pair.length !== 2) fail('expected exactly one TP and one SL');
     pair.forEach((o) => assertOrderShape(o, 'child'));
@@ -948,7 +952,7 @@ function assertGroupedOrders(groupingType: number, orders: TxInfo[]): void {
   }
 }
 
-// cancel/modify 의 Index 는 clientOrderIndex(1 ~ 2^48−1) 또는 서버 order_index(2^48 ~ 2^60−1)
+// The Index of cancel/modify is a clientOrderIndex (1 ~ 2^48−1) or the server's order_index (2^48 ~ 2^60−1)
 const toOrderRef = (value: LighterInt): bigint =>
   toLighterInt('order index', value, 1n, L.MAX_ORDER_INDEX);
 
@@ -987,7 +991,7 @@ function boLimits(
   };
 }
 
-// ─── 키 유틸 ──────────────────────────────────────────────────────────
+// ─── Key utilities ────────────────────────────────────────────────────
 
 const strip0x = (hex: string): string =>
   hex.startsWith('0x') || hex.startsWith('0X') ? hex.slice(2) : hex;
@@ -1132,7 +1136,7 @@ function ecdsaVerify(pubKey: Buffer, digest: string, rs: Buffer): boolean {
   return false;
 }
 
-// ─── L1(이더리움 지갑) 서명 본문 ──────────────────────────────────────
+// ─── L1 (Ethereum wallet) messages to sign ────────────────────────────
 
 const hex16 = (v: bigint): string => `0x${v.toString(16).padStart(16, '0')}`;
 
@@ -1206,8 +1210,8 @@ function l1MessageFor(
 }
 
 /**
- * L1 지갑 서명(personal_sign, 0x + 130자)을 tx_info 에 끼워 넣는다.
- * tx_info 는 이 모듈이 고정 형식으로 만든 것이므로 빈 자리표시자를 정확히 한 번 치환한다.
+ * Puts the L1 wallet signature (personal_sign, 0x + 130 chars) into tx_info.
+ * This module builds tx_info in a fixed format, so the empty placeholder is replaced exactly once.
  */
 export function attachLighterL1Signature(
   tx: LighterSignedTx,
@@ -1227,9 +1231,9 @@ export function attachLighterL1Signature(
   };
 }
 
-// ─── 서명기 ───────────────────────────────────────────────────────────
+// ─── Signer ───────────────────────────────────────────────────────────
 
-/** 기본 유효 시한: 10분 − 1초 (공식 SDK 와 동일) */
+/** Default validity: 10 minutes − 1 second (same as the official SDK) */
 const DEFAULT_TX_TTL_MS = 10 * 60_000 - 1000;
 
 export interface LighterSignerConfig {
@@ -1243,9 +1247,9 @@ export interface LighterSignerConfig {
   apiKeyIndex: number;
 }
 
-/** (계정, API 키) 한 쌍에 묶인 서명기. 네트워크를 쓰지 않는다 — 논스는 호출자가 넘긴다 */
+/** A signer bound to one (account, API key) pair. It does not use the network — the caller passes the nonce */
 export class LighterSigner {
-  // #private 이라 JSON.stringify·console.log 로 새지 않는다
+  // #private, so it does not leak through JSON.stringify or console.log
   readonly #sk?: bigint;
   readonly #ecdsa?: SigningKey;
   /** 'schnorr' (80-byte signatures) or 'ecdsa' (64-byte r‖s over personal_sign of the 40-byte hash) */
@@ -1257,7 +1261,8 @@ export class LighterSigner {
   readonly apiKeyIndex: number;
 
   constructor(config: LighterSignerConfig) {
-    // 연산이 레퍼런스 벡터와 어긋난 상태로는 어떤 서명도 만들지 않는다 (Poseidon2 해시는 두 키 종류 모두 쓴다)
+    // No signature is made while the arithmetic disagrees with the vectors of the official implementation
+    // (both key types use the Poseidon2 hash)
     assertCryptoSelfTest();
     this.keyType = lighterKeyTypeOf(config.privateKey);
     if (this.keyType === 'ecdsa') {
@@ -1284,8 +1289,8 @@ export class LighterSigner {
       throw new Error(`❌ Lighter chainId is invalid: ${config.chainId}`);
     }
     this.chainId = config.chainId;
-    // 0 은 트레저리 시스템 계정 — 사용자 계정 인덱스가 될 수 없다.
-    // 잘못된 값을 오류에 그대로 싣지 않는다 (키를 엉뚱한 자리에 넣었을 때 로그로 새지 않게)
+    // 0 is the treasury system account — it cannot be a user's account index.
+    // A wrong value is not put into the error (so that a key put in the wrong field does not leak into a log)
     const identity = (
       name: string,
       value: LighterInt,
@@ -1314,7 +1319,7 @@ export class LighterSigner {
     );
   }
 
-  /** 직렬화해도 개인키는 나가지 않는다 (bigint 필드 때문에 JSON.stringify 가 터지는 것도 막는다) */
+  /** Serializing never includes the private key (and keeps JSON.stringify from throwing on the bigint fields) */
   toJSON(): Record<string, unknown> {
     return {
       keyType: this.keyType,
@@ -1366,7 +1371,7 @@ export class LighterSigner {
     };
   }
 
-  // ── 주문 ──
+  // ── Orders ──
 
   signCreateOrder(
     order: LighterOrderParams,
@@ -1381,7 +1386,7 @@ export class LighterSigner {
     });
   }
 
-  /** OTO / OCO / OTOCO — 진입과 TP·SL 을 한 트랜잭션으로 */
+  /** OTO / OCO / OTOCO — entry and TP/SL in one transaction */
   signCreateGroupedOrders(
     groupingType: number,
     orders: LighterOrderParams[],
@@ -1409,7 +1414,7 @@ export class LighterSigner {
     });
   }
 
-  /** 전량 취소. 마켓을 한정하려면 opts.cancelAllMarketIndex (즉시 취소에서만) */
+  /** Cancels all orders. To limit it to one market, opts.cancelAllMarketIndex (immediate cancel only) */
   signCancelAllOrders(
     params: LighterCancelAllParams,
     opts: LighterTxOptions,
@@ -1477,7 +1482,7 @@ export class LighterSigner {
     });
   }
 
-  // ── 레버리지 · 증거금 ──
+  // ── Leverage · margin ──
 
   signUpdateLeverage(
     params: LighterUpdateLeverageParams,
@@ -1525,11 +1530,11 @@ export class LighterSigner {
     });
   }
 
-  // ── 자금 이동 ──
+  // ── Moving funds ──
 
   /**
-   * 계정 간 이체. 같은 L1 주인의 계정끼리는 API 키 서명만으로 되고,
-   * 다른 주인에게 보낼 때는 messageToSign 에 L1 지갑 서명을 붙여야 한다 (attachLighterL1Signature).
+   * Transfer between accounts. Between accounts of the same L1 owner the API key signature is enough;
+   * to another owner, an L1 wallet signature of messageToSign must be attached (attachLighterL1Signature).
    */
   signTransfer(
     params: LighterTransferParams,
@@ -1563,7 +1568,7 @@ export class LighterSigner {
     });
   }
 
-  /** 출금 (계정을 만든 L1 주소로만 나가는 일반 출금 — API 키 서명만 필요) */
+  /** Standard withdrawal, only to the L1 address that created the account (API key signature only) */
   signWithdraw(
     params: LighterWithdrawParams,
     opts: LighterTxOptions,
@@ -1587,9 +1592,9 @@ export class LighterSigner {
     });
   }
 
-  // ── 계정 ──
+  // ── Account ──
 
-  /** 서브계정 생성 (마스터 계정에서만) */
+  /** Creates a sub-account (master account only) */
   signCreateSubAccount(opts: LighterTxOptions): LighterSignedTx {
     if (this.accountIndex > L.MAX_MASTER_ACCOUNT_INDEX) {
       throw new Error(
@@ -1603,8 +1608,9 @@ export class LighterSigner {
   }
 
   /**
-   * API 키 등록/교체. 등록하려는 **새 키로** 서명하고, messageToSign 에 L1 지갑 서명을 붙여 보낸다.
-   * @param newPublicKey 등록할 공개키 (hex 80자). 보통 이 서명기 자신의 publicKey
+   * Registers or replaces an API key. Signed **with the new key** that is being registered, and sent
+   * with an L1 wallet signature of messageToSign.
+   * @param newPublicKey the public key to register (80 hex chars). Usually this signer's own publicKey
    */
   signChangePubKey(
     newPublicKey: string,
@@ -1649,7 +1655,7 @@ export class LighterSigner {
     });
   }
 
-  /** 계정 거래 모드 (0 = Classic, 1 = Unified) */
+  /** Account trading mode (0 = Classic, 1 = Unified) */
   signUpdateAccountConfig(
     accountTradingMode: number,
     opts: LighterTxOptions,
@@ -1661,7 +1667,7 @@ export class LighterSigner {
     });
   }
 
-  /** 자산을 증거금으로 쓸지 (Unified 모드. 0 = 끔, 1 = 켬) */
+  /** Whether an asset counts as margin (Unified mode. 0 = off, 1 = on) */
   signUpdateAccountAssetConfig(
     assetIndex: number,
     assetMarginMode: number,
@@ -1680,7 +1686,7 @@ export class LighterSigner {
     });
   }
 
-  /** 파트너(빌더) 수수료 승인. 수수료가 0 이 아니면 L1 지갑 서명도 필요하다 */
+  /** Approves a partner (builder) fee. A fee other than 0 also needs an L1 wallet signature */
   signApproveIntegrator(
     params: LighterApproveIntegratorParams,
     opts: LighterTxOptions,
@@ -1904,12 +1910,13 @@ export class LighterSigner {
     });
   }
 
-  // ── 인증 토큰 ──
+  // ── Auth tokens ──
 
   /**
-   * 조회용 인증 토큰: "{만료초}:{계정}:{API키}:{서명hex}". REST 는 Authorization 헤더,
-   * WebSocket 은 구독 메시지의 auth 필드에 넣는다. 서버가 받는 최대 유효 기간은 8시간.
-   * @param deadlineSec 만료 시각 (유닉스 **초**)
+   * Auth token for reads: "{expirySec}:{account}:{apiKey}:{signatureHex}". REST sends it in the
+   * Authorization header, WebSocket in the auth field of the subscribe message. The server accepts a
+   * validity of at most 8 hours.
+   * @param deadlineSec expiry time (Unix **seconds**)
    */
   createAuthToken(deadlineSec: number): string {
     if (!Number.isSafeInteger(deadlineSec) || deadlineSec <= 0) {
@@ -1922,7 +1929,7 @@ export class LighterSigner {
       // ECDSA key: personal_sign of the ASCII message, 64-byte r‖s in hex without 0x (docs: ecdsa-api-keys#auth-tokens)
       return `${message}:${this.ecdsaSign(lighterEcdsaDigest(message)).toString('hex')}`;
     }
-    // 메시지 바이트를 8바이트씩 리틀엔디언 체 원소로 (마지막 조각은 0 으로 채움)
+    // Message bytes as little-endian field elements of 8 bytes each (the last piece padded with 0)
     const sig = schnorrSign(authMessageHash(message), this.#sk as bigint);
     return `${message}:${signatureToBytes(sig).toString('hex')}`;
   }

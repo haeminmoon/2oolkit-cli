@@ -11,7 +11,6 @@ Audited 2026-12-05 against the current official docs, read in full:
   upcoming changelogs (mainnet `production-v0.12.1`, testnet `testnet-v1.19.x`).
 
 Implemented: **69 / 69 REST operations**, 22 / 22 channels, 15 / 15 `get`, 10 / 10 `post` — 101 CLI commands (25 writes).
-Before this audit 62 / 69 (the 7 referral writes were missing).
 
 Verification legend:
 - **live** — called against mainnet in `__tests__/live.test.ts` (`LIVE=1`) and/or a CLI smoke test.
@@ -169,20 +168,22 @@ Behaviour kept although the docs do not state it (source → why kept):
   (`order notional (quantity × price) must be at least $5`). Not checked client-side; noted for callers.
 - **Market-order protective price** = best opposite level ± slippage (default 1 %, max 9 %), clamped to a fresh mark ±9 %
   so the documented mark ±10 % rule never 400s; TP/SL MARKET legs use the trigger ± 5 % (max 9 %) —
-  production practice (`placeMarketOrder`). The docs only state the ±10 % bound.
-- **Wallet-derived trading key** seed = HMAC-SHA256(wallet key bytes, label `arcus-api-key-v1`) — production
-  practice. Lets a bot keep one secret; the probe registered and traded with such a key.
+  2oolkit default (`placeMarketOrder`). The docs only state the ±10 % bound.
+- **Wallet-derived trading key** seed = HMAC-SHA256(wallet key bytes, label `arcus-api-key-v1`) — design choice.
+  Lets a program keep one secret. The probe registered such a key, and orders signed with it passed gateway auth
+  (the engine then rejected them for an unknown order id or a reduce-only conflict: probes 4, 5, 7).
 - **Key validity from server time − 1 day of headroom** (179 days; docs cap at 180 days from server time) and
   all-subaccount (255) default scope for `apikey create` — production observation (a local clock running ahead got
   "must be at most 180 days from now").
-- **Default API wallet name `2oolkit`** for createApiKey — production practice; it is needed again to revoke, so
+- **Default API wallet name `2oolkit`** for createApiKey — 2oolkit default; it is needed again to revoke, so
   `apikey revoke` reads it back from `GET /v1/apiKeys`.
-- **Default order expiry now + 40 days** (docs: goodTilTime required on every order, ≥ 1 month ahead) — production
-  practice (`defaultGoodTilTimeUs`).
+- **Default order expiry now + 40 days** (docs: goodTilTime required on every order, ≥ 1 month ahead) — 2oolkit
+  default (`defaultGoodTilTimeUs`).
 - **`effectiveMarginFraction` = max(1/leverage, IMF, off-hours IMF)** regardless of the session — production
-  observation (QQQ case). The docs describe the off-hours uplift; sizing against the maximum is a deliberate choice.
+  observation: an index market raised its margin fraction off-hours (4 % → 6 %), also for positions already open.
+  The docs describe the off-hours uplift; sizing against the maximum is a deliberate choice.
 - **`setLeverage` / `adjustIsolatedMargin` / `settleLoan` return the `422 REJECTED` body** instead of throwing —
-  production practice (the 422 body is the documented engine outcome).
+  design choice (the 422 body is the documented engine outcome).
 - **`?address=` on `POST /v1/modifyOrder` / `batchModifyOrders`** — not in the modify schema (it is on every other
   signed write); the testnet probe accepted it.
 - **Order reads report GTT as `GTC`** — documented (`TimeInForceResponse`); `order modify` maps it back when echoing.
@@ -254,15 +255,15 @@ Behaviour kept although the docs do not state it (source → why kept):
 
 ## Verification
 
-- **Unit**: 79 offline tests (`signing.test.ts`, `client.test.ts`, `commands.test.ts`): Scheme 1/2 payloads and signatures,
+- **Unit**: 80 offline tests (`signing.test.ts`, `client.test.ts`, `commands.test.ts`): Scheme 1/2 payloads and signatures,
   EIP-712 typed data, request bodies/URLs/headers, referral writes, amount bounds, CLI flag → payload mapping, CLI dry runs.
 - **Live** (`LIVE=1`, public only): 8 tests — every public GET, account-scoped reads for the leaderboard's top address,
   protective market price, WS bbo + `get mids`, and one socket subscribing to all 22 channels with their documented options
   (all acknowledged, no error frame) plus `get` spotAssets / markets / prices / ratelimit.
-- **Dry-run sweep**: `SWEEP_ONLY=arcus LIVE=1` — 25 / 25 write commands REACHED the preview, 0 state-changing requests,
+- **Dry-run sweep**: `SWEEP_ONLY=arcus LIVE=1` — 25 / 25 write commands reached the preview, 0 state-changing requests,
   0 skipped (`__tests__/dry-run.fixture.ts` gives JSON args for the batch commands and cans the position / order reads that
   `order tpsl`, `position close` and `order modify` need). Offline sweep: 0 violations.
-- **Signature probes** — testnet, throwaway wallet `0xff3601a4…40cf6` generated on the spot (no funds), its wallet-derived
+- **Signature probes** — testnet, a throwaway wallet generated on the spot (no funds), its wallet-derived
   Ed25519 key; 10 requests on 2026-12-04 (UTC):
 
   | # | Request | Result | Proves |

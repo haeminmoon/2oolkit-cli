@@ -213,7 +213,7 @@ export class LighterWsClient {
       return;
     }
     if (type === 'ping') {
-      // not in the docs (only client→server ping is); observed in production
+      // not in the docs (only client→server ping is); production observation
       this.send({ type: 'pong' });
       return;
     }

@@ -26,7 +26,7 @@ import { num, WireNumber } from './wire';
  * Pure builders: camelCase request → native trade-WebSocket `params`, validated locally.
  * Numeric fields are WireNumber so decimal strings reach the wire verbatim (see wire.ts).
  *
- * Wire facts (docs + production measurements):
+ * Wire facts (docs + production observation):
  *   - `price` is required on add_order even for MARKET, where it must be exactly 0 (omitting it → InvalidJSONFormat).
  *   - MARKET: IOC or FOK. ALO: GTC only. Stop orders ignore TIF but the field is still required (legacy) → GTC.
  *   - Booleans must be JSON true/false (0/1 → InvalidJSONFormat).

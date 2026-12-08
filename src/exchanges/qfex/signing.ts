@@ -4,7 +4,7 @@ import { createHmac, randomBytes } from 'crypto';
  * QFEX auth (REST, funding service and trade WebSocket share one scheme):
  *   signature = hex( HMAC-SHA256(secretKey, `${nonce}:${unix_ts}`) )
  * The nonce is random hex (≤ 100 chars, unique within 15 min); unix_ts is seconds and must be within 5 min of server time.
- * Method, path, query and body are NOT part of the signed string.
+ * Method, path, query and body are not part of the signed string.
  */
 export interface QfexAuthParts {
   nonce: string;

@@ -2,10 +2,10 @@
 
 **Source of truth**: the official REST API guide <https://openapi.kiwoom.com/guide/apiguide>, through its own
 "JSON 다운로드" export (`POST https://openapi.kiwoom.com/guide/getApiInfoListAjax`, 375 APIs on 2026-12-05: every TR's
-URL, transport, 호출 한도, request/response fields) and the error table (`POST /errorcode/getErrorCodeListAjax`).
+URL, transport, 호출 한도 (call limit), request/response fields) and the error table (`POST /errorcode/getErrorCodeListAjax`).
 Method names come from Kiwoom's SDK repo <https://github.com/Kiwoom-Securities/Kiwoom-REST-API> (commit 9234fda,
-2026-12-03: one example file per TR). That repo's `kiwoom_api_spec.json` (which the previous version of this module
-was generated from) lags the guide: it lacks 40 published TRs and still lists 2 the guide dropped.
+2026-12-03: one example file per TR). That repo's `kiwoom_api_spec.json` lags the guide: it lacks 40 published TRs
+and still lists 2 the guide dropped.
 
 `scripts/gen-endpoints.ts` turns both into `endpoints.data.ts` (api-id → path, category, read/write, call limit,
 request fields with labels / allowed values / nesting, response list keys, realtime FIDs) and `api.generated.ts`
@@ -28,7 +28,7 @@ any drift (missing TR, path, transport, field name, required flag, list key, cal
 | OAuth (au10001 issue, au10002 revoke) | 2 | `issueToken()` / `revokeToken()`, `auth token` / `auth revoke` |
 | 국내주식 TRs (incl. 4 condition-search TRs over WebSocket) | 219 | generated method + `api <id>`; named commands below |
 | 미국주식 TRs (incl. 4 condition-search TRs over WebSocket) | 131 | generated method + `api <id>`; `us …` named commands |
-| Realtime types (국내 19 + 미국 4) + condition pushes `02` / `S2` | 25 | `KiwoomRealtime.register/unregister`, `stream subscribe -t <type>` + shortcuts, `condition watch` |
+| Realtime types (domestic 19 + US 4) + condition pushes `02` / `S2` | 25 | `KiwoomRealtime.register/unregister`, `stream subscribe -t <type>` + shortcuts, `condition watch` |
 | TRs only in the repo spec, gone from the guide (ka10087, ka10098) | 2 | kept, flagged `deprecated`; commands warn |
 | Named CLI commands | 163 (27 write) | 174 TRs have a named command; the other 180 are reached with `api <id>` |
 
@@ -256,7 +256,7 @@ Nothing was sent to Kiwoom with credentials (no public endpoints exist; see `## 
 | ka11082 | 주식주봉차트정규장조회요청 | /api/dostk/chart | getDomesticStockRegularWeeklyChart() | `market candles --regular` | guide+cli+unit |
 | ka11083 | 주식월봉차트정규장조회요청 | /api/dostk/chart | getDomesticStockRegularMonthlyChart() | `market candles --regular` | guide+cli+unit |
 | ka11094 | 주식년봉차트정규장조회요청 | /api/dostk/chart | getDomesticStockRegularYearlyChart() | `market candles` | guide+cli+unit |
-| ka20004 | 업종틱차트조회요청 | /api/dostk/chart | getDomesticSectorTickChart() | `sector candles`, `sector candles` | guide+cli |
+| ka20004 | 업종틱차트조회요청 | /api/dostk/chart | getDomesticSectorTickChart() | `sector candles` | guide+cli |
 | ka20005 | 업종분봉조회요청 | /api/dostk/chart | getDomesticSectorMinuteChart() | `sector candles` | guide+cli+http |
 | ka20006 | 업종일봉조회요청 | /api/dostk/chart | getDomesticSectorDailyChart() | `sector candles` | guide+cli+unit |
 | ka20007 | 업종주봉조회요청 | /api/dostk/chart | getDomesticSectorWeeklyChart() | `sector candles` | guide+cli |
@@ -477,7 +477,8 @@ they are pushed after `CNSRREQ`/`GCNSRREQ` with `search_type 1` (documented in t
 
 ## Not in the official docs
 
-Behaviour the guide does not state, kept because production use needed it or a probe showed it:
+Behaviour the guide does not state; each item names its source (production observation, probe, the official SDK,
+or design choice):
 
 - **`return_code 20` = empty result** (`[2000] 관련자료가 없습니다`) for queries; a write answering 20 still throws.
   Source: production observation (`SOFT_EMPTY_CODES`). 20 is not in the guide's error table.
@@ -489,18 +490,19 @@ Behaviour the guide does not state, kept because production use needed it or a p
 - **Embedded codes for everything else**: the guide's error table gives each code a `userIndcErrorCode` (8005→3,
   1700→5, 1511→2, 1904→7, …), so rate-limit detection and CLI hints read the embedded code first.
 - **Rate-limit retry**: query TRs answered 1700/1701/1702 or HTTP 429 are retried twice with linear backoff (1 s, 2 s);
-  orders, reservations, fractional orders, FX and revoke never retry. The guide publishes per-TR limits (now in the
-  table as `rateLimit`, shown by `spec show`) but no retry rule. Source: heuristic, as in the previous version.
+  orders, reservations, fractional orders, FX and revoke never retry. The guide publishes per-TR limits (in the
+  table as `rateLimit`, shown by `spec show`). Source: heuristic (the guide gives no retry rule).
 - **Page delay** 250 ms between continuation pages (`pageDelayMs`, `KIWOOM_PAGE_DELAY_MS`). Source:
   production observation (cont-yn bursts trip the limit); the official SDK uses 200 ms.
 - **Token cache and refresh**: injectable store keyed by `env:sha256(appKey:secretKey)[:16]`, CLI file store
   `<config dir>/cache/kiwoom-token.json` (0600); re-issue 5 min before `expires_dt` (KST); unparseable expiry → assume
-  12 h. Sources: production practice (12 h fallback), official SDK token store.
+  12 h. Sources: design choice (12 h fallback), official SDK token store.
 - **WebSocket recovery** (library default): native ping every 20 s, stale socket after 60 s without frames, reconnect
-  with backoff and re-send every REG and condition watch (CNSRLST first). Source: production practice.
+  with backoff and re-send every REG and condition watch (CNSRLST first). Source: design choice.
   CLI streams disable reconnect and stop on `--count`/`--duration`/SYSTEM/close.
-- **Weekly chart list key `stk_stk_pole_chart_qry`** looks like a typo but is what the guide documents and what the
-  server sends (verified live).
+- **Weekly chart list key `stk_stk_pole_chart_qry`** (the other periods use `stk_dt_…`, `stk_mth_…`, `stk_yr_…`) is
+  read as the guide documents it. Not verified against a server answer: no chart TR was answered (that needs
+  credentials).
 - **Two legacy WebSocket paths** `/api/dostk/websocket` and `/api/us/websocket` (repo spec file) are
   still served — selectable with the `wsPath` client option (`KIWOOM_LEGACY_WS_PATHS`). Probe 2026-12-05: both accept
   a LOGIN frame; a bogus path does not complete the handshake.
@@ -519,13 +521,14 @@ Behaviour the guide does not state, kept because production use needed it or a p
   / `wss://mockapi.kiwoom.com:10000` — every TR has a mock domain in the guide, but mock trading is KRX only and answers
   8104 for unsupported APIs; mock needs its own app key (8030/8031 on a mismatch). Dry-run notes name the env
   ("REAL MONEY").
-- **WebSocket**: one documented path `/api/websocket` for domestic and US realtime and condition search ("실시간 시세
-  200종목 (국내·미국 합산)", "실시간 조건검색 10건 (결과 최대 100종목)"). `LOGIN {token}` first; echo `PING`; REG
-  `{grp_no, refresh, data:[{item[], type[]}]}` (`refresh 0` replaces the group, `1` adds); US items are
+- **WebSocket**: one documented path `/api/websocket` for domestic and US realtime and condition search (the guide:
+  realtime quotes for 200 items, domestic and US combined; realtime condition search for 10 conditions, at most 100
+  items in a result). `LOGIN {token}` first; echo `PING`; REG `{grp_no, refresh, data:[{item[], type[]}]}`
+  (`refresh 0` replaces the group, `1` adds); US items are
   `{jmcode, stex_tp}` objects and US REAL entries carry `stexTp` (kept on the event). A condition search
   (`CNSRREQ`, US `GCNSRREQ`) must follow a condition list (`CNSRLST` / `GCNSRLST`) on the same connection — the guide's
   ka10172/ka10173 note; `conditionSearch`, `conditionWatch` and `client.call('ka10172')` list first automatically.
-  Domestic `stex_tp` is `K` (KRX) or `A` (통합).
+  Domestic `stex_tp` is `K` (KRX) or `A` (통합, combined).
 - **Symbols**: domestic 6-character KRX codes (`005930`, alphanumeric like `0088K0`; `A005930` accepted). Quote/chart
   TRs take venue suffixes `_NX` (NXT) / `_AL` (SOR); orders take `dmst_stex_tp` KRX | NXT | SOR (reservations KRX |
   NXT). US: tickers + `stex_tp` ND/NY/NA (looked up via usa10098 for reads when omitted; required for writes). Gold
@@ -550,8 +553,8 @@ Behaviour the guide does not state, kept because production use needed it or a p
   `mdfy_uv` and/or `stop_pric`.
 - **FX**: `ust31302` really converts (1: KRW→USD, 2: USD→KRW, amount in the sell currency), max 10 per account per day,
   no cancel; check `ust31301`'s applied rate first.
-- **Limits**: per TR in the table (`spec show <id>`): mostly 초당 5회 (peak 3), account/frac/reservation inquiries
-  초당 1회, US orders 초당 10회 (peak 3), FX 초당 1회. Errors 1700 (per API), 1701 (total), 1702 (group).
+- **Limits**: per TR in the table (`spec show <id>`): mostly 5/s (peak 3), account/frac/reservation inquiries 1/s,
+  US orders 10/s (peak 3), FX 1/s. Errors 1700 (per API), 1701 (total), 1702 (group).
 - **Time**: dates `YYYYMMDD` and token expiry in KST; `todayKst()` fills date defaults.
 
 ## Excluded
@@ -561,7 +564,9 @@ Behaviour the guide does not state, kept because production use needed it or a p
   between accounts — *not in the API* (portal/HTS features; the watchlist TRs are read-only).
 - Legacy OpenAPI+ (OCX/COM, Windows) and 영웅문 screens — *not in the API*.
 - Official SDK conveniences (OS-keychain profiles, pandas, the spec/exec MCP servers, Postman collection) — *not in
-  the API*; 2oolkit uses `2oolkit config` / env vars.
+  the API*; 2oolkit keeps keys in its own profiles (`2oolkit config`, `2oolkit profiles`, env vars for the default
+  profile), stored in the operating system's secret store where there is one (macOS Keychain, Windows data
+  protection), otherwise in the 0600 config file.
 - No CLI `unregister` — a CLI stream ends by closing the socket; `KiwoomRealtime.unregister()` (REMOVE) is in the library.
 - Authenticated behaviour (orders actually accepted, response shapes of private TRs, fractional/reservation
   windows) — *not verifiable* without an account: covered by doc-exact unit tests only.
@@ -581,7 +586,7 @@ Behaviour the guide does not state, kept because production use needed it or a p
 - **LIVE** (`LIVE=1 npx vitest run src/exchanges/kiwoom`): 1 test — the table equals the guide export downloaded at
   test time (375 APIs). Kiwoom has no unauthenticated market-data endpoint, so there are no other live tests.
 - **Dry-run sweep** (`SWEEP_ONLY=kiwoom LIVE=1 npx vitest run src/__tests__/dry-run-sweep.test.ts`): 27/27 write
-  commands REACHED the preview, 0 requests sent (every Kiwoom write builds its body offline), 0 skips. Fixture
+  commands reached the preview, 0 requests sent (every Kiwoom write builds its body offline), 0 skips. Fixture
   `__tests__/dry-run.fixture.ts` supplies US tickers/exchanges, a 1,000-won-step fractional amount and a write TR for
   `api`.
 - **Probes** (2026-12-05, mock host, fake token `probe-invalid-token`, no credentials, nothing that could move funds):
@@ -594,4 +599,4 @@ Behaviour the guide does not state, kept because production use needed it or a p
      `cont-yn: N`, `next-key:` (empty), `resp-cnt: 0`, `user-data`.
   6. Same path with `api-id: ka10001` (wrong category): same 8005 reply — the token is checked before the
      api-id/URI pairing, so paths cannot be verified without a token.
-  (Two earlier attempts of 5/6 lost their output to a shell-quoting mistake; at most 8 requests in total.)
+  (Probes 5–6 were repeated once; at most 8 requests in total.)

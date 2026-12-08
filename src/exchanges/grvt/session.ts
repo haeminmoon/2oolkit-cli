@@ -36,7 +36,7 @@ export interface GrvtSession {
   expiresAt: number;
 }
 
-/** Where sessions are cached between processes. The CLI passes a 0600 file store; bots may pass their own. */
+/** Where sessions are cached between processes. The CLI passes a 0600 file store; a library user may pass its own. */
 export interface GrvtSessionStore {
   load(key: string): GrvtSession | undefined | Promise<GrvtSession | undefined>;
   save(key: string, session: GrvtSession): void | Promise<void>;

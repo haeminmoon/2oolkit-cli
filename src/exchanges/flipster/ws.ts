@@ -15,7 +15,7 @@ import { hideFromInspection } from '../../core/inspect';
  * - `{"op":"subscribe","args":[topic]}` / `{"op":"unsubscribe","args":[topic]}`.
  * - Messages: `{ topic, ts, data: [{ actionType, rows: [...] }] }`; rows match the REST schemas.
  *
- * Heartbeat (production settings: ping 20 s, pong 10 s, open 15 s,
+ * Heartbeat (2oolkit defaults: ping 20 s, pong 10 s, open 15 s,
  * reconnect 3 s, "no message for 30 s" → reconnect): native ping every `pingIntervalMs`; no pong within
  * `pongTimeoutMs` → terminate. `staleTimeoutMs` (off by default — account topics can be quiet for long
  * stretches) terminates when no frame arrived for that long. With `reconnect: true` the client reconnects

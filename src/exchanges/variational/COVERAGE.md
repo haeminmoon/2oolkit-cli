@@ -10,8 +10,7 @@ TP/SL, slippage, leverage, risk/rate limits). The API Specification pages embed 
 **2 public GETs**. The docs have no changelog page. The live `GET /v1/openapi.json` cannot be fetched without a
 registered key.
 
-Inventory: **18 documented operations**. All 18 were already implemented and all 18 still are. The audit changed
-correctness and validation; it added no endpoints. 22 CLI commands (3 writes + `raw`).
+Inventory: **18 documented operations**, all implemented. 22 CLI commands (3 writes + `raw`).
 
 | Surface | Auth | Status |
 |---|---|---|
@@ -75,7 +74,7 @@ route is deployed on testnet (unknown routes answer `404 not_found`). **live** =
 | Error code `ip_not_allowed` (`403`, "This address is not on the beta allowlist.", no `request_id`) on mainnet | live probe 2026-12-04 and again 2026-12-05 (P6) | Mapped like any `ErrorBody`, typed in `ErrorCode`, and the CLI explains the allowlist and suggests `--env testnet` |
 | Routing comes before authentication: unknown routes answer `404 {"error_code":"not_found","error_message":"No such endpoint."}` with no `request_id`. Unsupported methods (`PUT /v1/orders`, `PATCH /v1/status`) also answer **404 `not_found`**, though the docs say `405 method_not_allowed` | live probe 2026-12-05 | Lets the live test show that every documented GET route is deployed. Nothing in the code depends on 404 versus 405 |
 | No undocumented `/v1` routes among `/v1/leverage`, `/v1/positions/{s}/leverage`, `/v1/funding`, `/v1/transfers`, `/v1/trades`, `/v1/orderbook/{s}`, `/v1/quotes`, `/v1/candles`, `/v1/fees`, `/v1/api-keys`: all `404 not_found` | live probe 2026-12-05 (unsigned) | Supports "nothing missing": the deployment's surface matches the spec as far as probed |
-| `X-RateLimit-*` headers also come on unauthenticated refusals (`limit 60`) | live probe 2026-12-05 | `rateLimit` is now updated from error responses too |
+| `X-RateLimit-*` headers also come on unauthenticated refusals (`limit 60`) | live probe 2026-12-05 | `rateLimit` is updated from error responses too |
 | A 64-byte `seed‖publicKey` secret (NaCl format) is accepted and reduced to the seed. A configured `apiKey` is checked against the derived key | convenience | Catches a pasted key pair or a mismatched key before the server answers `unknown_key` |
 | CLI: `--trigger-by` is **required** for limit orders. TP/SL (standalone and attached) default to `mark` | TP/SL page: trigger price is "mark price (default)". The order-types page: web-app limit orders fill "once OLP's quoted price crosses the set limit price" | The API requires `trigger_by`. For a limit order the choice changes behaviour (a mark-triggered limit whose quote is on the wrong side of the limit can be rejected with `price_check_failed`), so the CLI does not guess |
 | CLI: attached TP/SL inherit the parent's `--max-slippage` unless `--tp-max-slippage` / `--sl-max-slippage` are given | TP/SL page: "all of the bundled orders will have the same slippage limit applied" | Matches the web app |
@@ -133,8 +132,8 @@ route is deployed on testnet (unknown routes answer `404 not_found`). **live** =
 | Item | Tag | Notes |
 |---|---|---|
 | `stream` (WebSocket) | *not in the API* | Ships "after early access" per the overview page |
-| Set leverage, margin mode, isolated collateral | *not in the API* | Read-only in `Position`. The web app uses `/api/settlement_pools/{leverage,set_leverage}` (production observation). That host is behind a Cloudflare managed challenge (`403`, `cf-mitigated: challenge`, re-checked 2026-12-05) and needs a wallet-signature browser session, so it is browser-only and excluded |
-| Arbitrary-size indicative quote, quote-then-execute, portfolio, referrals, supported assets, funding history (`/api/quotes/indicative`, `/api/orders/new/market`, `/api/portfolio`, `/api/positions`, `/api/referrals/summary`, `/api/metadata/supported_assets`, `/api/funding/v2`) | *not in the API* | The same private web-app API (source: production observation). Official equivalents are implemented: `POST /v1/orders`, `/v1/account`, `/v1/positions`, and stats `quotes` / `funding` |
+| Set leverage, margin mode, isolated collateral | *not in the API* | Changed only in the web app. Read-only in the API: `margin_mode` and `leverage` of `Position` (`/v1/positions`) |
+| Arbitrary-size indicative quote, quote-then-execute, portfolio, referrals, supported assets, funding history | *not in the API* | Offered only in the web app. Official equivalents are implemented: `POST /v1/orders`, `/v1/account`, `/v1/positions`, and stats `quotes` / `funding` |
 | Stop-limit placement | *not in the API* | "Can be placed only through the web app". They are listed by order reads (`OrderType` includes `stop_limit`) |
 | Scale orders | *not in the API* | A web-app composite of up to 10 all-or-nothing limits. Use several `order create -t limit` |
 | Deposits, withdrawals, transfers | *not in the API* | USDC moves on-chain into the user's settlement pool through the web app |
@@ -152,13 +151,13 @@ route is deployed on testnet (unknown routes answer `404 not_found`). **live** =
 - **Live (`LIVE=1`)**: 4 tests. v2 stats, v1 stats, the testnet error envelope with `status` and rate-limit headers,
   and route existence for all 13 documented GET routes (unsigned, `401 missing_credentials`) plus an unknown route
   (`404 not_found`). All pass.
-- **Dry-run sweep** (`SWEEP_ONLY=variational`, offline and `LIVE=1`): 4/4 write commands **REACHED** their preview
-  (`order create`, `order cancel`, `order cancel-all`, `raw`) with **0 requests** sent and no skips. `raw` is now a
+- **Dry-run sweep** (`SWEEP_ONLY=variational`, offline and `LIVE=1`): 4/4 write commands reached their preview
+  (`order create`, `order cancel`, `order cancel-all`, `raw`) with **0 requests** sent and no skips. `raw` is a
   `withWrite` command, so the sweep covers it.
 - **Manual route probes 2026-12-05** (unsigned, testnet, no key): `POST /v1/orders`, `DELETE /v1/orders` and
   `DELETE /v1/orders/batch` each answered `401 missing_credentials`, so all three write routes are deployed.
 - **Signature probes 2026-12-05**: 6 signed requests with an Ed25519 key generated on the spot
-  (`0xb737c8dc…dbacd6a`, never registered, cannot hold funds), all `GET /v1/status`:
+  (never registered, cannot hold funds), all `GET /v1/status`:
 
   | # | Request | Answer | What it proves |
   |---|---|---|---|

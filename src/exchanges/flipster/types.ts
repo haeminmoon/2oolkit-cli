@@ -445,10 +445,10 @@ export interface FeeRateLevel {
 export interface AccountInfo {
   totalWalletBalance: string;
   totalUnrealizedPnl: string;
-  /** ⚠ Production: actually returns the isolated *available* amount — do not use as equity. */
+  /** ⚠ Production observation: actually returns the isolated *available* amount — do not use as equity. */
   totalMarginBalance: string;
   totalMarginReserved: string;
-  /** ⚠ Production: excludes collateral value — use margins[].crossMarginAvailable instead. */
+  /** ⚠ Production observation: excludes collateral value — use margins[].crossMarginAvailable instead. */
   availableBalance: string;
 }
 

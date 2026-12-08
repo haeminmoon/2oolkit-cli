@@ -927,7 +927,7 @@ export class GrvtClient {
 
   // ─── Metadata (cached) ─────────────────────────────────────────────────
 
-  /** Instrument hash, decimals and limits (cached; hash falls back to the production table when missing). */
+  /** Instrument hash, decimals and limits (cached; hash falls back to `INSTRUMENT_HASH_FALLBACK` when missing). */
   async getInstrumentMeta(instrument: string): Promise<InstrumentMeta> {
     const cached = this.instrumentCache.get(instrument);
     if (cached) return cached;

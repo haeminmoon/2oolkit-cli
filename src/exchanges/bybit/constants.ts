@@ -39,8 +39,8 @@ export const BYBIT_REGIONAL_REST_URLS = {
 } as const;
 
 /**
- * Docs default is 5000 ms. 10000 ms absorbs network latency and clock drift (fewer 10002 errors
- * in production).
+ * Docs default is 5000 ms. 10000 ms absorbs network latency and clock drift (fewer 10002 errors;
+ * production observation).
  */
 export const DEFAULT_RECV_WINDOW = 10_000;
 

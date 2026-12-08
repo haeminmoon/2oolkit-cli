@@ -9,7 +9,7 @@ SDK or the MCP server document are marked **SDK** / **MCP**.
 **Inventory.** The docs describe 111 REST operations: 99 endpoint pages, plus 8 on the Builder Program page, 3 API
 config key endpoints and `POST /agent/bind`. On top of that come 17 WebSocket channels, 6 WebSocket trading
 operations, 7 SDK-only agent-wallet endpoints, 8 MCP-only GETs and 2 on-chain instructions (deposit, testnet faucet).
-Before this audit 90 of the 111 were implemented. Now 96 are; the other 15 are excluded (see below). All
+96 of the 111 are implemented; the other 15 are excluded (see below). All
 WebSocket channels and operations, SDK and MCP extras are implemented. The CLI has 129 commands, 57 of them write
 commands.
 
@@ -188,12 +188,12 @@ Verified: U D, plus live GETs.
 | Behaviour | Source | Why kept |
 |---|---|---|
 | The setting `solanaRpcUrl` is kept and shown like a key (`secret: true`), and `subaccount create --sub-private-key -` reads the key from standard input. | The address of an RPC provider usually carries its API key; a key on a command line is in the shell history and the process list. | A provider key or a wallet key should not be readable in `config list`, a preview or `ps`. |
-| Builder code `2oolkit` is attached by default to every eligible creation: limit, market, stop, position TP/SL, TWAP, Print, and Create/CreateMarket/SetPositionTpsl batch actions. This covers REST and WS, CLI and library (library: `builderCode` option). Spot symbols are skipped. Turn it off with `builderCode none` or `--no-builder-code`. | Production default (`DEFAULT_BUILDER_CODE`) | CLAUDE.md decision: builder/referral codes keep their default, exposed as a setting |
-| Each account must run `account builder-approve` once before orders carry the code. It approves `max_fee_rate` 0.0001 (`builderMaxFeeRate` setting: 1 bp, the fee itself). Until then the exchange rejects every such order (`Account … has not approved builder code 2oolkit`, HTTP 400, testnet probe P3, 2026-12-05). The CLI turns that rejection into an ActionableError with the `builder-approve` hint. When a rejection doesn't name the builder code, the CLI makes one public `GET /account/builder_codes/approvals` and reports a missing approval or a fee rate above `max_fee_rate`. The library exposes `isPacificaBuilderCodeError`. | Production practice (approve `2oolkit`/`0.001` at start-up). Approval row shape checked live (`max_fee_rate: "0.001000000000"`). | Without the approval the default would block every order |
+| Builder code `2oolkit` is attached by default to every eligible creation: limit, market, stop, position TP/SL, TWAP, Print, and Create/CreateMarket/SetPositionTpsl batch actions. This covers REST and WS, CLI and library (library: `builderCode` option). Spot symbols are skipped. Turn it off with `builderCode none` or `--no-builder-code`. | 2oolkit default (`DEFAULT_BUILDER_CODE`) | Project policy; see README "Builder codes and fees" |
+| Each account must run `account builder-approve` once before orders carry the code. It approves `max_fee_rate` 0.0001 (`builderMaxFeeRate` setting: 1 bp, the fee itself). Until then the exchange rejects every such order (`Account … has not approved builder code 2oolkit`, HTTP 400, testnet probe P3, 2026-12-05). The CLI turns that rejection into an ActionableError with the `builder-approve` hint. When a rejection doesn't name the builder code, the CLI makes one public `GET /account/builder_codes/approvals` and reports a missing approval or a fee rate above `max_fee_rate`. The library exposes `isPacificaBuilderCodeError`. | Testnet probe P3, 2026-12-05 (the rejection text of a missing approval). Approval row shape (`max_fee_rate` as a decimal string) checked live. | Without the approval the default would block every order |
 | With the default code the CLI sends `fee_rate` 0.0001 (1 bp = 0.01% of notional) on every order that carries it — `DEFAULT_BUILDER_FEE_RATE`, disclosed in the README section "Builder codes and fees". Rates are fractions: the docs give `"0.0002"` = 0.02%. A code of your own (`builderCode` setting or `--builder-code`) is sent without a rate unless `builderFeeRate` / `--fee-rate` sets one, so it keeps its own default. | 2oolkit default; unit from the Builder Program page (read 2026-12-06) | A per-order rate may be above or below the code's default, up to the approved `max_fee_rate` |
-| The code `2oolkit` exists on mainnet; its own default rate was 0.001% of notional (live `GET /builder/trades?builder_code=2oolkit`, 2026-12-05: `builder_fee` 0.00833 on 833 USDC). An account that approved less than 0.0001 earlier is told to approve again (`--max-fee-rate`). | live probe 2026-12-05 | The per-order rate, not the code's default, is what the CLI charges |
-| Default market slippage 0.5 % | production practice | Required field. A sane default. |
-| Candle `limit` clamped to 4000. `getCandlesPaginated` walks windows of 3999 bars. The CLI aligns the default start to a candle boundary. | production practice. Live: a range of ≥ `limit` intervals → HTTP 400, and only candles opening at or after `start_time` are returned | Avoids raw 400s |
+| The code `2oolkit` exists on mainnet; its own default rate was 0.001% of notional (`builder_fee` in live `GET /builder/trades?builder_code=2oolkit`, 2026-12-05). An account that approved less than 0.0001 earlier is told to approve again (`--max-fee-rate`). | live probe 2026-12-05 | The per-order rate, not the code's default, is what the CLI charges |
+| Default market slippage 0.5 % | 2oolkit default | Required field; used when `--slippage` is not given. |
+| Candle `limit` clamped to 4000. `getCandlesPaginated` walks windows of 3999 bars. The CLI aligns the default start to a candle boundary. | Design choice. Live probe: a range of ≥ `limit` intervals → HTTP 400, and only candles opening at or after `start_time` are returned | Avoids raw 400s |
 | `GET /builder/trades` accepts `limit` and `cursor` and returns `next_cursor`/`has_more` | live probe 2026-12-05 | Docs list only `builder_code` |
 | Signed text is raw UTF-8 (`JSON.stringify`). The Python SDK's `json.dumps` escapes non-ASCII to `\uXXXX`, and testnet rejected that form while it accepted raw UTF-8. | testnet probes P5/P6, 2026-12-05 | Labels and nicknames with non-ASCII characters sign correctly |
 | `error_id: "unspecified"` is ignored. `ExchangeError.code` then falls back to the numeric `code`. | live/testnet responses 2026-12-05 | `unspecified` tells a caller nothing |
@@ -246,14 +246,14 @@ Verified: U D, plus live GETs.
 | Item | Tag | Why |
 |---|---|---|
 | Notifications: Expo devices, Web Push config/subscriptions, preferences, test, history, mark seen (12 endpoints) | *out of scope (reachable via raw)* | Mobile/browser app plumbing, not trading. Operation types are in `OPERATION_TYPES`, so `raw POST … --private` signs them. |
-| WebAuthn 2FA: register begin/finish, authenticate begin (3 endpoints) | *not verifiable* (reachable via raw) | The docs say passkeys and security keys work only from the Pacifica app's origin, so a bot cannot make the proof. TOTP is implemented. |
+| WebAuthn 2FA: register begin/finish, authenticate begin (3 endpoints) | *not verifiable* (reachable via raw) | The docs say passkeys and security keys work only from the Pacifica app's origin, so a program outside the app cannot make the proof. TOTP is implemented. |
 | Hardware-wallet (Ledger) off-chain signatures | *out of scope* | Needs the solana CLI and a device. `PacificaSigner` accepts custom Ed25519 signers. |
 | Spot-asset (SOL) on-chain bridge deposits | *not in the API* | No documented instruction layout. Spot withdrawals and transfers are implemented. |
 | MCP server docs section | *not in the API* | Describes a separate program. Its extra endpoints are implemented (marked **MCP**). |
 
 ## Verification
 
-- **Unit tests** (offline, `npx vitest run src/exchanges/pacifica`): 86 tests in 7 files. They cover signing vectors (docs
+- **Unit tests** (offline, `npx vitest run src/exchanges/pacifica`): 86 tests in 6 files (the live tests are a seventh). They cover signing vectors (docs
   examples, captured signature vector, node:crypto Ed25519, UTF-8 messages) and every builder mapped to its documented
   path and operation type. They also cover exact bodies for orders, batch, Print, agent and IP ops on the account
   key, subaccount cross-signing, 2FA unsigned fields, CLI flag → payload mapping, builder-code defaults and errors
@@ -271,7 +271,7 @@ Verified: U D, plus live GETs.
 | # | Request | Result | Shows |
 |---|---|---|---|
 | P1 | `update_leverage` signed correctly by a fresh key | 403 `Invalid account. Account must have registered…` | Signature accepted, then the account check fails |
-| P2 | Same request carrying another key's signature | 400 `signature_verification_failed` | Control: the server checks the signature before the account, so P1 proves our signing |
+| P2 | Same request carrying another key's signature | 400 `signature_verification_failed` | Control: the server checks the signature before the account, so P1 proves the signing |
 | P3 | `create_market_order` + `builder_code: 2oolkit` | 400 `Account … has not approved builder code 2oolkit` | Signature accepted with builder fields. Shows the exact text of a missing approval (handled by the CLI hint). |
 | P4 | `update_leverage` signed by an unbound agent wallet | 400 `<agent> is unauthorized to sign on behalf of <account>` | Agent signature accepted. The server then checks the binding. |
 | P5 | `rename_two_factor_factor` label `Café ✓`, raw UTF-8 message | 403 `Invalid account…` | Non-ASCII signature accepted |

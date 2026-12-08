@@ -25,7 +25,7 @@ order (fixed byte arrays as number arrays, `Sig` base64). Signature: Schnorr (40
 | Tx (type) | Signer | Client / CLI | Verified |
 |---|---|---|---|
 | ChangePubKey (8) + L1 sig | `signChangePubKey` | `registerApiKey` (Schnorr key) · `apikey register` | sdk · **probe** (executed) · L1 message sdk |
-| ChangeECDSAPubKey (54) + L1 sig — **added** | `signChangeECDSAPubKey` | `registerApiKey` (32-byte key) · `apikey register` | sdk · **probe** (executed, `key_type: 1`) |
+| ChangeECDSAPubKey (54) + L1 sig | `signChangeECDSAPubKey` | `registerApiKey` (32-byte key) · `apikey register` | sdk · **probe** (executed, `key_type: 1`) |
 | CreateSubAccount (9) | `signCreateSubAccount` | `createSubAccount` · `subaccount create` | sdk |
 | CreatePublicPool (10) | `signCreatePublicPool` | `createPublicPool` · `pool create` | sdk |
 | UpdatePublicPool (11) | `signUpdatePublicPool` | `updatePublicPool` · `pool update` | sdk · chain |
@@ -39,13 +39,13 @@ order (fixed byte arrays as number arrays, `Sig` base64). Signature: Schnorr (40
 | UpdateLeverage (20) | `signUpdateLeverage` | `updateLeverage` · `position leverage`, `position margin-mode` | sdk · **probe** (Schnorr and ECDSA, executed) · chain |
 | CreateGroupedOrders (28) OTO / OCO / OTOCO | `signCreateGroupedOrders` | `createGroupedOrders` · `order tpsl`, `order oco`, `order grouped` | sdk (3 groupings) |
 | UpdateMargin (29) | `signUpdateMargin` | `updateMargin` · `position margin` | sdk (64-bit split) |
-| StakeAssets (35) / UnstakeAssets (36) — **added** | `signStakeAssets` / `signUnstakeAssets` | `stakeAssets` / `unstakeAssets` · `pool stake` / `pool unstake` | sdk |
+| StakeAssets (35) / UnstakeAssets (36) | `signStakeAssets` / `signUnstakeAssets` | `stakeAssets` / `unstakeAssets` · `pool stake` / `pool unstake` | sdk |
 | UpdateAccountConfig (41) | `signUpdateAccountConfig` | `updateAccountConfig` · `account trading-mode` | sdk |
 | UpdateAccountAssetConfig (42) | `signUpdateAccountAssetConfig` | `updateAccountAssetConfig` · `account asset-margin` | sdk |
 | ApproveIntegrator (45) (+ L1 sig when needed) | `signApproveIntegrator` | `approveIntegrator` · `account approve-integrator` | sdk (L1 message) |
-| BO L2CreateMarket (49) — **added** | `signBinaryOptionsCreateMarket` | `createBinaryOptionsMarket` · `bo create-market` | sdk (discrete; continuous + frozen + skip-nonce) |
-| BO L2SettleMarket (50) — **added** | `signBinaryOptionsSettleMarket` | `settleBinaryOptionsMarket` · `bo settle-market` | sdk (price; refund) |
-| BO L2UpdateMarket (52) — **added** | `signBinaryOptionsUpdateMarket` | `updateBinaryOptionsMarket` · `bo update-market` | sdk |
+| BO L2CreateMarket (49) | `signBinaryOptionsCreateMarket` | `createBinaryOptionsMarket` · `bo create-market` | sdk (discrete; continuous + frozen + skip-nonce) |
+| BO L2SettleMarket (50) | `signBinaryOptionsSettleMarket` | `settleBinaryOptionsMarket` · `bo settle-market` | sdk (price; refund) |
+| BO L2UpdateMarket (52) | `signBinaryOptionsUpdateMarket` | `updateBinaryOptionsMarket` · `bo update-market` | sdk |
 | Auth token `{deadline}:{account}:{key}:{sig}` (Schnorr: Poseidon2 of the bytes; ECDSA: personal_sign, 64-byte hex) | `createAuthToken`, `verifyLighterAuthToken` | `getAuthToken`, `createAuthToken` · `apikey auth-token` | sdk (official tokens verify; ECDSA token identical) · **probe** (both key types) |
 | setApiKeyRestrictions message (L1 personal_sign) | `buildApiKeyRestrictionsMessage` | `setApiKeyRestrictions` · `apikey restrict` | docs example · **probe** (accepted, read back) |
 | Fast-withdraw memo (address ‖ 12 zero bytes) | `fastWithdrawMemo` | `fastWithdraw` | unit (docs) |
@@ -63,13 +63,13 @@ Transport: `sendTx` / `sendTxBatch` (form data; tx_info never re-parsed) — uni
 | GET `/api/v1/recentTrades` · `candles` · `markPriceCandles` · `marketPriceCharts` · `fundings` · `funding-rates` | `getRecentTrades`, `getCandles`, `getMarkPriceCandles`, `getMarketPriceCharts`, `getFundings`, `getFundingRates` | `market trades/candles/mark-candles/price-charts/fundings/funding-rates` | live |
 | GET `/api/v1/exchangeStats` · `exchangeMetrics` · `executeStats` · `assetDetails` · `tokenlist` · `priceOracleInfo` · `syntheticSpotInfo` | `getExchangeStats`, `getExchangeMetrics`, `getExecuteStats`, `getAssetDetails`/`resolveAsset`, `getTokenList`, `getPriceOracleInfo`, `getSyntheticSpotInfo` | `market stats/metrics/execute-stats/assets/tokens/oracle/synthetic` | live |
 | GET `/api/v1/account` · `accountsByL1Address` · `accountMetadata` (auth optional) · `pnl` | `getAccount`, `getAccountByIndex`, `getAccountsByL1Address`, `getAccountMetadata`, `getPnl` | `account info/list/metadata/pnl`, `position list`, `wallet balances`, `subaccount list` | live |
-| GET `/api/v1/pnlLeaderboard` — **added** | `getPnlLeaderboard` | `account leaderboard` | live + unit |
-| GET `/api/v1/partnerStats` · `/api/v2/partnerStats` (batched, ≤ 100) — **v2 added** | `getPartnerStats`, `getPartnerStatsBatch` | `account partner-stats [--accounts]` | live + unit |
-| GET `/api/v1/accountLimits` · `l1Metadata` · `liquidations` · `positionFunding` (auth) | `getAccountLimits`, `getL1Metadata`, `getLiquidations`, `getPositionFunding` (+ `market_id`, **fixed**) | `account limits/l1-metadata`, `position liquidations/funding` | probe (accountLimits) · unit · docs |
+| GET `/api/v1/pnlLeaderboard` | `getPnlLeaderboard` | `account leaderboard` | live + unit |
+| GET `/api/v1/partnerStats` · `/api/v2/partnerStats` (batched, ≤ 100) | `getPartnerStats`, `getPartnerStatsBatch` | `account partner-stats [--accounts]` | live + unit |
+| GET `/api/v1/accountLimits` · `l1Metadata` · `liquidations` · `positionFunding` (auth) | `getAccountLimits`, `getL1Metadata`, `getLiquidations`, `getPositionFunding` (+ `market_id`) | `account limits/l1-metadata`, `position liquidations/funding` | probe (accountLimits) · unit · docs |
 | POST `/api/v1/changeAccountTier` · `setAccountMetadata` · `notification/ack`; GET `notification/history` (auth) | `changeAccountTier`, `setAccountMetadata`, `ackNotification`, `getNotifications` | `account tier/set-metadata/ack-notification/notifications` | unit · docs |
 | POST `/api/v1/buyVolumeQuota` (signed transfer to 765210 / 51687; claim by tx_hash) | `buyVolumeQuota`, `claimVolumeQuota` | `account buy-quota`, `account claim-quota` | docs |
 | GET `/api/v1/accountActiveOrders` · `accountInactiveOrders` · `accountOrders` · `accountOrderFills` (auth) | `getActiveOrders`, `getInactiveOrders`, `getAccountOrders`, `getAccountOrderFills` | `order open/history/get/order-fills` | unit · docs |
-| GET `/api/v1/trades` (public; + `sort_dir`, `skip_ask_order_id`, `skip_bid_order_id` **added**) · `aggregatedTrades` | `getTrades`, `getAggregatedTrades` | `order fills`, `order aggregated` | live + unit |
+| GET `/api/v1/trades` (public; + `sort_dir`, `skip_ask_order_id`, `skip_bid_order_id`) · `aggregatedTrades` | `getTrades`, `getAggregatedTrades` | `order fills`, `order aggregated` | live + unit |
 | GET `/api/v1/export` · `export/historicalTrades` (auth) | `getExport`, `getHistoricalTradesExport` | `account export`, `account historical-trades` | docs |
 | GET `/api/v1/tx` · `txFromL1TxHash` | `getTx`, `getTxByHash`, `waitTx`, `getTxFromL1TxHash` | `tx get/wait/from-l1`, `--wait` | live + probe |
 | POST `/api/v1/sendTx` (price_protection) · `sendTxBatch` | `sendTx`, `sendTxBatch`, `sendBatch` | every tx command, `tx send`, `order batch` | unit · probe |
@@ -81,13 +81,13 @@ Transport: `sendTx` / `sendTxBatch` (form data; tx_info never re-parsed) — uni
 | POST `/api/v1/setApiKeyRestrictions` (L1 signature, form data) | `buildApiKeyRestrictions`, `setApiKeyRestrictions` | `apikey restrict` | unit · probe |
 | GET `/api/v1/publicPoolsMetadata` (filter incl. `stake`) | `getPublicPoolsMetadata` | `pool list`, `pool info` | live |
 | POST `/api/v1/rfq/create` · `rfq/update` · `rfq/respond`; GET `rfq/get` · `rfq/list` (auth) | `rfqCreate`, `rfqUpdate`, `rfqRespond`, `rfqGet`, `rfqList` | `rfq create/update/respond/get/list` | docs |
-| GET `/api/v1/events` — **added** | `getEvents` | `bo events` | live + unit |
-| GET `/api/v1/operatorMarkets` — **added** | `getOperatorMarkets` | `bo operator-markets` | live + unit |
-| GET `/api/v1/feeTiers` — **added** | `getFeeTiers` | `bo fee-tiers` | live + unit |
-| GET `/api/v1/portfolio/boPnl` (auth) — **added** | `getBoPnl` | `bo pnl` | unit |
-| GET `/api/v1/upDownCandles` (Unix **seconds**, ≤ 24 h) — **added** | `getUpDownCandles` | `bo candles` | live + unit |
-| POST `/api/v1/event/create` · `event/update` · `event/registerOrderBook` (API-key token) — **added** | `createEvent`, `updateEvent`, `registerEventOrderBook` | `bo event-create/event-update/event-register` | unit |
-| Explorer: `/blocks`, `/blocks/{id}`, `/batches`, `/batches/{id}`, `/logs/{hash}`, `/accounts/{p}/logs\|assets\|positions`, `/markets`, `/markets/{symbol}/logs`, `/search`, `/stats/tx`, `/total` — **dedicated methods added** | `getExplorerBlocks` … `getExplorerTotal`, `explorerGet` | `explorer blocks/block/batches/batch/log/account-logs/account-assets/account-positions/markets/market-logs/search/tx-stats/total` | live + unit |
+| GET `/api/v1/events` | `getEvents` | `bo events` | live + unit |
+| GET `/api/v1/operatorMarkets` | `getOperatorMarkets` | `bo operator-markets` | live + unit |
+| GET `/api/v1/feeTiers` | `getFeeTiers` | `bo fee-tiers` | live + unit |
+| GET `/api/v1/portfolio/boPnl` (auth) | `getBoPnl` | `bo pnl` | unit |
+| GET `/api/v1/upDownCandles` (Unix **seconds**, ≤ 24 h) | `getUpDownCandles` | `bo candles` | live + unit |
+| POST `/api/v1/event/create` · `event/update` · `event/registerOrderBook` (API-key token) | `createEvent`, `updateEvent`, `registerEventOrderBook` | `bo event-create/event-update/event-register` | unit |
+| Explorer: `/blocks`, `/blocks/{id}`, `/batches`, `/batches/{id}`, `/logs/{hash}`, `/accounts/{p}/logs\|assets\|positions`, `/markets`, `/markets/{symbol}/logs`, `/search`, `/stats/tx`, `/total` | `getExplorerBlocks` … `getExplorerTotal`, `explorerGet` | `explorer blocks/block/batches/batch/log/account-logs/account-assets/account-positions/markets/market-logs/search/tx-stats/total` | live + unit |
 | Anything else | `rawRequest` | `raw <METHOD> <path> [--params] [--private] [--explorer]` (non-GET is a dry run without `--yes`) | unit |
 
 ## WebSocket (ws.ts → `stream`)
@@ -104,8 +104,8 @@ snapshot arrives, then closes it (no duplicates); partial `market_ids` unsubscri
 | `ticker/{m}` · `trade/{m}` · `candle/{m}/{res}` · `mark_price_candle/{m}/{res}` | `stream ticker/trades/candles/mark-candles` | live |
 | `market_stats/{m}` · `/all` · bare + `market_ids` (≤ 500) + `partial` | `stream market-stats` | live + unit |
 | `spot_market_stats/…` (same forms) | `stream spot-stats` | live |
-| `bo_market_stats/{m}` · `/all` — **added** | `stream bo-stats` | live |
-| `up_down_candle/{symbol}/{duration}/{1s\|30s}` — **added** | `stream up-down-candles` | live |
+| `bo_market_stats/{m}` · `/all` | `stream bo-stats` | live |
+| `up_down_candle/{symbol}/{duration}/{1s\|30s}` | `stream up-down-candles` | live |
 | `height` | `stream height` | live |
 | `account_all/{a}`, `user_stats/{a}`, `account_all_trades/{a}`, `account_all_positions/{a}` | `stream account/account-stats/account-trades/account-positions` | live |
 | `pool_data/{p}`, `pool_info/{p}` (auth optional) | `stream pool-data/pool-info` | live (pool_info) |
@@ -128,7 +128,7 @@ snapshot arrives, then closes it (no duplicates); partial `market_ids` unsubscri
 - Nonce manager (local increment, one resync on 21104, `LighterUnknownOutcomeError` instead of blind re-signing), 64-bit
   integer handling (`parseLighterTxInfo`, string/bigint inputs, `order_id` strings), `getTxByHash` → null only for 21500,
   clientOrderIndex layout (seconds since 2025 · key index · slot), hedged Schnorr nonce + crypto self-test, candle range sizing:
-  production fixes, consistent with the docs' "Retrying safely" guidance.
+  design choices, consistent with the docs' "Retrying safely" guidance.
 - CLI scaling is strict by default (`--round` selects floor/round); TP/SL default slippage 3 %, market 1 %, default
   order expiry 28 days (SDK `DEFAULT_28_DAY_ORDER_EXPIRY`).
 - Partner attribution defaults: none; `integratorAccountIndex/TakerFee/MakerFee` settings apply to orders,
@@ -150,8 +150,8 @@ snapshot arrives, then closes it (no duplicates); partial `market_ids` unsubscri
 - **Order expiry**: resting / trigger orders 5 min–30 days ahead (ms); IOC/market `0`. Tx `ExpiredAt` defaults to now + 10 min − 1 s.
 - **Nonces** are per API key; a batch uses consecutive nonces (validation all-or-nothing, execution not atomic); `--skip-nonce`
   sets attribute 4. `code 200` from sendTx means *accepted*; `--wait` polls `tx` and reports app errors (`event_info.ae`).
-- **Keys**: indexes 4–254 (0–3 Lighter apps; 157 also reserved on RH); Schnorr keys everywhere, ECDSA keys on testnet now
-  (docs: mainnet "coming soon"; new deployments ECDSA only) — `apikey generate --type ecdsa`, `apikey register` picks tx 8/54
+- **Keys**: indexes 4–254 (0–3 Lighter apps; 157 also reserved on RH); Schnorr keys everywhere, ECDSA keys on testnet as of
+  2026-12-05 (docs: mainnet "coming soon"; new deployments ECDSA only) — `apikey generate --type ecdsa`, `apikey register` picks tx 8/54
   by key length. Transfers to other owners, fast withdrawals, integrator approvals with fees and key registration need the L1 wallet.
 - **Auth tokens**: ≤ 8 h (`Authorization` header); read-only `ro:` tokens (5 min–10 years) for reads; event writes and
   `tokens/create` need an API-key-signed token.
@@ -179,10 +179,10 @@ snapshot arrives, then closes it (no duplicates); partial `market_ids` unsubscri
 
 ## Verification
 
-- Unit/offline: 305 tests in `src/exchanges/lighter/__tests__` (`npx vitest run src/exchanges/lighter`), incl. **192 official-signer
+- Unit/offline: 306 tests in `src/exchanges/lighter/__tests__` (`npx vitest run src/exchanges/lighter`), incl. **192 official-signer
   vectors** (`sdk-vectors.test.ts`: all 24 tx types, Schnorr + ECDSA keys, chain 304 master account and chain 300 sub-account,
   auth tokens). ECDSA tx_info and auth tokens match the official library byte for byte (RFC 6979); Schnorr ones match except the
-  randomized signature, and the official signature verifies under our key. Fixture: `__tests__/fixtures/sdk-vectors.json`,
+  randomized signature, and the official signature verifies under the locally derived key. Fixture: `__tests__/fixtures/sdk-vectors.json`,
   generated with ctypes calls into lighter-python `5cf8b48` `lighter/signers/lighter-signer-darwin-arm64.dylib`
   (`CreateClient` + `Sign*` with fixed nonces; throwaway keys).
 - Live (`LIVE=1 npx vitest run src/exchanges/lighter`): 8 tests — status/config, ETH book/candles/fundings, live re-hash of a
@@ -191,13 +191,13 @@ snapshot arrives, then closes it (no duplicates); partial `market_ids` unsubscri
 - Dry-run sweep (`SWEEP_ONLY=lighter LIVE=1`): 48/48 write commands reach their preview, 0 state-changing requests;
   offline: 0 violations. Fixture `__tests__/dry-run.fixture.ts` (batch JSON, restrict on the configured key index, maker-only
   `4,5`, BO operator args, canned public account with an ETH position for `position close`; no skips).
-- Signature probes, Lighter testnet 2026-12-05, fresh wallet `0xCacEeAA6…84B0` funded by the documented testnet faucet (test USDC,
-  account 282), Schnorr key at index 4 and ECDSA key at index 5 generated on the spot; no orders, transfers or withdrawals. 11
-  signed requests (one over the ~10 budget — the final authenticated `apikeys` read-back):
-  1. ChangePubKey (Schnorr, PubKey as number array, L1 sig) → accepted, executed; server tx hash = our hash.
-  2. ChangeECDSAPubKey (54) → accepted, executed; `apikeys` shows `key_type: 1`; server hash = ours.
+- Signature probes, Lighter testnet 2026-12-05: a wallet generated on the spot, funded with test USDC by the documented
+  testnet faucet (a throwaway account), Schnorr key at index 4 and ECDSA key at index 5 generated on the spot; no orders,
+  transfers or withdrawals. 11 signed requests (10 probes and an authenticated `apikeys` read-back):
+  1. ChangePubKey (Schnorr, PubKey as number array, L1 sig) → accepted, executed; server tx hash = the locally computed hash.
+  2. ChangeECDSAPubKey (54) → accepted, executed; `apikeys` shows `key_type: 1`; server hash = the local one.
   3. `accountLimits` with a Schnorr auth token → 200. 4. same with an ECDSA auth token → 200.
   5./6. UpdateLeverage on market 0 (Schnorr / ECDSA) → `21602 invalid market index` (market 0 does not exist on testnet).
-  7. setApiKeyRestrictions with market 0 → `20001 unknown market id 0` (signature checked after the market list? unknown).
+  7. setApiKeyRestrictions with market 0 → `20001 unknown market id 0` (inconclusive: does not show whether the signature is checked before the market list).
   8./9. UpdateLeverage on market 4095 (ETH testnet) with the Schnorr key and with the ECDSA key → accepted and executed, no app error.
   10. setApiKeyRestrictions (L1-signed, markets `[4095]`) → `{"code":200}`. 11. `apikeys` with auth → restrictions read back.

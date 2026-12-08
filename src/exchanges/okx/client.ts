@@ -1998,7 +1998,7 @@ export class OkxClient {
     return this.post<unknown[]>('/api/v5/asset/travel-rule/unlock', params);
   }
 
-  /** POST /api/v5/asset/withdrawal — dest 4 on-chain, 3 internal. Fee is NOT included in amt. */
+  /** POST /api/v5/asset/withdrawal — dest 4 on-chain, 3 internal. Fee is not included in amt. */
   withdraw(params: OkxWithdrawalRequest) {
     return this.post<Record<string, string>[]>('/api/v5/asset/withdrawal', params);
   }

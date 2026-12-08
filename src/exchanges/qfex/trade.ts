@@ -46,13 +46,13 @@ import { hideFromInspection } from '../../core/inspect';
  * Responses carry no request id, so each request registers a matcher:
  *   add_order / close_position → order_response by client_order_id (we always send one)
  *   cancel_order               → order_response CANCELLED/rejection by id (or ack / twap_response for TWAP ids)
- *   modify_order               → MODIFIED (a successful modify issues a NEW order_id) or a rejection on the old id
+ *   modify_order               → MODIFIED (a successful modify issues a new order_id) or a rejection on the old id
  *   stop orders                → ack / order_response / stop_order_response by stop_order_id
  *   add_twap                   → twap_response by client_twap_id
  *   queries (get_*)            → their *_response key, serialized per key (FIFO) with late-reply ("orphan") protection
  *   error frames               → matched through `incoming_message` (object, or the raw text on InvalidJSONFormat)
  *
- * Measured in production: auth answers `{"authenticated":true|false}` (docs show
+ * Production observation: auth answers `{"authenticated":true|false}` (docs show
  * `{"type":"auth","result":"success"}` — both accepted); a bad account_id answers false and keeps the socket open;
  * get_order answers `get_order_response` with a single order; LIMIT/MARKET replies are ~500 ms late (speed bump);
  * a crossing ALO is ACKed then CANCELLED ~1 ms later.
@@ -920,7 +920,7 @@ export class QfexTradeSession extends EventEmitter {
 
   /**
    * modify_order — price/quantity/attached TP-SL of a resting order. side, order_type and reduce_only must match the
-   * order. ⚠ Success (MODIFIED) carries a NEW order_id: use it for later requests. Rejections resolve with their status.
+   * order. ⚠ Success (MODIFIED) carries a new order_id: use it for later requests. Rejections resolve with their status.
    */
   modifyOrder(req: QfexModifyOrderParams, opts: { timeoutMs?: number } = {}): Promise<QfexOrderResponse> {
     const params = buildModifyOrderParams(req);

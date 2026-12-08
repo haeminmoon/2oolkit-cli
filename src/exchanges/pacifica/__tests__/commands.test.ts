@@ -180,10 +180,10 @@ describe('pacifica CLI → payload mapping', () => {
   });
 
   it('builder approvals: missing code, fee rate above the approved max, or fine (live row shape)', () => {
-    const rows = [{ builder_code: '2oolkit', description: 'Strat Trading Bot', max_fee_rate: '0.001000000000', updated_at: 1 }];
+    const rows = [{ builder_code: '2oolkit', description: 'Demo builder', max_fee_rate: '0.000100000000', updated_at: 1 }];
     expect(approvalProblem([{ code: '2oolkit' }], rows, 'ACC')).toBeUndefined();
-    expect(approvalProblem([{ code: '2oolkit', feeRate: '0.001' }], rows, 'ACC')).toBeUndefined();
-    expect(approvalProblem([{ code: '2oolkit', feeRate: '0.0011' }], rows, 'ACC')?.message).toMatch(/exceeds the approved max_fee_rate 0.001000000000/);
+    expect(approvalProblem([{ code: '2oolkit', feeRate: '0.0001' }], rows, 'ACC')).toBeUndefined();
+    expect(approvalProblem([{ code: '2oolkit', feeRate: '0.00011' }], rows, 'ACC')?.message).toMatch(/exceeds the approved max_fee_rate 0.000100000000/);
     expect(approvalProblem([{ code: 'OTHER' }], rows, 'ACC')?.message).toBe('builder code "OTHER" is not approved for ACC');
     expect(approvalProblem([{ code: '2oolkit' }], [], 'ACC')?.message).toMatch(/not approved/);
   });

@@ -109,7 +109,7 @@ plus a generic signed legacy call. 52 CLI commands (15 write commands).
 
 PING frame every 30 s (server idle timeout ≈ 120 s); `{"status":"UP"}` dropped; `{error:{name,message}}` frames →
 `BithumbWsError` (WRONG_FORMAT, NO_TICKET, NO_TYPE, NO_CODES, INVALID_PARAM, TOO_MANY_CODES); handshake failures (429)
-surfaced; `permessage-deflate` requested. Codes are upper-cased by the CLI (docs: "대문자로 요청").
+surfaced; `permessage-deflate` requested. Codes are upper-cased by the CLI (docs: "대문자로 요청", request in upper case).
 
 ### Helpers
 `bithumbTickSize` / `roundBithumbPrice` / `bithumbOffsetPrice` (`ticks.ts`) — decimal-exact KRW tick table. unit.
@@ -125,8 +125,8 @@ surfaced; `permessage-deflate` requested. Codes are upper-cased by the CLI (docs
 | Orderbook `level` 10 / 1000 accepted on KRW-BTC, 100000 → `WRONG_FORMAT` | live probe 2026-12-05 | documented in `--level` help; the server error is surfaced |
 | WebSocket trade `sequential_id` is 19 digits and differs from REST (changelog: unified 2026-12-17) | live probe 2026-12-05 | both parsed losslessly |
 | Legacy candlestick accepts `1mm` (OpenAPI block) and `1MM` (prose) | live probe 2026-12-05 | CLI offers `1mm` |
-| KRW tick table (≥1,000,000 → 1000 … <1 → 0.0001) | production practice | the docs publish no tick table; used only by the helper functions, never applied implicitly |
-| Legacy form body encoded with `URLSearchParams` (space → `+`) | production practice | docs' Java sample uses an encodeURIComponent variant; identical for the alphanumeric/decimal values the commands send, and the signed bytes always equal the sent body |
+| KRW tick table (≥1,000,000 → 1000 … <1 → 0.0001) | production observation | the docs publish no tick table; used only by the helper functions, never applied implicitly |
+| Legacy form body encoded with `URLSearchParams` (space → `+`) | design choice | docs' Java sample uses an encodeURIComponent variant; identical for the alphanumeric/decimal values the commands send, and the signed bytes always equal the sent body |
 | Undocumented but live: `POST /info/balance`, `POST /trade/btc_withdrawal`, `GET /public/withdraw/minimum/{c}`, `GET /public/assetsstatus/{c}` | production observation; live probe 2026-12-05 | not wrapped (JWT equivalents exist); reachable via `raw` |
 
 ## Exchange-specific semantics
@@ -172,7 +172,7 @@ surfaced; `permessage-deflate` requested. Codes are upper-cased by the CLI (docs
   `/public/transaction_history` — *out of scope (reachable via raw)*: `raw POST /info/orders --legacy`, `raw GET /public/ticker/ALL_KRW`.
 - Undocumented legacy endpoints (`/info/balance`, `/trade/btc_withdrawal`, `/public/withdraw/minimum`,
   `/public/assetsstatus`) and the legacy WebSocket `pubwss.bithumb.com` — *not in the API (current docs)*; raw reaches the REST ones.
-- API-key creation/deletion, sub-accounts, margin, futures, lending/staking/예치 — *not in the API*.
+- API-key creation/deletion, sub-accounts, margin, futures, lending/staking/savings deposits — *not in the API*.
 - AI trade kit (Bithumb's own CLI/MCP/Skills) and the CCXT guide — *not in the API* (tooling, no endpoints).
 - Signed endpoints and private streams — *not verifiable* without credentials; verified offline only (unit/dry).
 

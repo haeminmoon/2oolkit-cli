@@ -12,8 +12,8 @@ Audited **2026-12-05** against the current official docs. Sources, in order of a
 
 Products: Spot (REST, WebSocket API, streams, user data), Margin, USDⓈ-M, COIN-M, European options, Portfolio Margin
 (+ Pro), algo (TWAP/VP), convert, Wallet, Sub-account; plus `stream`, `wsapi`, `raw`, signing and the shared
-transport. Margin / options / PM / algo / convert were added in this audit from their own OpenAPI schemas (sources
-under "Endpoints → Margin, European options, Portfolio Margin (+ Pro), algo, convert").
+transport. Margin / options / PM / algo / convert are built from their own OpenAPI schemas (sources under
+"Endpoints → Margin, European options, Portfolio Margin (+ Pro), algo, convert").
 
 ## Inventory
 
@@ -36,9 +36,8 @@ under "Endpoints → Margin, European options, Portfolio Margin (+ Pro), algo, c
 | Algo `/sapi/v1/algo/*` | 12 | 12 | 12 | `algo` |
 | Convert `/sapi/v1/convert/*` | 9 | 9 | 9 | `convert` |
 
-Before this audit: 275 REST methods (spot, futures, wallet, sub-account only), no WebSocket API methods (only the spot
-user-data subscription), 263 CLI commands. After: 587 REST methods (312 + 275 for the added products), 91 WebSocket
-API methods, **586 CLI commands (185 state-changing)**.
+Totals: 587 REST methods (312 for spot, USDⓈ-M, COIN-M, wallet and sub-account + 275 for margin, options, Portfolio
+Margin (+ Pro), algo and convert), 91 WebSocket API methods, **586 CLI commands (185 state-changing)**.
 
 ## Clients (library)
 
@@ -51,7 +50,7 @@ API methods, **586 CLI commands (185 state-changing)**.
 | `BinanceSubAccountClient` | `api.binance.com` `/sapi` | prod only |
 | `BinanceSpotWsApi` / `BinanceFuturesWsApi` / `BinanceCoinmWsApi` | `ws-api…/ws-api/v3`, `ws-fapi…/ws-fapi/v1`, `ws-dapi…/ws-dapi/v1` | one socket, request/response by id; `call(method, params)` + one typed method per WS method |
 | `BinanceMarginClient` | `api.binance.com` `/sapi` | cross + isolated margin, special keys, listen keys / token |
-| `BinanceOptionsClient` | `eapi.binance.com` `/eapi` | European options; lossless JSON (ids > 2^53) |
+| `BinanceOptionsClient` | `eapi.binance.com` `/eapi` | European options; order ids > 2^53 (kept exact, as by every client) |
 | `BinancePortfolioMarginClient` / `BinancePortfolioMarginProClient` | `papi.binance.com` `/papi` / `api.binance.com` `/sapi/v1/portfolio` | PM is prod-only |
 | `BinanceAlgoClient` / `BinanceConvertClient` | `api.binance.com` `/sapi/v1/algo`, `/sapi/v1/convert` | |
 | `BinanceClient` | — | facade `.spot .futures .coinm .wallet .subaccount .margin .options .pm .pmPro .algo .convert`, one signer; `creds.futures` overrides the key of the futures clients; `.wsApi(product)` |
@@ -619,9 +618,8 @@ endpoints are never sent.
 
 Files: `margin.ts`, `options.ts`, `portfolio-margin.ts`, `algo.ts`, `convert.ts`, `lossless-json.ts`;
 `commands/margin.ts`, `commands/options.ts`, `commands/pm.ts`, `commands/algo.ts`, `commands/convert.ts`,
-`commands/product-shared.ts`. Tests: `__tests__/products*.ts`. Additive edits elsewhere: `base.ts` (opt-in
-`losslessInts`), `client.ts` (`margin`, `options`, `pm`, `pmPro`, `algo`, `convert`), `index.ts` (exports),
-`commands/index.ts` (registration), `__tests__/dry-run.fixture.ts` (args under the product headers).
+`commands/product-shared.ts`. Tests: `__tests__/products*.ts`. The facade `BinanceClient` (`client.ts`) reaches them
+as `margin`, `options`, `pm`, `pmPro`, `algo`, `convert`.
 
 Sources:
 
@@ -641,7 +639,6 @@ Sources:
   `products/derivatives-trading-options/{user-data-streams,websocket-market-streams/Connect,general-info}`,
   `products/derivatives-trading-portfolio-margin[-pro]/{user-data-streams,general-info}`, the derivatives change log
   (2026-04-14 UM algo migration, 2026-11-28 CM algo migration) and `products/{algo,convert}/general-info`.
-- Before: none of these products existed in the module (the old "Excluded" list named algo and convert). After: 275/275.
 
 Verified: **U** unit — `products.test.ts` calls every method and checks method + host + path + auth against
 `products-inventory.ts` (the schema list incl. auth), and `products-commands.test.ts` checks that every CLI command's
@@ -1022,10 +1019,10 @@ preview. Nothing authenticated was sent. ¹ documented MARKET_DATA but the schem
 
 ### Margin, European options, Portfolio Margin (+ Pro), algo, convert
 
-- **Option order ids exceed 2^53** (docs examples `4611875134427365377`): `BinanceOptionsClient` parses responses
-  with `parseJsonLossless` (integers beyond ±2^53 become strings; decimals/safe ints untouched), id params accept
-  string/bigint, batch-cancel `orderIds` is sent as raw `[id,id]` digits, and the CLI keeps `--order-id`, `--from-id`,
-  `--record-id` as digit strings. Other products keep plain JSON parsing.
+- **Option order ids exceed 2^53** (docs examples `4611875134427365377`): responses are parsed with
+  `parseJsonLossless` (integers beyond ±2^53 become strings; decimals/safe ints untouched) — by every client, not only
+  `BinanceOptionsClient` (`losslessInts` in `base.ts`) — id params accept string/bigint, batch-cancel `orderIds` is
+  sent as raw `[id,id]` digits, and the CLI keeps `--order-id`, `--from-id`, `--record-id` as digit strings.
 - **Margin**: migrated accounts get -3116 for STOP_LOSS/TAKE_PROFIT (standalone or legs) and -3086 for the v1
   listenKey and listenToken (use v2). Order weight is 6 (UID) or 1500 (UID) with MARGIN_BUY / AUTO_BORROW_REPAY
   (previewed as a note). OTO/OTOCO AUTO_BORROW_REPAY is downgraded to MARGIN_BUY. `GET /sapi/v1/margin/capital-flow`
@@ -1068,7 +1065,7 @@ preview. Nothing authenticated was sent. ¹ documented MARKET_DATA but the schem
   (removed; docs page marked deprecated): use `margin stream user` (v2) or `margin stream token`.
 - Portfolio Account (`/sapi/v1|v2/portfolio-account/*`, trading-team / investor fund reporting) — *out of scope
   (reachable via raw)*.
-- Trading products in the docs index that are **not implemented yet** (follow-up): Stock Option Trading
+- Trading products in the docs index that are not implemented: Stock Option Trading
   (`/sapi/v1/equity/option/*`), Stocks / HK Stocks Trading (`/sapi/v1/equity/*`), Spot Block Matching
   (`/sapi/v1/block-match/*`), Alpha, Prediction Trading, OMS Toolkit, FPSL, Discount Buy — *reachable via raw*.
 - Non-trading product lines (earn/staking/savings, loans, copy trading, NFT, pay, gift card, mining, fiat/C2C/P2P,
@@ -1080,18 +1077,19 @@ preview. Nothing authenticated was sent. ¹ documented MARKET_DATA but the schem
 
 ## Verification
 
-- Spot / USDⓈ-M / COIN-M / Wallet / Sub-account / WebSocket API — unit (offline): 97 tests — `signing.test.ts` 15, `clients.test.ts`
-  22, `commands.test.ts` 29, `endpoints.test.ts` 7, `docs.test.ts` 11, `wsapi.test.ts` 13.
+- Spot / USDⓈ-M / COIN-M / Wallet / Sub-account / WebSocket API — unit (offline): 99 tests — `signing.test.ts` 15, `clients.test.ts`
+  22, `commands.test.ts` 31, `endpoints.test.ts` 7, `docs.test.ts` 11, `wsapi.test.ts` 13.
   - Signing vectors: HMAC official (spot REST ASCII + non-ASCII, USDⓈ-M REST, USDⓈ-M mixed query + body "Example 3",
     spot WS API ×2); **Ed25519 official** (FIX API docs example key → published Logon signature
-    `4MHXelVV…gCA==`; the REST/WS Ed25519 examples publish no key and the REST one shows a 256-byte RSA signature, a
-    docs error); RSA (docs publish no private key): throwaway key, ASCII and non-ASCII payloads re-signed with
+    `4MHXelVV…gCA==`; the REST/WS Ed25519 examples publish no key, and the REST one shows a 256-byte RSA signature
+    instead); RSA (docs publish no private key): throwaway key, ASCII and non-ASCII payloads re-signed with
     `openssl dgst -sha256 -sign` (OpenSSL 3.6.2) on 2026-12-05; RFC 8032 vectors; WS API RSA/Ed25519 signatures
     verified with the public key.
   - `docs.test.ts` (against `doc-params.json` from the official connector): every documented REST endpoint ↔ exactly
     one client method (and no undocumented ones); 300+ CLI commands map only to documented params and require the
-    mandatory ones; 100+ enum-valued flags accept only documented values; every typed client method (310) and typed WS
-    method (82) uses exactly the documented param names and mandatory set; WS method tables equal the docs.
+    mandatory ones; 100+ enum-valued flags accept only documented values; every typed client method (312) and typed WS
+    method (82: the 91 less the `session.logon` / `session.status` / `session.logout` of each product, which sit on
+    the shared base class) uses exactly the documented param names and mandatory set; WS method tables equal the docs.
 - Live (`LIVE=1`, public only): 9 tests — REST spot/USDⓈ-M/COIN-M/wallet, error envelope, market streams (both UM
   routes, µs `timeUnit`, `tradingSession`), WebSocket API public methods on prod and on the spot/futures testnet hosts;
   plus a one-off call of all 79 public REST endpoints (all OK, 2026-12-05).
@@ -1103,7 +1101,7 @@ preview. Nothing authenticated was sent. ¹ documented MARKET_DATA but the schem
 
 ### Margin, European options, Portfolio Margin (+ Pro), algo, convert
 
-- Unit (offline): `products.test.ts` 27 tests (275 operations: method/host/path/auth = schema; request bytes and
+- Unit (offline): `products.test.ts` 28 tests (275 operations: method/host/path/auth = schema; request bytes and
   signature of a margin order and an options batch; 19-digit ids kept exact in requests and responses; PM/sapi env
   refusal; PM `syncTime`; special-key param; aggregate client; error mapping; stream URLs/routing; lossless JSON);
   `products-commands.test.ts` 19 tests (275 commands ↔ documented params/mandatory/read-write; 14 dry-run payload
@@ -1111,7 +1109,7 @@ preview. Nothing authenticated was sent. ¹ documented MARKET_DATA but the schem
 - Live public (`LIVE=1`, `products-live.test.ts`, 6 tests): 12 options market endpoints, options streams on both
   routes, convert exchange info, PM ping + time, margin / PM Pro MARKET_DATA paths (-2014 without a key, unknown path
   404). Run 2026-12-05: all pass.
-- Dry-run sweep (`SWEEP_ONLY=binance LIVE=1`): all 104 write commands of the added groups reach their preview with
+- Dry-run sweep (`SWEEP_ONLY=binance LIVE=1`): all 104 write commands of these groups reach their preview with
   no request at all before it (8 via fixture args: margin oto / otoco / special-key delete, options block create /
   batch-create / raw, pm cm conditional-create / raw). Whole binance sweep: see "Whole module" below.
 - Signature-acceptance probes: none (HMAC/RSA/Ed25519 with throwaway keys prove nothing on Binance; no testnet for
@@ -1119,7 +1117,7 @@ preview. Nothing authenticated was sent. ¹ documented MARKET_DATA but the schem
 
 ### Whole module
 
-- `npx vitest run src/exchanges/binance`: 143 offline tests (97 above + 46 added-products), 15 live tests skipped
+- `npx vitest run src/exchanges/binance`: 146 offline tests (99 + 47 above), 15 live tests skipped
   offline; `LIVE=1`: 9 + 6 live tests pass (2026-12-05).
 - `SWEEP_ONLY=binance LIVE=1 npx vitest run src/__tests__/dry-run-sweep.test.ts`: 185 write commands, all reach their
   preview, 0 state-changing requests, 0 WebSocket frames.

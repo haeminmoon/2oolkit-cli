@@ -357,7 +357,7 @@ export class VariationalClient {
   }
 }
 
-// ─── Pure helpers (exported for tests and bots) ─────────────────────────
+// ─── Pure helpers (exported for tests and library users) ────────────────
 
 /**
  * camelCase order params → native `POST /v1/orders` body. Only fields defined for the order type are emitted

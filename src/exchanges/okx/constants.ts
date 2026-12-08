@@ -28,7 +28,7 @@ export const OKX_WS_URLS: Record<OkxEnv, { public: string; private: string; busi
 };
 
 /**
- * Error codes the bots branch on. OKX sends codes as numeric strings ("51008"); OkxApiError.code is the number.
+ * Error codes callers branch on. OKX sends codes as numeric strings ("51008"); OkxApiError.code is the number.
  * Order endpoints answer with envelope code "1" (all failed) / "2" (partially succeeded) and the real reason in
  * data[].sCode — the client lifts sCode (+ subCode) into the error.
  * Auth failures (key, sign, timestamp, IP) come as HTTP 401 with a JSON body; parameter errors as HTTP 400 + 51000.

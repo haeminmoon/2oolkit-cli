@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 /**
- * A bot's output, one file per day (owner, 2026-12-08: "일자별로 일주일치만 보관하고 지난건 그냥 정리"). The bot program
+ * A bot's output, one file per day, seven days kept. The bot program
  * prints plain lines without a time; a bot runs for weeks. So its output does not go into a file directly: it goes
  * through a pipe to a small program of its own (`LOG_WRITER`, run by this Node.js with `-e`, detached like the bot) that
  * puts the time in front of each line, writes the lines of a day into `logs/<YYYY-MM-DD>.log` (the computer's own

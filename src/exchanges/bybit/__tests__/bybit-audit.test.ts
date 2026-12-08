@@ -1,5 +1,5 @@
 /**
- * Tests added by the docs audit (2026-12-05): signing vectors through the full client, option support,
+ * Checks against the docs (2026-12-05): signing vectors through the full client, option support,
  * the endpoints added from the docs inventory (options, pre-upgrade, rate-limit, institution),
  * WebSocket order entry and the CLI builders / dry-run previews they feed.
  */
@@ -215,7 +215,7 @@ describe('bybit endpoints added from the docs inventory (transport)', () => {
   });
 });
 
-describe('bybit CLI builders (audit)', () => {
+describe('bybit CLI builders (docs check)', () => {
   const flags = { category: 'option' as const, symbol: 'btc-27dec26-100000-c', side: 'Buy' as const, type: 'Limit' as const, qty: '0.01' };
 
   it('option orders: auto orderLinkId, orderIv instead of price, mmp; spot/linear reject option fields', () => {
@@ -307,7 +307,7 @@ describe('bybit CLI builders (audit)', () => {
   });
 });
 
-describe('bybit CLI dry runs (audit)', () => {
+describe('bybit CLI dry runs (docs check)', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   async function run(argv: string[]): Promise<{ out: any; fetches: number }> {

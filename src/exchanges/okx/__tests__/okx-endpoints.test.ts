@@ -6,7 +6,7 @@ import { okxPrehash, okxSign } from '../signing';
 import { OKX_DOC_ENDPOINTS } from './docs-inventory';
 
 /**
- * Request building for every endpoint added in the 2026-12-05 audit (and the docs inventory check):
+ * Request building for every endpoint checked against the docs on 2026-12-05 (and the docs inventory check):
  * method + path from the docs, query/body exactly as signed, auth headers only on private endpoints.
  */
 
@@ -294,7 +294,7 @@ const cases: Case[] = [
   ['getSpreadCandles', () => c.getSpreadCandles({ sprdId: 'S', bar: '1H', limit: 3 }), 'GET', '/api/v5/market/sprd-candles', { sprdId: 'S', bar: '1H', limit: '3' }, false],
   ['getSpreadHistoryCandles', () => c.getSpreadHistoryCandles({ sprdId: 'S' }), 'GET', '/api/v5/market/sprd-history-candles', { sprdId: 'S' }, false],
   ['spreadCancelAllAfter', () => c.spreadCancelAllAfter({ timeOut: '0' }), 'POST', '/api/v5/sprd/cancel-all-after', { timeOut: '0' }],
-  // ── changed in the audit ──
+  // ── changed after the docs check ──
   ['getAssetBills thirdPartyType', () => c.getAssetBills({ thirdPartyType: '2' }), 'GET', '/api/v5/asset/bills', { thirdPartyType: '2' }],
 ];
 
@@ -340,7 +340,7 @@ describe('okx endpoints: method, path, params and auth per the docs', () => {
   });
 });
 
-/** Every pre-existing signed endpoint (public ones are exercised live): method, path, params and signing headers. */
+/** Every other signed endpoint (public ones are exercised live): method, path, params and signing headers. */
 const privateCases: Case[] = [
   ['getEconomicCalendar', () => (c as any).getEconomicCalendar({"importance": "3"}), 'GET', '/api/v5/public/economic-calendar', {"importance": "3"}],
   ['getAccountInstruments', () => (c as any).getAccountInstruments({"instType": "SWAP"}), 'GET', '/api/v5/account/instruments', {"instType": "SWAP"}],
@@ -454,7 +454,7 @@ const privateCases: Case[] = [
   ['getCustodySubAccountList', () => (c as any).getCustodySubAccountList({"subAcct": "a"}), 'GET', '/api/v5/users/entrust-subaccount-list', {"subAcct": "a"}],
 ];
 
-describe('okx signed endpoints (pre-existing): method, path, params per the docs', () => {
+describe('okx signed endpoints: method, path, params per the docs', () => {
   it.each(privateCases)('%s', async (_name, call, method, p, sent) => {
     const calls = capture();
     await call();

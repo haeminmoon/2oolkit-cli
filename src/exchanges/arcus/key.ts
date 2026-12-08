@@ -1,12 +1,12 @@
 /**
- * Trading-key resolution for bots (no env/console access).
+ * Trading-key resolution for library users (no env/console access).
  *
  * The usual setup keeps one secret — the wallet key — and derives the Ed25519 trading key from it
- * (deriveApiKeyPair). On boot, check that the key is registered, ACTIVE, covers every subaccount the bot
+ * (deriveApiKeyPair). On boot, check that the key is registered, ACTIVE, covers every subaccount the program
  * trades and is not about to expire; if it is a derived key and not registered yet, optionally provision it
  * for all subaccounts (255) with validUntil computed from the *server* clock.
  *
- * Production notes:
+ * Notes (production observation and design choices):
  *  - A key that does not cover the traded index passes every read and fails only on order writes (HTTP 403),
  *    so it is treated as a boot failure, not a warning.
  *  - validUntil uses server time minus one day of headroom (179 days): a local clock that runs ahead would

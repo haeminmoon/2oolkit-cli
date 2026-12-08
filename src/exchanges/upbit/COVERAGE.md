@@ -138,9 +138,9 @@ Keep-alive: PING frame every 30 s (server idle timeout 120 s); `{"status":"UP"}`
 - **Tick-size helpers** (`ticks.ts`): not an API operation. The tables are transcribed from the docs pages
   `krw-market-info`, `btc-market-info`, `usdt-market-info` (updatedAt 2026-05-04); rounding direction (`down`/`up`/
   `nearest`) is a client convenience. The authoritative per-pair value is `tick_size` of `GET /orderbook/instruments`
-  (live: KRW-BTC → `1000`). Kept because bots need an offline estimate.
+  (live: KRW-BTC → `1000`). Kept for callers that need an offline estimate.
 - **`parseJsonLossless`**: the docs show `sequential_id` as a JSON number above 2^53 and ask for it back as the
-  `cursor` string; exact-string conversion is our choice (a double cannot hold every such integer:
+  `cursor` string; exact-string conversion is a design choice (a double cannot hold every such integer:
   `JSON.parse('17963781707020001')` → `17963781707020000`).
 - **Client-side validation** stricter than or not stated by the server docs: exactly one of `--uuid/--client-id`
   (docs: uuid wins when both are sent), list caps (uuids/identifiers 100 or 20, pairs 20), `--client-id` ≤ 64 chars
@@ -148,7 +148,7 @@ Keep-alive: PING frame every 30 s (server idle timeout 120 s); `{"status":"UP"}`
   bad request fails before signing.
 - **`--start/--end` sent as epoch ms** (docs accept ISO 8601 or ms) to avoid `+` encoding mistakes.
 - **PING every 30 s**: the docs say the server drops idle connections after 120 s and suggest periodic PING frames;
-  the interval is our choice.
+  the interval is a design choice.
 
 ## Exchange-specific semantics
 - **Symbols**: Upbit market codes `QUOTE-BASE` (`KRW-BTC`, `BTC-ETH`, `USDT-XRP`; SG `SGD-BTC`, ID `IDR-…`, TH `THB-…`),
@@ -193,8 +193,8 @@ Keep-alive: PING frame every 30 s (server idle timeout 120 s); `{"status":"UP"}`
   sentence of the WebSocket guide says `/private`); sub-pocket balance is `/pockets/assets` and main-pocket transfer is
   `/pockets/universal_transfers` (a diagram on `list-pockets` says `/pockets/asset` / `/pockets/transfers`); announcement
   category is `trade` (a guide example uses `trading`); the auth page's Node.js GET example omits `[]` from array keys
-  (contradicts the rule text, the Python example and the global examples, which we follow); the global overview still
-  lists `id-api.upbit.com` for the ID private WebSocket (the migration notice says `api.upbit.co.id`).
+  (contradicts the rule text, the Python example and the global examples, which the client follows); the global
+  overview still lists `id-api.upbit.com` for the ID private WebSocket (the migration notice says `api.upbit.co.id`).
 
 ## Excluded
 - Order types beyond `limit|price|market|best` (reserved/stop orders, TWAP) — *not in the API* (web/app only).
@@ -215,6 +215,6 @@ Keep-alive: PING frame every 30 s (server idle timeout 120 s); `{"status":"UP"}`
   tickers, orderbook with count, instruments, deprecated supported_levels, Quotation error mapping, WebSocket ticker /
   orderbook `.5` / `candle.1s` snapshots. CLI smoke 2026-12-05: `market ticker|trades|candles -i 1w`,
   `stream orderbook --depth 1`, `stream candle -i 1s`, `raw GET /orderbook/instruments`.
-- Dry-run sweep `SWEEP_ONLY=upbit LIVE=1`: 19/19 write commands REACHED the preview with zero requests (fixture args for
+- Dry-run sweep `SWEEP_ONLY=upbit LIVE=1`: 19/19 write commands reached the preview with zero requests (fixture args for
   `order replace`, `lending borrow`, `lending add-collateral`); nothing skipped.
 - Signature probes: none (HMAC secret; see Excluded). Nothing authenticated was sent.

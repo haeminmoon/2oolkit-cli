@@ -1,7 +1,7 @@
 /**
  * OKX V5 request/response shapes. Field names are OKX's own (already camelCase), so request objects are sent as-is.
  * Every numeric value is a decimal string, exactly as OKX sends it.
- * Response types list the fields bots rely on; OKX returns more — they pass through untouched.
+ * Response types list the fields callers rely on; OKX returns more — they pass through untouched.
  */
 import type { OKX_ALGO_ORD_TYPES, OKX_ORD_TYPES, OKX_STP_MODES, OKX_TRIGGER_PX_TYPES } from './constants';
 

@@ -26,7 +26,7 @@ function expectSig(sig: { r: string; s: string; v: number }, r: string, s: strin
 }
 
 describe('hyperliquid L1 signing (Python SDK vectors)', () => {
-  it('phantom agent connectionId matches production', () => {
+  it('phantom agent connectionId matches the SDK vector', () => {
     const wire = buildOrderWire({ asset: 4, isBuy: true, price: '1670.1', size: '0.0147', reduceOnly: false, orderType: { limit: { tif: 'Ioc' } } });
     const hash = actionHash(orderAction([wire]), 1677777606040, null, null);
     expect(constructPhantomAgent(hash, true).connectionId).toBe('0x0fcbeda5ae3c4950a548021552a4fea2226858c4453571bf3f24ba017eac2908');

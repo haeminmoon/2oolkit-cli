@@ -240,7 +240,7 @@ describe('write access from the environment', () => {
     expect(writeEnabledByEnv({ TOOLKIT_MCP_ALLOW_WRITE: 'true' })).toBe(true);
     expect(writeEnabledByEnv({ TOOLKIT_MCP_ALLOW_WRITE: ' TRUE ' })).toBe(true);
     expect(writeEnabledByEnv({ TOOLKIT_MCP_ALLOW_WRITE: '1' })).toBe(true);
-    // An extension host that did not fill the setting passes the placeholder through unchanged.
+    // A host that left a placeholder unfilled passes it through unchanged: not a yes.
     for (const off of ['false', '0', '', 'yes', '${user_config.allow_write}']) expect(writeEnabledByEnv({ TOOLKIT_MCP_ALLOW_WRITE: off }), off).toBe(false);
     expect(writeEnabledByEnv({})).toBe(false);
   });

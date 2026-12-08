@@ -742,7 +742,7 @@ export class HyperliquidClient {
 
   /**
    * Builder for an order: explicit param wins; otherwise the configured builder, attached only once it is known
-   * to be approved (production fix: an unapproved builder makes every order fail, so it is dropped instead).
+   * to be approved (design choice: an unapproved builder makes every order fail, so it is dropped instead).
    */
   async resolveOrderBuilder(explicit?: HyperliquidBuilder | null, vaultAddress?: string | null): Promise<BuilderWire | undefined> {
     if (explicit !== undefined) return explicit ? builderWire(explicit) : undefined;

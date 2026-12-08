@@ -109,8 +109,8 @@ describe('CLI structure', () => {
 
 /**
  * An option of a command must reach that command. Commander looks for a parent's options also after the subcommand,
- * so a subcommand that reuses a parent's flag never sees it: `bot install --version 1.0.70` once printed this
- * program's version and installed nothing.
+ * so a subcommand that reuses a parent's flag never sees it: `bot install --version 1.0.70` would print this
+ * program's version and install nothing.
  */
 describe('CLI structure: an option reaches the command it belongs to', () => {
   it('no command reuses a flag of one of the commands above it', () => {

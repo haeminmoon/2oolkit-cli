@@ -21,7 +21,7 @@ reaches its dry-run preview in the sweep · **keys**: needs credentials, never s
 
 | Feature (doc) | Implementation | Verified |
 |---|---|---|
-| HMAC-SHA256 hex of `${nonce}:${unix_ts}` (method/path/query/body NOT signed), headers `x-qfex-public-key`, `x-qfex-hmac-signature`, `x-qfex-nonce` (hex ≤ 100), `x-qfex-timestamp` (s, ±5 min) | `signing.ts` `qfexSignature`, `signQfexAuth`, `qfexRestHeaders` | unit — fixed vectors recomputed with Python `hmac` (no numeric example is published) |
+| HMAC-SHA256 hex of `${nonce}:${unix_ts}` (method/path/query/body not signed), headers `x-qfex-public-key`, `x-qfex-hmac-signature`, `x-qfex-nonce` (hex ≤ 100), `x-qfex-timestamp` (s, ±5 min) | `signing.ts` `qfexSignature`, `signQfexAuth`, `qfexRestHeaders` | unit — fixed vectors recomputed with Python `hmac` (no numeric example is published) |
 | `x-qfex-requested-account-id` (optional subaccount UUID) | `accountId` credential, UUID-validated; omitted for funding, withdrawable balance, subaccount list/create/transfer and builder endpoints (primary-account operations) | unit |
 | Trade WS `wss://trade.qfex.com?api_key=` + `auth` `{hmac:{public_key,nonce,unix_ts,signature}, account_id?, builder_code?}` within 1 min | `qfexWsAuthMessage`, `QfexTradeSession.connect` | unit (fake gateway verifies the HMAC) |
 | `builder_code` on the auth message (preferred over the `x-qfex-builder-code` handshake header) | `builderCode` setting, default = `QFEX_DEFAULT_BUILDER_CODE`, `none` disables | unit |
@@ -144,25 +144,26 @@ The "Reference Data" MDS page documents a message shape but no subscribable chan
 Behaviour kept although the docs do not back it (source → why):
 
 - `/user/positions` answering 500 `position balance not found` for a never-funded account → empty positions, zero
-  balance (production observation). The 4 Dec 2026 changelog now promises 200 with an empty array;
-  the fallback is kept for older deployments/UAT and is harmless.
+  balance (production observation). The 4 Dec 2026 changelog promises 200 with an empty array; the fallback stays
+  for a deployment (or UAT) that still answers 500 and is harmless.
 - REST order book pads every tick with quantity `"0"` → `cleanOrderbook` drops them before `market orderbook`/`bbo`
   (production observation; `--raw` shows the payload).
 - `client_order_id` / `client_twap_id` limited to 1–36 characters (production observation; the docs only say
-  "configured min/max length"). We always send a UUID v4 so replies can be correlated.
-- `cancel_all_orders` may not be acked → on timeout re-read open orders, empty book = success (production practice).
+  "configured min/max length"). The client always sends a UUID v4 so replies can be correlated.
+- `cancel_all_orders` may not be acked (production observation) → on timeout re-read open orders, empty book =
+  success (design choice).
 - Terminal order status can arrive before its fills → 1.5 s fill grace window, fills deduplicated by `trade_id`
   (production observation).
 - A crossing ALO is ACKed and then CANCELLED ≈1 ms later (production observation) — the CLI's `--settle` window reports it.
-- GET retried on 408/429/502/503/504 with a fresh nonce; POST never retried (production practice).
-- Candle `fromISO`/`toISO` sent without fractional seconds (production practice).
+- GET retried on 408/429/502/503/504 with a fresh nonce; POST never retried (design choice).
+- Candle `fromISO`/`toISO` sent without fractional seconds (design choice).
 - `/defillama/metrics?interval=` is a Go duration in **nanoseconds**: `interval=60` → 400 "interval must be a whole
   number of minutes", `3600000000000` → 60-minute buckets (live probe 2026-12-05).
 - `/underlier` and `/symbol-long-short` take intervals like `1m`, `5m`, `1h`, `1d` (live probe 2026-12-04, re-verified
   by the `LIVE=1` test 2026-12-05).
 - Stop-order replies are matched by symbol + side + stop type when they carry an empty `client_order_id` (the docs'
   stop-order example replies show `"client_order_id": ""`).
-- Default builder code `cb07663a-bcf5-49c5-acc2-96f5d5b062de` (production default), exposed as the non-secret
+- Default builder code `cb07663a-bcf5-49c5-acc2-96f5d5b062de` (2oolkit default), exposed as the non-secret
   `builderCode` setting (`none` disables).
 - Account-id typos rejected up front (must be a UUID) instead of silently trading the primary account (design choice).
 
@@ -177,7 +178,7 @@ Behaviour kept although the docs do not back it (source → why):
   is a live band. Stop orders respect lot size but not min/max quantity.
 - **MARKET** orders: `price` must be exactly `0`; TIF IOC or FOK. ALO: GTC only. `reduce_only`/`dark` must be JSON booleans.
   Attached `take_profit`/`stop_loss` (add and modify): `0` = none; negative values are rejected locally.
-- **Speed bump**: new and modified LIMIT and MARKET orders wait 500 ms before matching; ALO, cancel and cancel-all bypass it
+- **Speed bump**: new and modified LIMIT and MARKET orders wait 500 ms before matching; ALO, cancel and cancel-all skip it
   (changelog 2 Dec 2026).
 - **Modify** requires `side`, `order_type`, `reduce_only` (current value — soft liquidation can flip it to true),
   `quantity`, `price`; a successful client modify returns a **new** `order_id`. `order modify` fills missing fields
@@ -185,8 +186,8 @@ Behaviour kept although the docs do not back it (source → why):
   `<from live order>` placeholders instead.
 - **Cancel-on-disconnect** is per connection and cancels **every** open order of the account (all symbols, not just
   this connection's) when the socket drops. `QfexTradeSession` defaults to **off**; CLI sessions never arm it (the socket
-  closes when the command exits, which would cancel everything). Bots opt in with `{ cancelOnDisconnect: true }` and it
-  is re-armed after reconnects.
+  closes when the command exits, which would cancel everything). Library callers opt in with
+  `{ cancelOnDisconnect: true }` and it is re-armed after reconnects.
 - **Responses carry no request id**: each request registers a matcher (client id / order id / echoed
   `incoming_message`); same-kind queries are serialized and late replies to timed-out queries are discarded.
 - **Timestamps**: REST date-times are RFC 3339 (`/executions` rejects epoch input with 422; its response `created_at`
@@ -219,7 +220,7 @@ Behaviour kept although the docs do not back it (source → why):
 ## Verification
 
 - Unit (offline, `npx vitest run src/exchanges/qfex`): **100 tests** in 5 files — signing fixed vectors (recomputed with
-  Python `hmac`), REST request building/headers/errors/retries for every client method incl. the new builder, affiliate,
+  Python `hmac`), REST request building/headers/errors/retries for every client method incl. the builder, affiliate,
   USD-funding and CSV paths, order/stop/modify/TWAP builders, a local fake trade gateway (auth HMAC check, correlation,
   rejections, timeouts, reconnect, stop-order replies without client id, modify `previous_*` fields), CLI flag →
   payload mapping and dry runs (no network).
@@ -228,8 +229,8 @@ Behaviour kept although the docs do not back it (source → why):
   calendar, leaderboard, builder wallet message, MDS bbo + candles. CLI smoke runs: `builder wallet-message`,
   `market holidays --market`, `stream raw level2 --sig-figs 1`.
 - Dry-run sweep (`SWEEP_ONLY=qfex [LIVE=1] npx vitest run src/__tests__/dry-run-sweep.test.ts`): **24/24 write commands
-  REACHED**, 0 violations, 0 skips, offline and live. Only reads before a preview: public `GET /refdata` (order/stop
-  validation) and the canned `GET /user/subaccounts/balance` for `transfer --from main`. `order modify` no longer opens
+  reached**, 0 violations, 0 skips, offline and live. Only reads before a preview: public `GET /refdata` (order/stop
+  validation) and the canned `GET /user/subaccounts/balance` for `transfer --from main`. `order modify` does not open
   the trade WebSocket before its preview.
 - Signature-acceptance probes: none. QFEX signs with HMAC over `nonce:timestamp`; a request with a freshly generated
   key only proves the key is unknown, so no probe was sent. No authenticated request was sent during development.

@@ -13,7 +13,7 @@ export const BYBIT_CREDENTIALS: CredentialSpec[] = [
     secret: true,
   },
   { key: 'env', env: 'BYBIT_ENV', description: 'mainnet | testnet | demo', default: 'mainnet' },
-  { key: 'testnet', env: 'BYBIT_TESTNET', description: 'legacy bot flag: "true" selects testnet when env is not set' },
+  { key: 'testnet', env: 'BYBIT_TESTNET', description: 'older switch: "true" selects testnet when env is not set' },
   { key: 'baseUrl', env: 'BYBIT_BASE_URL', description: 'REST host override (e.g. https://api.bytick.com, https://api.bybit.tr)', endpoint: { hosts: BYBIT_HOSTS } },
   { key: 'wsHost', env: 'BYBIT_WS_HOST', description: 'WebSocket host override (e.g. wss://stream.bybit.tr)', endpoint: { hosts: BYBIT_HOSTS } },
   { key: 'recvWindow', env: 'BYBIT_RECV_WINDOW', description: 'X-BAPI-RECV-WINDOW in ms', default: '10000' },

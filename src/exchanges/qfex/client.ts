@@ -185,7 +185,7 @@ export class QfexClient {
 
   /**
    * GET /candles/{symbol} — OHLCV between `from` and `to` (newest first; idle intervals are filled with zero volume).
-   * The range is not capped server side (a 120-day 5-minute range returned ~34.5k rows in production).
+   * The range is not capped server side (production observation: a 120-day 5-minute range returned ~34.5k rows).
    */
   async getCandles(symbol: string, params: { resolution: QfexCandleResolution; from: TimeInput; to?: TimeInput }): Promise<QfexCandle[]> {
     const res = await this.get<{ candles: QfexCandle[] | null }>(`/candles/${encodeURIComponent(symbol)}`, {
@@ -271,7 +271,7 @@ export class QfexClient {
 
   /**
    * GET /defillama/metrics — exchange-wide volume and open interest per bucket.
-   * The `interval` query is a Go duration in NANOSECONDS (undocumented; measured: 3600000000000 = 1 h buckets).
+   * The `interval` query is a Go duration in nanoseconds (undocumented; measured: 3600000000000 = 1 h buckets).
    */
   getExchangeMetrics(params: { from: TimeInput; to?: TimeInput; intervalMinutes?: number }) {
     const minutes = params.intervalMinutes ?? 60;
@@ -554,7 +554,7 @@ export class QfexClient {
     return res?.addresses ?? [];
   }
 
-  /** POST /withdraw — crypto withdrawal to a registered address. 200 with an empty body. NOT idempotent: reconcile before retrying a timeout. */
+  /** POST /withdraw — crypto withdrawal to a registered address. 200 with an empty body. Not idempotent: reconcile before retrying a timeout. */
   async withdraw(params: QfexWithdrawParams): Promise<{ ok: true }> {
     await this.banker('POST', '/withdraw', { body: buildWithdrawBody(params) });
     return { ok: true };
@@ -578,7 +578,7 @@ export class QfexClient {
     return { ok: true };
   }
 
-  /** POST /fiat-withdraw — USD withdrawal (amount ≥ 10, ach_push | wire) to a linked bank account. NOT idempotent. */
+  /** POST /fiat-withdraw — USD withdrawal (amount ≥ 10, ach_push | wire) to a linked bank account. Not idempotent. */
   async fiatWithdraw(params: QfexFiatWithdrawParams): Promise<{ ok: true }> {
     await this.banker('POST', '/fiat-withdraw', { body: buildFiatWithdrawBody(params) });
     return { ok: true };

@@ -280,26 +280,26 @@ describe('flipster validation guards', () => {
   });
 });
 
-describe('flipster account equity (production two-formula max)', () => {
+describe('flipster account equity (two-formula max)', () => {
   const acc = (w: string, u: string) => ({ totalWalletBalance: w, totalUnrealizedPnl: u }) as AccountInfo;
   const mg = (rows: Array<Partial<MarginInfo>>) => rows as MarginInfo[];
   const pos = (rows: Array<Partial<Position>>) => rows as Position[];
 
-  it('takes /account when it is larger (D2-like)', () => {
-    const r = computeAccountEquity(acc('5800', '92'), mg([{ marginBalance: '5466', reservedForIsolatedMargin: '0', crossMarginAvailable: '5000' }]), []);
-    expect(r).toMatchObject({ total: '5892', walletTotal: '5892', marginsTotal: '5466', crossAvailable: '5000' });
+  it('takes /account when it is larger (wallet case)', () => {
+    const r = computeAccountEquity(acc('5000', '100'), mg([{ marginBalance: '4000', reservedForIsolatedMargin: '0', crossMarginAvailable: '3000' }]), []);
+    expect(r).toMatchObject({ total: '5100', walletTotal: '5100', marginsTotal: '4000', crossAvailable: '3000' });
   });
-  it('takes the margin formula when it is larger (D1-like) and adds isolated margin + uPnL', () => {
+  it('takes the margin formula when it is larger (margins case) and adds isolated margin + uPnL', () => {
     const r = computeAccountEquity(
-      acc('3300', '3'),
-      { margins: mg([{ marginBalance: '5800', reservedForIsolatedMargin: '100', crossMarginAvailable: '10' }]) },
+      acc('3000', '10'),
+      { margins: mg([{ marginBalance: '5000', reservedForIsolatedMargin: '200', crossMarginAvailable: '10' }]) },
       pos([
-        { marginType: 'ISOLATED', positionQty: '2', unrealizedPnl: '24' },
+        { marginType: 'ISOLATED', positionQty: '2', unrealizedPnl: '50' },
         { marginType: 'CROSS', positionQty: '1', unrealizedPnl: '999' },
         { marginType: 'ISOLATED', positionQty: '0', unrealizedPnl: null },
       ]),
     );
-    expect(r).toMatchObject({ total: '5924', walletTotal: '3303', marginsTotal: '5924', isolatedMargin: '100', isolatedUpnl: '24' });
+    expect(r).toMatchObject({ total: '5250', walletTotal: '3010', marginsTotal: '5250', isolatedMargin: '200', isolatedUpnl: '50' });
   });
   it('drops the margin formula when an isolated uPnL is null or positions are unknown', () => {
     const margins = mg([{ marginBalance: '9000', reservedForIsolatedMargin: '10' }]);

@@ -187,9 +187,9 @@ wallet), `subAccountAddress` (HYPERLIQUID_SUB_ACCOUNT_ADDRESS; default `vaultAdd
 
 - **Auto-setup (2oolkit default, not an exchange rule)** — before the first `--yes` order of a process the client checks
   `maxBuilderFee` and, if below the attached fee, sends `approveBuilderFee` for `builderMaxFeeRate` (0.01% — the fee itself, nothing above it) with the master key; and
-  if `referral.referredBy` is empty, sends `setReferrer` with `MOON333`. Source: production
-  practice (`ensureSetup`). Kept per CLAUDE.md (builder/referral defaults
-  stay, exposed as settings; `autoSetup false`, `builderAddress none`, `referralCode none` turn them off). It runs only after
+  if `referral.referredBy` is empty, sends `setReferrer` with `MOON333` (`ensureSetup`). Kept per project policy (README
+  "Builder codes and fees": builder/referral defaults stay, exposed as settings; `autoSetup false`, `builderAddress none`,
+  `referralCode none` turn them off). It runs only after
   `confirmWrite` passed: a dry run makes no `maxBuilderFee`/`referral` read and no signature (`wire.test.ts` counts
   `SigningKey.sign` calls and requests), and `account setup` previews the plan without sending. The dry-run note says it will run.
   Note: the docs (Optimizing latency) say non-trading actions such as these deprioritise the account's actions until committed.
@@ -199,14 +199,14 @@ wallet), `subAccountAddress` (HYPERLIQUID_SUB_ACCOUNT_ADDRESS; default `vaultAdd
 - **Unapproved builder is dropped, not sent** — 2oolkit behaviour: the configured builder is attached only when `maxBuilderFee`
   of the charged account (sub-account/vault when trading for one) ≥ fee, so API-wallet keys (which cannot sign
   approveBuilderFee) still trade. Unit-tested.
-- **signatureChainId** 0xa4b1 on mainnet / 0x66eee on testnet — production practice (`SIGNATURE_CHAIN_IDS`); the Python SDK always
+- **signatureChainId** 0xa4b1 on mainnet / 0x66eee on testnet — 2oolkit default (`SIGNATURE_CHAIN_IDS`); the Python SDK always
   uses 0x66eee. Docs: "the chain used when signing" (any chain); probe accepted 0x66eee on testnet.
 - **Server canonicalises decimals before hashing** — live probe 2026-12-05: an order signed with `"30000"` but sent with
   `"30000.0"` still recovered the signer. Signing must therefore use the canonical (trimmed) form, which the SDK's
-  `float_to_wire` and our `toWire` produce.
+  `float_to_wire` and this module's `toWire` produce.
 - **Market orders** = IOC at mid ± 5% rounded to 5 significant figures / max decimals — Python SDK `_slippage_price`,
   `market_open`, `market_close`; integer prices with > 5 digits are rounded to an integer (docs allow any integer price).
-- **Candle pagination** walking back from `endTime` — production practice (`candleSnapshotPaginated`).
+- **Candle pagination** walking back from `endTime` — design choice (`candleSnapshotPaginated`).
 - **Info requests outside the info pages**: `extraAgents`, `userToMultiSigSigners` (Python SDK `info.py`); `leadingVaults`
   (TS SDK); `recentTrades`, `twapHistory`, `userTwapSliceFillsByTime`, `exchangeStatus` (named only on the Rate limits page).
 - **Actions only in the Python SDK**: `createSubAccount`, `subAccountTransfer`, `subAccountSpotTransfer`, `setReferrer`
@@ -234,7 +234,7 @@ wallet), `subAccountAddress` (HYPERLIQUID_SUB_ACCOUNT_ADDRESS; default `vaultAdd
   the parent fully fills); `position tpsl` uses `positionTpsl` sized to the current position.
 - **Priority** grouping `{p}` (rate p/1e8, ≤ 100%): every order IOC, or every order a non-reduce-only ALO; never outcomes;
   charged from undelegated staking balance (needs ≥ 10 HYPE delegatable).
-- **Modify** without `always_place` only accepts a non-trigger ALO or a non-executable GTC (we reject trigger/IOC offline).
+- **Modify** without `always_place` only accepts a non-trigger ALO or a non-executable GTC (the client rejects trigger/IOC offline).
 - **TWAP** 5 minutes to 7 days, suborders every ≥ 30 s, ±20% randomisation, max 3% slippage per suborder.
 - **Builder fee** `f` in tenths of a bp, ≤ 0.1% on perps and ≤ 1% on spot; not charged on the buying side of spot trades; ≤ 10
   active approvals per user; approveBuilderFee must be signed by the main wallet.
@@ -275,7 +275,7 @@ wallet), `subAccountAddress` (HYPERLIQUID_SUB_ACCOUNT_ADDRESS; default `vaultAdd
 
 ## Verification
 
-- Offline: 146 tests (`info` 68 — every info body against the documented parameters; `wire` 26; `builders` 20; `client` 16;
+- Offline: 148 tests (`info` 68 — every info body against the documented parameters; `wire` 28; `builders` 20; `client` 16;
   `signing` 16). Signing vectors: the Python SDK test-suite vectors (`signing.test.ts`), plus 9 computed with the Python SDK (`wire.test.ts` V1–V9: float-normalised order with builder, ALO+cloid+trigger with vault and
   expiresAfter on testnet, gossipPriorityBid, trailingStop, negative ntli, agentSendAsset, sendToEvmWithData, tokenDelegate,
   cDeposit). "Signed == sent" tests recover the signer from the parsed request JSON (L1, L1 with vault + expiresAfter,
@@ -283,20 +283,20 @@ wallet), `subAccountAddress` (HYPERLIQUID_SUB_ACCOUNT_ADDRESS; default `vaultAdd
 - Live (`LIVE=1`, public only): 8 tests — meta/mids/contexts, asset resolution incl. HIP-3/spot, tick-valid market prices,
   book/trades/candles/funding, address reads, staking/borrow-lend/deployer reads, WebSocket trades + postInfo, fastAssetCtxs
   decode. CLI smoke runs for the new reads and `stream fast-ctxs`, `stream l2`.
-- Dry-run sweep (`SWEEP_ONLY=hyperliquid`): 43/43 write commands REACHED with `LIVE=1`, 0 violations offline and live, 0 skips.
+- Dry-run sweep (`SWEEP_ONLY=hyperliquid`): 43/43 write commands reached their preview with `LIVE=1`, 0 violations offline and live, 0 skips.
   `position close`, `position tpsl`, `order cancel-all` get canned `clearinghouseState` / `frontendOpenOrders` via a matcher that
   keys on the issuing client method (every read shares `POST /info`); all other reads went to the real API.
 - Signature probes, 2026-12-05, testnet `api.hyperliquid-testnet.xyz`, fresh in-memory wallets, no funds (10 requests):
 
   | # | action (sent through the client) | reply | result |
   |---|---|---|---|
-  | 1 | L1 order, builder + cloid, given as "30000.0"/"0.0010" | User or API Wallet 0x0d98…85e2 does not exist | signer match |
+  | 1 | L1 order, builder + cloid, given as "30000.0"/"0.0010" | User or API Wallet `<probe wallet>` does not exist | signer match |
   | 2 | L1 cancel with vaultAddress + expiresAfter | same | signer match |
   | 3 | L1 trailingStop | same | signer match |
   | 4 | L1 agentSendAsset | same | signer match |
   | 5 | L1 gossipPriorityBid | same | signer match |
-  | 6 | user-signed usdSend (0x66eee, Testnet) | Must deposit before performing actions. User: 0x0d98…85e2 | signer match |
+  | 6 | user-signed usdSend (0x66eee, Testnet) | Must deposit before performing actions. User: `<probe wallet>` | signer match |
   | 7 | user-signed approveBuilderFee | same | signer match |
   | 8 | user-signed approveAgent, unnamed | same | signer match |
   | 9 | user-signed sendToEvmWithData (TS SDK field list) | same | signer match |
-  | 10 | control: signed "30000", sent "30000.0" (fresh wallet 0xd018…b79f) | User or API Wallet 0xd018…b79f does not exist | signer match → server canonicalises decimals |
+  | 10 | control: signed "30000", sent "30000.0" (a second wallet generated on the spot) | User or API Wallet `<second wallet>` does not exist | signer match → server canonicalises decimals |
