@@ -81,10 +81,9 @@ export function mayShowEnds(spec: CredentialSpec): boolean {
 }
 
 /**
- * What the page shows of a stored secret, so that a person can tell which key is stored (owner, 2026-12-08: "맨
- * 앞자리 몇글자와 뒷자리 몇글자는 보여주는게 낫지 않을까"): the first and the last four characters of a key the exchange
- * made, the rest as dots — `abcd••••••••wxyz` (`0x` is not counted). Nothing for what a person chose (a passphrase,
- * a password: often short, and the ends are much of it), for a phrase of words (a recovery phrase pasted where a key
+ * What the page shows of a stored secret, so that a person can tell which key is stored: the first and the last four
+ * characters of a key the exchange made, the rest as dots — `abcd••••••••wxyz` (`0x` is not counted). Nothing for
+ * what a person chose (a passphrase, a password: often short, and the ends are much of it), for a phrase of words (a recovery phrase pasted where a key
  * goes: four letters name a word of its list), for an address with a key in it, for a value shorter than
  * `SECRET_ENDS_MIN`, or for a PEM block (its ends are the same for every key).
  */
@@ -155,7 +154,7 @@ function pageOrder(ex: ExchangeModule): CredentialSpec[] {
 /**
  * On the page: every required setting, the ones listed in MAIN_OPTIONAL, and — for an exchange that marks no secret as
  * required and is not listed there — every secret, since one of them is needed and which one is the user's choice.
- * There is no "advanced" part (owner's decision, 2026-12-07: the page stays simple): environment switches, hosts,
+ * There is no "advanced" part (the page stays simple): environment switches, hosts,
  * fee codes and alternative key formats are set in a terminal, and the page shows such a setting only once it holds
  * a value.
  */

@@ -2,7 +2,7 @@ import type { KeyHelp } from '../../core/types';
 
 /** How a person gets the key of this exchange: its own pages, and what to do there. Shown on the key registration page. */
 export const KEY_HELP: KeyHelp = {
-  // 2oolkit's partner (referral) link, given by the owner on 2026-12-07; shown as one and listed in the README
+  // 2oolkit's partner (referral) link, tagged on the page, explained in the README
   signup: { url: 'https://app.pacifica.fi?referral=2oolkit', partner: true },
   manage: 'https://app.pacifica.fi/apikey',
   guide: 'https://docs.pacifica.fi/api-documentation/api/signing/api-agent-keys',

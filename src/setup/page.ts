@@ -137,7 +137,7 @@ button:disabled { opacity:.55; cursor:default; }
 <script nonce="__NONCE__">
 (function () {
   'use strict';
-  // English only (owner, 2026-12-08): the product speaks one language, whatever the browser's.
+  // English only: the product speaks one language, whatever the browser's.
   var TEXT = {
     title: '2oolkit key registration',
     lead_keychain: 'Keys you enter are stored only in the macOS Keychain of this computer. They are never sent to an AI conversation or to any server.',
@@ -475,7 +475,7 @@ button:disabled { opacity:.55; cursor:default; }
   }
 
   // Whether the fields that are open are those of an account with no key yet, or with one missing: only there is
-  // the how-to of any use (owner, 2026-12-08: not for an account whose keys are in). While the answer for a
+  // the how-to of any use (not for an account whose keys are in). While the answer for a
   // registered account is on its way, nothing is said.
   function keysWanted(x) {
     if (selected === NEW) return true;

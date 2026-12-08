@@ -45,7 +45,7 @@ export interface KeyHelp {
   manage?: string;
   /** The exchange's own article on creating the key: the English one where there is one. */
   guide?: string;
-  /** What to do there, in English: the product speaks English only (owner, 2026-12-08). */
+  /** What to do there, in English: the product speaks English only. */
   steps?: string[];
 }
 

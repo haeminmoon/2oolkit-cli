@@ -244,7 +244,7 @@ details.paste { margin-top:14px; }
 <script nonce="__NONCE__">
 (function () {
   'use strict';
-  // English only (owner, 2026-12-08): the product speaks one language, whatever the browser's.
+  // English only: the product speaks one language, whatever the browser's.
   var TEXT = {
     title: '2oolkit bots',
     lead: 'Make a bot, change it, start and stop it, and watch it run. No key appears on this page: choose an account, and the bot uses its keys when it starts.',
