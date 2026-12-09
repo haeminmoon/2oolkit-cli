@@ -245,6 +245,18 @@ describe('key registration session', () => {
     expect((await call(s, 'POST', '/api/save', { body: { exchange: 'okx', profile: 'default', values: { passphrase: 'made-up...pass*word·1' } } })).status).toBe(200);
   });
 
+  it('a new account never replaces the keys of one that is there', async () => {
+    const s = await start();
+    const values = { apiKey: API_KEY, secretKey: SECRET, passphrase: PASSPHRASE };
+    expect((await call(s, 'POST', '/api/save', { body: { exchange: 'okx', profile: 'default', values, create: true } })).status).toBe(200);
+    const again = await call(s, 'POST', '/api/save', { body: { exchange: 'okx', profile: 'default', values: { apiKey: 'made-up-other-key-id-0001' }, create: true } });
+    expect([again.status, again.json.message]).toEqual([400, 'an account named "default" is already registered for OKX: change its keys with Edit on its row']);
+    expect(resolveCredentials('okx', findExchange('okx')!.credentials, 'default').apiKey).toBe(API_KEY);
+    // the same change through Edit goes in
+    expect((await call(s, 'POST', '/api/save', { body: { exchange: 'okx', profile: 'default', values: { apiKey: 'made-up-other-key-id-0001' } } })).status).toBe(200);
+    expect(resolveCredentials('okx', findExchange('okx')!.credentials, 'default').apiKey).toBe('made-up-other-key-id-0001');
+  });
+
   it('serves one of the two pages, and answers only that page’s requests', async () => {
     const keys = await start();
     const bots = await start({ kind: 'bots', bot: 'grid-btc', strategy: 'demo-grid' });

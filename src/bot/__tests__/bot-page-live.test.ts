@@ -573,7 +573,7 @@ describe.skipIf(!enabled)('bot page in headless Chrome', () => {
       expect(fs.readFileSync(settingsFile('demo-multi-1'), 'utf8')).toMatch(/^COIN=\[BTC,XRP\]$/m);
     });
 
-    it('a value typed loosely is read as it was meant, and the page says under the field what it changed', async () => {
+    it('a value typed loosely is read as it was meant, what cannot be read is said and left alone, and only what was typed is changed', async () => {
       await reloadListed();
       await evaluate(`document.getElementById('add-bot').click()`);
       await pick('DEMO_MULTI');
@@ -581,35 +581,58 @@ describe.skipIf(!enabled)('bot page in headless Chrome', () => {
         evaluate(`[${input}.value, document.querySelector('[data-setting=${name}] .fix').textContent, document.querySelector('[data-setting=${name}] .err').textContent]`);
       const margin = (text: string) => evaluate(`(function () { ${SET} var m = document.getElementById('s-TRADING_MARGIN'); type(m, ${JSON.stringify(text)}); })()`);
       const leave = (input: string) => evaluate(`${input}.dispatchEvent(new Event('blur'))`);
-      // a number: what cannot be part of one (a unit, letters) is left out at once and said; full-width digits are digits
+      const M = `document.getElementById('s-TRADING_MARGIN')`;
+      // full-width digits, a thousands comma and the field's own unit are read when the field is left, and said
       await margin('１,２００ usdt');
-      expect(await field('TRADING_MARGIN')).toEqual(['1,200 ', 'Numbers only here: "usdt" left out.', '']);
-      // when the field is left, it is written plainly
-      await leave(`document.getElementById('s-TRADING_MARGIN')`);
+      expect(await field('TRADING_MARGIN')).toEqual(['１,２００ usdt', '', '']);
+      await leave(M);
       expect(await field('TRADING_MARGIN')).toEqual(['1200', 'Read as 1200.', '']);
       // above the most it takes: set to that, and said; below a bound it does not include (> 0): said, not changed
       await margin('20000');
-      await leave(`document.getElementById('s-TRADING_MARGIN')`);
+      await leave(M);
       expect(await field('TRADING_MARGIN')).toEqual(['10000', 'The most it takes is 10000, so it was set to 10000.', '']);
       await margin('0');
-      await leave(`document.getElementById('s-TRADING_MARGIN')`);
+      await leave(M);
       expect(await field('TRADING_MARGIN')).toEqual(['0', '', 'Out of the allowed range (> 0).']);
-      // what is not clearly one number is not guessed at: 1,5 could be 15 or 1.5
-      await margin('1,5');
-      await leave(`document.getElementById('s-TRADING_MARGIN')`);
-      expect(await field('TRADING_MARGIN')).toEqual(['1,5', '', 'Enter a number.']);
-      // each of two numbers is read the same way
+      // what is not part of a number is said while it is typed and nothing is taken out of it: 1e3 or 10k must not
+      // quietly become 13 or 10; 1,5 (15 or 1.5?) and 0,500 are not guessed at
+      for (const [typed, said] of [['1e3', 'Not part of a number: e. Enter digits only.'], ['10k', 'Not part of a number: k. Enter digits only.'], ['25 ㅁ', 'Not part of a number: ㅁ. Enter digits only.']]) {
+        await margin(typed);
+        expect(await field('TRADING_MARGIN'), typed).toEqual([typed, '', said]);
+        await leave(M);
+        expect(await field('TRADING_MARGIN'), typed).toEqual([typed, '', said]);
+      }
+      for (const typed of ['1,5', '0,500', '25 30']) {
+        await margin(typed);
+        await leave(M);
+        expect(await field('TRADING_MARGIN'), typed).toEqual([typed, '', 'Enter a number.']);
+      }
+      // each of two numbers is read the same way; a comma in one box is said
       const high = `document.querySelectorAll('[data-setting=RSI_RANGE] input')[1]`;
+      const low = `document.querySelectorAll('[data-setting=RSI_RANGE] input')[0]`;
       await evaluate(`(function () { ${SET} type(${high}, '７０.'); })()`);
       await leave(high);
       expect(await field('RSI_RANGE', high)).toEqual(['70', 'Read as 70.', '']);
-      // symbols typed while the keyboard was set to Korean are the keys that were pressed (x r p, s o l)
-      await typeChips('COIN', 'ㅌ게 내ㅣ');
-      expect([await chips('COIN'), await evaluate(`document.querySelector('[data-setting=COIN] .fix').textContent`)]).toEqual(['BTC ETH XRP SOL', 'Typed with the Korean keyboard layout: read as XRP, SOL.']);
+      await evaluate(`(function () { ${SET} type(${low}, '30,70'); })()`);
+      expect(await field('RSI_RANGE', low)).toEqual(['30,70', '', 'One number in each box.']);
+      await evaluate(`(function () { ${SET} type(${low}, '30'); })()`);
+      // symbols typed while the keyboard was set to Korean are the keys that were pressed (x r p, s o l), in capitals
+      // also when Shift was held (b T c)
+      await typeChips('COIN', 'ㅌ게 내ㅣ ㅠㅆㅊ');
+      expect([await chips('COIN'), await evaluate(`document.querySelector('[data-setting=COIN] .fix').textContent`)]).toEqual(['BTC ETH XRP SOL', 'Typed with the Korean keyboard layout: read as XRP, SOL, BTC.']);
+      // the name of a row of buttons names it: clicking it presses nothing
+      await evaluate(`document.querySelector('[data-setting=START_POSITION] button[data-v=SHORT]').click()`);
+      await evaluate(`document.querySelector('[data-setting=START_POSITION] .set-name').click()`);
+      expect(await evaluate(`document.querySelector('[data-setting=START_POSITION] [aria-checked=true]').textContent`)).toBe('SHORT');
       // each setting is named in words, with the name a setting file uses under it
       expect(await evaluate(`Array.prototype.map.call(document.querySelectorAll('#setting-fields .set:not(.hidden)'), function (s) { return s.querySelector('.set-name').firstChild.textContent + ' / ' + s.querySelector('.set-key').textContent; })`)).toEqual([
         'Coin / COIN', 'Trading margin / TRADING_MARGIN', 'Start position / START_POSITION', 'RSI range / RSI_RANGE', 'Chart time / CHART_TIME', 'Stop on loss / STOP_ON_LOSS',
       ]);
+      // a value nobody typed here (a pasted file, a bot's own, an example) is said to be wrong, never changed
+      await evaluate(`(function () { document.getElementById('paste').open = true; document.getElementById('paste-text').value = ${JSON.stringify('TRADING_TYPE=DEMO_MULTI\nTRADING_MARGIN=20000\n')}; document.getElementById('paste-apply').click(); })()`);
+      await waitFor(`document.getElementById('s-TRADING_MARGIN') && document.getElementById('s-TRADING_MARGIN').value === '20000'`, 'the pasted value');
+      await evaluate(`(function () { var m = document.getElementById('s-TRADING_MARGIN'); m.focus(); m.dispatchEvent(new Event('blur')); })()`);
+      expect(await field('TRADING_MARGIN')).toEqual(['20000', '', 'Out of the allowed range (> 0).']);
       await evaluate(`document.getElementById('cancel').click()`);
     });
 

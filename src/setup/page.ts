@@ -18,9 +18,9 @@ const PAGE = String.raw`<!doctype html>
 <meta name="robots" content="noindex">
 <title>2oolkit</title>
 <style nonce="__NONCE__">
-:root { --bg:#e9e7e1; --card:#fbfaf7; --sunken:#efede7; --text:#151515; --muted:#6b675f; --line:#cfcbc2; --accent:#151515; --accent-text:#fbfaf7; --accent-soft:#e6e3db; --signal:#e85d04; --signal-strong:#c2410c; --ring:rgba(232,93,4,.3); --ok:#137a3a; --ok-soft:#dcefe1; --warn:#b93d0a; --warn-soft:#fbe8dc; --bad:#c81e1e; --bad-soft:#fbe4e4; --field:#fff; --bar:#151515; --bar-ink:#fbfaf7; --sans:"Helvetica Neue", Helvetica, Arial, system-ui, sans-serif; --mono:ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; }
+:root { --bg:#e9e7e1; --card:#fbfaf7; --sunken:#efede7; --text:#151515; --muted:#6b675f; --line:#cfcbc2; --accent:#151515; --accent-text:#fbfaf7; --accent-soft:#e6e3db; --signal:#e85d04; --signal-strong:#c2410c; --signal-text:#c2410c; --ring:rgba(232,93,4,.3); --ok:#137a3a; --ok-soft:#dcefe1; --warn:#b93d0a; --warn-soft:#fbe8dc; --bad:#c81e1e; --bad-soft:#fbe4e4; --field:#fff; --bar:#151515; --bar-ink:#fbfaf7; --sans:"Helvetica Neue", Helvetica, Arial, system-ui, sans-serif; --mono:ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; }
 @media (prefers-color-scheme: dark) {
-  :root { --bg:#111110; --card:#1a1918; --sunken:#222120; --text:#efede7; --muted:#a39e94; --line:#3a3834; --accent:#efede7; --accent-text:#151515; --accent-soft:#2c2b28; --signal:#ff7a1a; --signal-strong:#c2410c; --ring:rgba(255,122,26,.35); --ok:#4cc38a; --ok-soft:#12261b; --warn:#ff9a4d; --warn-soft:#2e1d10; --bad:#ff6b6b; --bad-soft:#2e1414; --field:#141413; --bar:#2c2b28; --bar-ink:#f1efe9; }
+  :root { --bg:#111110; --card:#1a1918; --sunken:#222120; --text:#efede7; --muted:#a39e94; --line:#3a3834; --accent:#efede7; --accent-text:#151515; --accent-soft:#2c2b28; --signal:#ff7a1a; --signal-strong:#c2410c; --signal-text:#ff8a3d; --ring:rgba(255,122,26,.35); --ok:#4cc38a; --ok-soft:#12261b; --warn:#ff9a4d; --warn-soft:#2e1d10; --bad:#ff6b6b; --bad-soft:#2e1414; --field:#141413; --bar:#2c2b28; --bar-ink:#f1efe9; }
 }
 * { box-sizing: border-box; }
 body { margin:0; padding:28px 16px 56px; background:var(--bg); color:var(--text); font:14px/1.5 var(--sans); -webkit-font-smoothing:antialiased; }
@@ -43,12 +43,12 @@ button:focus-visible, summary:focus-visible, a:focus-visible { outline:2px solid
 .field .state { font-size:12px; margin-top:5px; color:var(--muted); overflow-wrap:anywhere; }
 .field .state:empty { display:none; }
 .field .state.err { color:var(--bad); font-weight:600; }
-label.req::after { content:' *'; color:var(--signal-strong); }
+label.req::after { content:' *'; color:var(--signal-text); }
 .field .warn { font-size:12.5px; font-weight:600; margin-top:5px; color:var(--warn); overflow-wrap:anywhere; }
 .field .warn::before { content:'! '; font-weight:800; }
 .field .warn:empty { display:none; }
 .field.has-warn input { border-color:var(--warn); }
-input::placeholder { color:var(--muted); opacity:.8; }
+input::placeholder { color:var(--muted); opacity:1; }
 .badge { display:inline-block; font-size:10px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; padding:1px 6px; border-radius:2px; background:var(--sunken); color:var(--muted); margin-left:6px; vertical-align:middle; }
 .head { display:flex; justify-content:space-between; align-items:baseline; gap:12px; margin-bottom:5px; }
 .head label { margin:0; white-space:nowrap; }
@@ -88,7 +88,7 @@ button.primary:hover:not(:disabled) { background:var(--signal-strong); border-co
 button.danger { color:var(--bad); }
 button.danger:hover:not(:disabled) { background:var(--bad-soft); border-color:var(--bad); }
 button.link { border:0; background:none; color:var(--text); padding:4px 0; font-weight:700; text-decoration:underline; text-decoration-color:var(--signal); text-decoration-thickness:2px; text-underline-offset:4px; }
-button.link:hover:not(:disabled) { background:none; color:var(--signal-strong); }
+button.link:hover:not(:disabled) { background:none; color:var(--signal-text); }
 button:disabled { opacity:.5; cursor:default; }
 .editor.inline, .editor.boxed { border:1px solid var(--text); border-radius:2px; padding:4px 16px 16px; background:var(--card); }
 .editor.inline { margin:-4px 0 12px; }
@@ -194,6 +194,7 @@ summary { cursor:pointer; color:var(--muted); }
     warn_space: 'It has a space inside. Check that nothing else was copied with it.',
     warn_same: 'Same as {name}. Each field takes its own value.',
     name_fixed: 'Written as {v}: lowercase letters, digits, - and _.',
+    name_taken: 'An account named {v} is already registered here. To change its keys, press Edit on its row.',
     error: 'Something went wrong: {message}'
   };
   function t(key, vars) {
@@ -296,6 +297,7 @@ summary { cursor:pointer; color:var(--muted); }
   function currentProfile() {
     return selected === NEW ? $('new-profile').value.trim() : selected;
   }
+  function nameTaken(name) { return storedProfiles(currentExchange()).some(function (p) { return p.name === name; }); }
   function profileLabel(name) { return name === 'default' ? t('default_account') : name; }
 
   function fillExchanges(selected) {
@@ -692,6 +694,13 @@ summary { cursor:pointer; color:var(--muted); }
       $('new-profile').focus();
       return;
     }
+    // a new account never goes into one that is there already (its fields show none of its keys, so nothing on the
+    // screen would warn that they are replaced); the server refuses it as well
+    if (selected === NEW && nameTaken(profile)) {
+      showMessage([{ text: t('name_taken', { v: profile }) }], 'bad');
+      $('new-profile').focus();
+      return;
+    }
     var values = {};
     var clear = [];
     Object.keys(inputs).forEach(function (key) {
@@ -711,7 +720,7 @@ summary { cursor:pointer; color:var(--muted); }
       return;
     }
     busy(true);
-    api('/api/save', { exchange: x.id, profile: profile, values: values, clear: clear }).then(function (res) {
+    api('/api/save', { exchange: x.id, profile: profile, values: values, clear: clear, create: selected === NEW }).then(function (res) {
       var lines = [];
       if (res.saved.length) lines.push({ text: t('saved_ok', { keys: namesOf(res.saved) }), kind: 'ok' });
       if (res.cleared.length) lines.push({ text: t('cleared_ok', { keys: namesOf(res.cleared) }), kind: 'ok' });
@@ -784,10 +793,10 @@ summary { cursor:pointer; color:var(--muted); }
       var v = input.value.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, '-');
       var fixed = v !== input.value;
       input.value = v;
-      // still not a name it can be: said now, not only at the save
-      var bad = v !== '' && !NAME.test(v);
-      note.classList.toggle('err', bad);
-      note.textContent = bad ? t('bad_account_name') : fixed && v ? t('name_fixed', { v: v }) : '';
+      // still not a name it can be, or the name of an account that is there already: said now, not only at the save
+      var bad = v !== '' && !NAME.test(v) ? t('bad_account_name') : nameTaken(v) ? t('name_taken', { v: v }) : '';
+      note.classList.toggle('err', !!bad);
+      note.textContent = bad || (fixed && v ? t('name_fixed', { v: v }) : '');
     });
     $('save').addEventListener('click', save);
     $('cancel').addEventListener('click', function () { choose(null); });

@@ -263,12 +263,17 @@ function messageOf(err: unknown): { message: string; hint?: string } {
  * Store the values the user typed. Everything is validated before the first write, so bad input stores nothing; a
  * storage failure on one key (locked keychain, value too large for one keychain item) is reported per key.
  */
-export function applySave(ex: ExchangeModule, profile: string, values: unknown, clear: unknown): SaveResult {
+export function applySave(ex: ExchangeModule, profile: string, values: unknown, clear: unknown, opts: { create?: boolean } = {}): SaveResult {
   if (values !== undefined && (values === null || typeof values !== 'object' || Array.isArray(values))) throw new SetupInputError('values must be an object of setting → value');
   if (clear !== undefined && (!Array.isArray(clear) || clear.some((k) => typeof k !== 'string'))) throw new SetupInputError('clear must be a list of setting names');
   // Only what the page shows can be changed through it: a main setting, or one that holds a value — never one that is
   // set in a terminal. A request that names another (a script with the page's token) changes nothing.
   const held = profileStatus(ex, profile, false).fields;
+  // A new account never goes into one that is there: the fields of a new account show none of its keys, so nothing
+  // on the screen would say that they are about to be replaced.
+  if (opts.create && Object.values(held).some((f) => ['config', 'keychain', 'dpapi'].includes(String(f?.source)))) {
+    throw new SetupInputError(`an account named "${profile}" is already registered for ${ex.name}: change its keys with Edit on its row`);
+  }
   const specOf = (key: string): CredentialSpec => {
     const spec = ex.credentials.find((c) => c.key === key);
     if (!spec) throw new SetupInputError(`${ex.id} has no setting "${key}"`);

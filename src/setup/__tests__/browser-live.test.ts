@@ -314,6 +314,13 @@ describe.skipIf(!enabled)('key registration page in headless Chrome', () => {
     // a name that still cannot be one is said when the field is left, not only at the save
     await evaluate(`(function () { ${SET} set('new-profile', '\ubd80\uacc4\uc815'); document.getElementById('new-profile').dispatchEvent(new Event('blur')); })()`);
     expect(await evaluate(`[document.getElementById('new-profile-note').classList.contains('err'), document.getElementById('new-profile-note').textContent.slice(0, 27)]`)).toEqual([true, 'An account name starts with']);
+    // the name of an account that is there already: said when the field is left, and Save sends nothing — a new
+    // account's fields show none of that account's keys, so nothing else would warn that they are replaced
+    await evaluate(`(function () { ${SET} set('new-profile', 'Default'); document.getElementById('new-profile').dispatchEvent(new Event('blur')); })()`);
+    expect(await evaluate(`[document.getElementById('new-profile').value, document.getElementById('new-profile-note').textContent]`)).toEqual(['default', 'An account named default is already registered here. To change its keys, press Edit on its row.']);
+    await evaluate(`document.getElementById('save').click()`);
+    expect(await evaluate(`document.querySelector('#msg p').textContent`)).toBe('An account named default is already registered here. To change its keys, press Edit on its row.');
+    expect(resolveCredentials('okx', findExchange('okx')!.credentials, 'default').apiKey).toBe(API_KEY);
     // the required fields are marked (by the style sheet: the label's text stays the setting's name)
     expect(await evaluate(`Array.prototype.map.call(document.querySelectorAll('#fields label.req'), function (l) { return l.textContent; })`)).toEqual(['API Key', 'Secret Key', 'Passphrase']);
     await evaluate(`document.getElementById('cancel').click()`);

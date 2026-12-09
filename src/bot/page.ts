@@ -26,9 +26,9 @@ const PAGE = String.raw`<!doctype html>
 <meta name="robots" content="noindex">
 <title>2oolkit</title>
 <style nonce="__NONCE__">
-:root { --bg:#e9e7e1; --card:#fbfaf7; --sunken:#efede7; --text:#151515; --muted:#6b675f; --line:#cfcbc2; --line-soft:#e1ded6; --accent:#151515; --accent-text:#fbfaf7; --accent-soft:#e6e3db; --signal:#e85d04; --signal-strong:#c2410c; --ring:rgba(232,93,4,.3); --bar:#151515; --bar-ink:#fbfaf7; --ok:#137a3a; --ok-soft:#dcefe1; --warn:#b93d0a; --warn-soft:#fbe8dc; --bad:#c81e1e; --bad-soft:#fbe4e4; --field:#fff; --term:#151515; --term-ink:#ebe9e2; --term-dim:#ff7a1a; --term-line:#151515; --sans:"Helvetica Neue", Helvetica, Arial, system-ui, sans-serif; --mono:ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; }
+:root { --bg:#e9e7e1; --card:#fbfaf7; --sunken:#efede7; --text:#151515; --muted:#6b675f; --line:#cfcbc2; --line-soft:#e1ded6; --accent:#151515; --accent-text:#fbfaf7; --accent-soft:#e6e3db; --signal:#e85d04; --signal-strong:#c2410c; --signal-text:#c2410c; --ring:rgba(232,93,4,.3); --bar:#151515; --bar-ink:#fbfaf7; --ok:#137a3a; --ok-soft:#dcefe1; --warn:#b93d0a; --warn-soft:#fbe8dc; --bad:#c81e1e; --bad-soft:#fbe4e4; --field:#fff; --term:#151515; --term-ink:#ebe9e2; --term-dim:#ff7a1a; --term-line:#151515; --sans:"Helvetica Neue", Helvetica, Arial, system-ui, sans-serif; --mono:ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; }
 @media (prefers-color-scheme: dark) {
-  :root { --bg:#111110; --card:#1a1918; --sunken:#222120; --text:#efede7; --muted:#a39e94; --line:#3a3834; --line-soft:#2c2b28; --accent:#efede7; --accent-text:#151515; --accent-soft:#2c2b28; --signal:#ff7a1a; --signal-strong:#c2410c; --ring:rgba(255,122,26,.35); --bar:#2c2b28; --bar-ink:#f1efe9; --ok:#4cc38a; --ok-soft:#12261b; --warn:#ff9a4d; --warn-soft:#2e1d10; --bad:#ff6b6b; --bad-soft:#2e1414; --field:#141413; --term:#0b0b0a; --term-ink:#e8e6df; --term-dim:#ff7a1a; --term-line:#3a3834; }
+  :root { --bg:#111110; --card:#1a1918; --sunken:#222120; --text:#efede7; --muted:#a39e94; --line:#3a3834; --line-soft:#2c2b28; --accent:#efede7; --accent-text:#151515; --accent-soft:#2c2b28; --signal:#ff7a1a; --signal-strong:#c2410c; --signal-text:#ff8a3d; --ring:rgba(255,122,26,.35); --bar:#2c2b28; --bar-ink:#f1efe9; --ok:#4cc38a; --ok-soft:#12261b; --warn:#ff9a4d; --warn-soft:#2e1d10; --bad:#ff6b6b; --bad-soft:#2e1414; --field:#141413; --term:#0b0b0a; --term-ink:#e8e6df; --term-dim:#ff7a1a; --term-line:#3a3834; }
 }
 * { box-sizing: border-box; }
 body { margin:0; padding:28px 16px 56px; background:var(--bg); color:var(--text); font:14px/1.5 var(--sans); -webkit-font-smoothing:antialiased; }
@@ -44,7 +44,7 @@ select, input[type=text], textarea { width:100%; padding:7px 10px; border:1px so
 textarea { min-height:110px; font:13px/1.45 var(--mono); }
 select:focus, input:focus, textarea:focus { outline:none; border-color:var(--text); box-shadow:0 0 0 3px var(--ring); }
 button:focus-visible, summary:focus-visible { outline:2px solid var(--signal); outline-offset:2px; }
-input::placeholder, textarea::placeholder { color:var(--muted); opacity:.8; }
+input::placeholder, textarea::placeholder { color:var(--muted); opacity:1; }
 .title { display:flex; justify-content:space-between; align-items:baseline; gap:12px; font-weight:800; font-size:17px; letter-spacing:-.01em; margin-bottom:10px; }
 .title .sub { font-weight:400; font-size:12px; color:var(--muted); font-family:var(--mono); letter-spacing:0; }
 .bot { display:grid; grid-template-columns:minmax(0, 1fr) auto auto; gap:6px 10px; align-items:center; margin:0 0 8px; padding:10px 10px 10px 14px; border:1px solid var(--line); border-radius:2px; background:var(--card); }
@@ -66,7 +66,7 @@ button.primary:hover:not(:disabled) { background:var(--signal-strong); border-co
 button.danger { color:var(--bad); }
 button.danger:hover:not(:disabled) { background:var(--bad-soft); border-color:var(--bad); }
 button.link { border:0; background:none; color:var(--text); padding:4px 0; font-weight:700; text-decoration:underline; text-decoration-color:var(--signal); text-decoration-thickness:2px; text-underline-offset:4px; }
-button.link:hover:not(:disabled) { background:none; color:var(--signal-strong); }
+button.link:hover:not(:disabled) { background:none; color:var(--signal-text); }
 button:disabled { opacity:.5; cursor:default; }
 .bot button, .line button { flex:0 0 auto; padding:5px 10px; font-size:12.5px; }
 .bot button.danger { border-color:transparent; }
@@ -136,7 +136,7 @@ details.group .set:first-child { border-top:0; }
 .set-ctl > * { width:100%; }
 .set-ctl.wide { margin-top:8px; }
 .set-ctl > .switch, .set-ctl > .seg { width:auto; }
-.req { color:var(--signal-strong); margin-left:3px; }
+.req { color:var(--signal-text); margin-left:3px; }
 .desc { color:var(--muted); font-size:12.5px; margin:5px 0 0; overflow-wrap:anywhere; cursor:pointer; }
 .desc:focus-visible { outline:2px solid var(--signal); outline-offset:1px; }
 .desc.clamp { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
@@ -150,13 +150,14 @@ button.link.more { font-size:12px; padding:0; margin:-2px 0 4px; text-decoration
 .err { color:var(--bad); font-size:13px; font-weight:600; margin:4px 0 0; }
 .err:empty { display:none; }
 .has-error select, .has-error .chips, .has-error .seg, .has-error .box, .has-error .line-row input { border-color:var(--bad) !important; box-shadow:0 0 0 1px var(--bad); }
+.has-error select:focus, .has-error .line-row input:focus, .has-error .box:focus-within, .has-error .chips:focus-within, .has-error .seg:focus-within { box-shadow:0 0 0 1px var(--bad), 0 0 0 4px var(--ring); }
 .box { display:flex; align-items:stretch; width:100%; border:1px solid var(--line); border-radius:2px; background:var(--field); overflow:hidden; transition:border-color .12s, box-shadow .12s; }
 .box:focus-within { border-color:var(--text); box-shadow:0 0 0 3px var(--ring); }
-.box input[type=text] { flex:1 1 auto; min-width:0; border:0; border-radius:0; background:transparent; box-shadow:none !important; }
+.box input[type=text] { flex:1 1 auto; min-width:4.5em; border:0; border-radius:0; background:transparent; box-shadow:none !important; }
 .box input.numeric { font-family:var(--mono); font-size:13.5px; font-variant-numeric:tabular-nums; text-align:right; }
-.box .unit { display:flex; align-items:center; justify-content:center; flex:0 0 auto; min-width:56px; padding:0 10px; border-left:1px solid var(--line); background:var(--sunken); color:var(--text); font-size:10.5px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; white-space:nowrap; }
-.pair { display:flex; align-items:center; gap:8px; }
-.pair .box { flex:1 1 0; min-width:0; }
+.box .unit { display:block; flex:0 1 auto; min-width:44px; max-width:45%; padding:7px 9px; border-left:1px solid var(--line); background:var(--sunken); color:var(--text); font-size:12px; font-weight:600; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.pair { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.pair .box { flex:1 1 7.5em; min-width:0; }
 .pair .eq { flex:0 0 auto; color:var(--muted); }
 .switch { display:inline-flex; align-items:center; gap:10px; cursor:pointer; margin:0; font-weight:500; }
 .switch input { position:absolute; opacity:0; width:1px; height:1px; }
@@ -293,7 +294,7 @@ details.paste { margin-top:14px; }
     err_required: 'This value is required.', err_number: 'Enter a number.', err_integer: 'Enter a whole number.', err_range: 'Out of the allowed range ({range}).',
     err_choice: 'Choose one of the listed values.', err_bool: 'Must be on or off.', err_count: 'Enter {n} values.', err_item: '"{v}" is not a number.',
     err_symbol: '"{v}" cannot be a symbol (letters and digits).', err_account: 'Choose an account.', err_no_account: 'No {exchange} account is registered. Register its keys first.',
-    fix_left_out: 'Numbers only here: {chars} left out.', fix_whole: 'Whole numbers only here: the point was left out.', fix_read: 'Read as {v}.',
+    err_chars: 'Not part of a number: {chars}. Enter digits only.', err_pair: 'One number in each box.', fix_read: 'Read as {v}.',
     fix_min: 'The least it takes is {v}, so it was set to {v}.', fix_max: 'The most it takes is {v}, so it was set to {v}.',
     fix_korean: 'Typed with the Korean keyboard layout: read as {v}.',
     err_dup: 'This setting is already there.', err_name: 'A setting name is capital letters, digits and underscores.', err_value: 'Enter a value or remove this line.', err_server: 'Check this one.',
@@ -624,16 +625,18 @@ details.paste { margin-top:14px; }
     return out;
   }
   // What a symbol or a name was meant to be: Hangul as the keys that were pressed, full-width letters as plain ones.
+  // Hangul carries no reliable case (seven keys only have a shifted letter): a symbol read from it is put in capitals.
   function plainLetters(text) {
     var korean = hasKorean(String(text));
     return { value: (korean ? fromKorean(String(text)) : String(text)).normalize('NFKC'), korean: korean };
   }
-  // A number as people write it: 1,000 and a full-width 1000 are 1000, .5 is 0.5, 5. is 5, 007 is 7. Nothing else is guessed
-  // at (1,5 could be 15 or 1.5): null.
+  // A number as people write it: 1,000 and a full-width 1000 are 1000, .5 is 0.5, 5. is 5, 007 is 7. Nothing else is
+  // guessed at — 1,5 (15 or 1.5?), 0,500, 1e3, 10k, 25 30 — : null, and the page says it is not a number.
   function readNumber(raw) {
-    var s = String(raw == null ? '' : raw).normalize('NFKC').replace(/[\u2212\u2013\u2014]/g, '-').replace(/\u3002/g, '.').replace(/[\s_]/g, '');
+    var s = String(raw == null ? '' : raw).normalize('NFKC').replace(/[\u2212\u2013\u2014]/g, '-').replace(/\u3002/g, '.').trim();
     if (s.charAt(0) === '+') s = s.slice(1);
-    if (/^-?\d{1,3}(,\d{3})+(\.\d*)?$/.test(s)) s = s.replace(/,/g, '');
+    // thousands: groups of three after a first group that does not start with 0
+    if (/^-?[1-9]\d{0,2}(,\d{3})+(\.\d*)?$/.test(s)) s = s.replace(/,/g, '');
     if (!NUMBER.test(s)) return null;
     var neg = s.charAt(0) === '-';
     var body = neg ? s.slice(1) : s;
@@ -644,41 +647,45 @@ details.paste { margin-top:14px; }
   }
   // A number typed with the unit after it (25 USDT, when the field says USDT): the unit is already there.
   function withoutUnit(text, info) {
-    var s = String(text).normalize('NFKC').trim();
+    var s = String(text).trim();
     var unit = info.unit ? String(info.unit).trim().toLowerCase() : '';
-    if (unit && s.length > unit.length && s.toLowerCase().slice(-unit.length) === unit) s = s.slice(0, -unit.length).trim();
-    return s;
+    if (unit && s.length > unit.length && s.slice(-unit.length).normalize('NFKC').toLowerCase() === unit) s = s.slice(0, -unit.length).trim();
+    return s; // as typed: what is said about it names the characters the person typed
   }
-  // While a number is typed, what cannot be part of one is left out at once (a letter, a unit, Hangul) and the field
-  // says so. Digits, points, a sign, and commas or spaces stay: the value is read when the field is left.
-  function keepNumberChars(input, say) {
-    var before = input.value;
-    var at = input.selectionStart === null ? before.length : input.selectionStart;
-    var dropped = '';
-    function clean(text) {
-      return Array.from(text).map(function (ch) {
-        var n = ch.normalize('NFKC').replace(/[\u2212\u2013\u2014]/g, '-').replace(/\u3002/g, '.');
-        if (/^[0-9.,\s+-]+$/.test(n)) return n;
-        if (dropped.indexOf(ch) < 0) dropped += ch;
-        return '';
-      }).join('');
-    }
-    var head = clean(before.slice(0, at));
-    var after = head + clean(before.slice(at));
-    if (after === before) return;
-    input.value = after;
-    try { input.setSelectionRange(head.length, head.length); } catch (e) { /* not in focus */ }
-    if (dropped) say(t('fix_left_out', { chars: '"' + dropped + '"' }));
+  // What in a typed number cannot be part of one (a letter, Hangul, a unit other than the field's own), said while it
+  // is typed. Nothing is taken out: 1e3 or 10k must not quietly become 13 or 10.
+  function strayChars(text, info) {
+    var out = '';
+    Array.from(withoutUnit(text, info)).forEach(function (ch) {
+      var n = ch.normalize('NFKC').replace(/[\u2212\u2013\u2014]/g, '-').replace(/\u3002/g, '.');
+      if (!/^[0-9.,\s+-]+$/.test(n) && out.indexOf(ch) < 0) out += ch;
+    });
+    return out.trim();
   }
-  // A number when the field is left: written plainly, and brought inside the allowed range where that range has
-  // edges it includes. What was changed is said under the field.
+  // A bound written as a number can be (1e-7 is 0.0000001); one that cannot be written plainly is not used to correct.
+  function plainBound(n) {
+    var s = String(n);
+    if (!/e/i.test(s)) return s;
+    if (Math.abs(n) >= 1) return null;
+    var f = Number(n).toFixed(20).replace(/0+$/, '').replace(/\.$/, '');
+    return NUMBER.test(f) && Number(f) === Number(n) ? f : null;
+  }
+  // A number the person typed, when the field is left: written plainly, and brought inside the allowed range where
+  // that range has edges it includes. What was changed is said under the field; what cannot be read is left as it is.
   function tidyNumber(info, value) {
-    var n = readNumber(value);
+    var n = readNumber(withoutUnit(value, info));
     if (n === null) return null;
     if (info.integer && /^-?\d+\.0*$/.test(n)) n = n.replace(/\.0*$/, '');
-    if (info.min !== undefined && !info.minExclusive && NUMBER.test(n) && Number(n) < info.min) return { value: String(info.min), note: t('fix_min', { v: info.min }) };
-    if (info.max !== undefined && !info.maxExclusive && NUMBER.test(n) && Number(n) > info.max) return { value: String(info.max), note: t('fix_max', { v: info.max }) };
+    var low = info.min !== undefined && !info.minExclusive ? plainBound(info.min) : null;
+    var high = info.max !== undefined && !info.maxExclusive ? plainBound(info.max) : null;
+    if (low !== null && NUMBER.test(n) && Number(n) < info.min) return { value: low, note: t('fix_min', { v: low }) };
+    if (high !== null && NUMBER.test(n) && Number(n) > info.max) return { value: high, note: t('fix_max', { v: high }) };
     return { value: n, note: n !== String(value).trim() ? t('fix_read', { v: n }) : '' };
+  }
+  // what is wrong with a number field while it is typed: a character that is not part of a number, said at once
+  function numberSlip(text, info) {
+    var stray = strayChars(text, info);
+    return stray ? t('err_chars', { chars: stray }) : '';
   }
   function fixNote(name, text) {
     var node = document.querySelector('[data-setting="' + name + '"] .fix');
@@ -707,7 +714,9 @@ details.paste { margin-top:14px; }
     if (info.list) {
       var items = splitList(v);
       if (!items.length) return info.required ? t('err_required') : '';
-      if (info.list.count && items.length !== info.list.count) return t('err_count', { n: info.list.count });
+      // a list of a fixed count counts its empty places too: [30,70,] is not two values
+      var places = v.replace(/^["']|["']$/g, '').trim().replace(/^\[|\]$/g, '').split(',');
+      if (info.list.count && (items.length !== info.list.count || places.length !== info.list.count)) return t('err_count', { n: info.list.count });
       if (info.list.of === 'number') {
         var bad = items.filter(function (x) { return !NUMBER.test(x) || (info.list.integer && !INTEGER.test(x)); })[0];
         if (bad !== undefined) return t('err_item', { v: bad });
@@ -830,12 +839,16 @@ details.paste { margin-top:14px; }
     if (coin) input.setAttribute('autocapitalize', 'characters');
     input.value = edit.values[info.name] === undefined ? '' : String(edit.values[info.name]);
     if (info.default !== undefined) input.placeholder = t('default_is', { v: info.default });
+    // Only what the person typed here is corrected: a value from a pasted file, a bot's own value or an example is
+    // said to be wrong, never changed behind their back.
+    var touched = false;
     function typed(e) {
       if (composing(e)) return; // a Korean letter being put together: looked at when it is done
+      touched = true;
       fixNote(info.name, '');
-      if (number) keepNumberChars(input, function (text) { fixNote(info.name, text); });
       edit.values[info.name] = input.value;
       changed(info);
+      if (number) setError(info.name, numberSlip(input.value, info));
     }
     input.addEventListener('input', typed);
     input.addEventListener('compositionend', typed);
@@ -843,21 +856,26 @@ details.paste { margin-top:14px; }
     input.addEventListener('blur', function () {
       if (!edit) return;
       var now = input.value.trim();
-      if (number && now !== '') {
+      if (touched && number && now !== '') {
         var tidy = tidyNumber(info, now);
-        if (tidy && tidy.value !== input.value) { input.value = tidy.value; edit.values[info.name] = tidy.value; }
+        if (tidy && tidy.value !== input.value) { input.value = tidy.value; edit.values[info.name] = tidy.value; changed(info); }
         if (tidy && tidy.note) fixNote(info.name, tidy.note);
-      } else if (coin && now !== '') {
+      } else if (touched && coin && now !== '') {
         var plain = plainLetters(now);
-        var v = symbolCase(plain.value);
-        if (v !== input.value) { input.value = v; edit.values[info.name] = v; }
+        var v = plain.korean ? plain.value.toUpperCase() : symbolCase(plain.value);
+        if (v !== input.value) { input.value = v; edit.values[info.name] = v; changed(info); }
         if (plain.korean) fixNote(info.name, t('fix_korean', { v: v }));
       }
-      setError(info.name, problemOf(info, edit.values[info.name]));
+      setError(info.name, (number && numberSlip(input.value, info)) || problemOf(info, edit.values[info.name]));
     });
     wrap.appendChild(input);
-    if (info.unit) wrap.appendChild(el('span', 'unit', unitText(info.unit)));
+    if (info.unit) wrap.appendChild(unitCell(info.unit));
     return wrap;
+  }
+  function unitCell(unit) {
+    var cell = el('span', 'unit', unitText(unit));
+    cell.title = unitText(unit); // a long unit is cut on a narrow screen: all of it on hover
+    return cell;
   }
   function pairWidget(info) {
     var wrap = el('div', 'pair');
@@ -877,27 +895,35 @@ details.paste { margin-top:14px; }
       input.value = items[i] || '';
       input.placeholder = t(i === 0 ? 'pair_low' : 'pair_high');
       if (i === 0) input.id = 's-' + info.name;
+      var touched = false;
       function typed(e) {
         if (composing(e)) return;
+        touched = true;
         fixNote(info.name, '');
-        keepNumberChars(input, function (text) { fixNote(info.name, text); });
         write();
+        slip();
+      }
+      // one number in each box, and nothing that is not part of one — said while it is typed
+      function slip() {
+        var said = inputs.map(function (x) { return numberSlip(x.value, info) || (x.value.indexOf(',') >= 0 ? t('err_pair') : ''); }).filter(Boolean)[0];
+        if (said) setError(info.name, said);
       }
       input.addEventListener('input', typed);
       input.addEventListener('compositionend', typed);
       input.addEventListener('blur', function () {
-        if (!edit || input.value.trim() === '') return;
-        var n = readNumber(input.value);
-        if (n === null) return; // said by the check at the save
+        if (!edit || !touched || input.value.trim() === '') return;
+        var n = readNumber(withoutUnit(input.value, info));
+        if (n === null) { slip(); return; }
         if (info.list.integer && /^-?\d+\.0*$/.test(n)) n = n.replace(/\.0*$/, '');
         if (n === input.value) return;
         if (n !== input.value.trim()) fixNote(info.name, t('fix_read', { v: n }));
         input.value = n;
         write();
+        slip();
       });
       var box = el('div', 'box');
       box.appendChild(input);
-      if (info.unit) box.appendChild(el('span', 'unit', unitText(info.unit)));
+      if (info.unit) box.appendChild(unitCell(info.unit));
       return input;
     });
     wrap.appendChild(inputs[0].parentNode);
@@ -952,9 +978,11 @@ details.paste { margin-top:14px; }
           v = readNumber(withoutUnit(p, info));
           if (v !== null && info.list.integer && /^-?\d+\.0*$/.test(v)) v = v.replace(/\.0*$/, '');
         } else {
+          // Hangul is read as the keys that were pressed only where a symbol is meant; elsewhere it stays what it is
           var plain = plainLetters(p);
-          v = looksLikeCoin(info) ? symbolCase(plain.value) : plain.value;
-          if (plain.korean) korean.push(v);
+          var coin = looksLikeCoin(info);
+          v = !coin ? (plain.korean ? p : plain.value) : plain.korean ? plain.value.toUpperCase() : symbolCase(plain.value);
+          if (plain.korean && coin) korean.push(v);
         }
         if (v === null || (numbers ? !NUMBER.test(v) || (info.list.integer && !INTEGER.test(v)) : !/^[A-Za-z0-9._-]{1,30}$/.test(v))) { bad = bad || p; return; }
         if (!numbers && list.indexOf(v) >= 0) return;
@@ -1006,6 +1034,15 @@ details.paste { margin-top:14px; }
     else if (info.choices && info.choices.length <= 4 && info.choices.every(function (c) { return c.length <= 12; })) widget = segmentsWidget(info);
     else if (info.choices) widget = selectWidget(info);
     else widget = textWidget(info);
+    // a label that points at a row of buttons or a switch would press the first button or flip the switch when it is
+    // clicked: there it only names them
+    if (widget.classList.contains('seg') || widget.classList.contains('switch')) {
+      label.removeAttribute('for');
+      label.id = 'n-' + info.name;
+      var named = widget.classList.contains('seg') ? widget : widget.querySelector('input');
+      named.removeAttribute('aria-label');
+      named.setAttribute('aria-labelledby', label.id);
+    }
     var ctl = el('div', 'set-ctl');
     ctl.appendChild(widget);
     if (wide) { wrap.appendChild(head); wrap.appendChild(ctl); ctl.classList.add('wide'); } else { head.appendChild(ctl); wrap.appendChild(head); }

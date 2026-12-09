@@ -246,7 +246,9 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   keyboard was set to Korean), quotes around it, a `NAME=` in front, a space inside (not in a passphrase or a phrase
   of words), the same value as another field. What is sent is what was typed. A new account's name is written in the
   form it must have (lowercase, a space as `-`) when the field is left, and the page says so — or says at once that it
-  still cannot be a name. A required field is marked by the style sheet (`label.req`), so its label's text stays the
+  still cannot be a name, or is the name of an account that is there: a new account never goes into one that exists
+  (the page refuses it, and `applySave` with `create` refuses it again — the fields of a new account show none of the
+  other's keys, so nothing on the screen would warn that they are replaced). A required field is marked by the style sheet (`label.req`), so its label's text stays the
   setting's name.
 
 ### Bots (`src/bot/`, `commands/bot.ts`)
@@ -381,14 +383,19 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   bottom of the screen) and the first one in view; what the server still refuses comes back with the names it is
   about (`BotInputError.fields`) and is marked the same way. A bot that runs is edited under a line that says how a
   change reaches it, with the setting's `change` note and the account note. After a save the bot's monitor opens.
-- What the page reads for the person, each said in a line under the field (`.fix`) and each with a browser test: a
-  number field leaves out at once what cannot be part of a number (a letter, a unit, Hangul) and, when it is left,
-  writes the number plainly (`readNumber`: full-width digits, thousands commas, `.5`, `5.`) — what could be read two
-  ways (`1,5`) is not guessed — and sets a value past an edge the range includes to that edge; a symbol, a setting
-  name or a strategy name typed in the Korean keyboard layout is read as the keys that were pressed (`fromKorean`),
-  full-width letters as plain ones. A Korean letter being put together (IME composition) is looked at when it is
-  done, and the Enter or space that ends it is not a separator. A setting is named in words (`humanName`) with the
-  name a setting file uses under it.
+- What the page reads for the person, each said in a line under the field (`.fix`) and each with a browser test
+  (owner, 2026-12-09: validate and correct input by itself). Only a value the person typed in that field is corrected —
+  a value from a pasted file, a bot's own value or an example is said to be wrong, never changed. A number field says
+  at once what in it cannot be part of a number (`strayChars`) and takes nothing out (1e3 or 10k must not become 13 or
+  10); when it is left, it writes plainly what it can read without a guess (`readNumber`: full-width digits, a
+  thousands comma after a first group of 1–9, the field's own unit after it, `.5`, `5.`; never 1,5, 0,500 or 25 30)
+  and sets a value past an edge the range includes to that edge (an edge that cannot be written plainly is not used).
+  A box of a two-number setting takes one number; a list of a fixed count counts its empty places. A symbol typed in
+  the Korean keyboard layout is read as the keys that were pressed (`fromKorean`) and put in capitals — Hangul says
+  nothing reliable about case; elsewhere Hangul stays what it is (a setting name and a strategy name are capitals
+  anyway). A Korean letter being put together (IME composition) is looked at when it is done, and the Enter or space
+  that ends it is not a separator. A setting is named in words (`humanName`) with the name a setting file uses under
+  it; the name of a row of buttons or a switch only names it (a `for` would press the first button when clicked).
 - The page starts and stops a bot (owner's decision, 2026-12-07), but only where whoever opened it could start a
   bot anyway (`allowControl`): `bot setup` at a terminal, or an MCP server started with `--allow-write`. A
   read-only server's page shows bots, makes them and changes stopped ones; its routes for start and stop answer 404 and it does not change a running bot (that changes

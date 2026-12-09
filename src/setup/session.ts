@@ -433,7 +433,7 @@ export async function startSetupSession(opts: SetupSessionOptions): Promise<Setu
       const body = await readJson(req);
       const ex = findModule(opts.modules, body.exchange);
       const profile = checkProfile(body.profile);
-      const result = applySave(ex, profile, body.values, body.clear);
+      const result = applySave(ex, profile, body.values, body.clear, { create: body.create === true });
       if (result.saved.length || result.cleared.length) {
         const change = changeOf(ex.id, profile);
         addUnique(change.saved, result.saved);
