@@ -16,12 +16,10 @@ const PAGE = String.raw`<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
+<meta name="color-scheme" content="light">
 <title>2oolkit</title>
 <style nonce="__NONCE__">
-:root { --bg:#e9e7e1; --card:#fbfaf7; --sunken:#efede7; --text:#151515; --muted:#6b675f; --line:#cfcbc2; --accent:#151515; --accent-text:#fbfaf7; --accent-soft:#e6e3db; --signal:#e85d04; --signal-strong:#c2410c; --signal-text:#c2410c; --ring:rgba(232,93,4,.3); --ok:#137a3a; --ok-soft:#dcefe1; --warn:#b93d0a; --warn-soft:#fbe8dc; --bad:#c81e1e; --bad-soft:#fbe4e4; --field:#fff; --bar:#151515; --bar-ink:#fbfaf7; --sans:"Helvetica Neue", Helvetica, Arial, system-ui, sans-serif; --mono:ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; }
-@media (prefers-color-scheme: dark) {
-  :root { --bg:#111110; --card:#1a1918; --sunken:#222120; --text:#efede7; --muted:#a39e94; --line:#3a3834; --accent:#efede7; --accent-text:#151515; --accent-soft:#2c2b28; --signal:#ff7a1a; --signal-strong:#c2410c; --signal-text:#ff8a3d; --ring:rgba(255,122,26,.35); --ok:#4cc38a; --ok-soft:#12261b; --warn:#ff9a4d; --warn-soft:#2e1d10; --bad:#ff6b6b; --bad-soft:#2e1414; --field:#141413; --bar:#2c2b28; --bar-ink:#f1efe9; }
-}
+:root { color-scheme:light; --bg:#e9e7e1; --card:#fbfaf7; --sunken:#efede7; --text:#151515; --muted:#6b675f; --line:#cfcbc2; --accent:#151515; --accent-text:#fbfaf7; --accent-soft:#e6e3db; --signal:#e85d04; --signal-strong:#c2410c; --signal-text:#c2410c; --ring:rgba(232,93,4,.3); --ok:#137a3a; --ok-soft:#dcefe1; --warn:#b93d0a; --warn-soft:#fbe8dc; --bad:#c81e1e; --bad-soft:#fbe4e4; --field:#fff; --bar:#151515; --bar-ink:#fbfaf7; --sans:"Helvetica Neue", Helvetica, Arial, system-ui, sans-serif; --mono:ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; }
 * { box-sizing: border-box; }
 body { margin:0; padding:28px 16px 56px; background:var(--bg); color:var(--text); font:14px/1.5 var(--sans); -webkit-font-smoothing:antialiased; }
 main { max-width:620px; margin:0 auto; }

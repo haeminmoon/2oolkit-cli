@@ -177,7 +177,8 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   `LIVE_BROWSER=1 npx vitest run src/setup/__tests__/browser-live.test.ts` — headless Chrome driven over the DevTools
   protocol with `ws`, no browser-automation dependency. Both pages wear one look, the "trading desk" the owner chose
   (2026-12-09): warm grey paper, near-black bars over the setting groups, square corners, numbers right-aligned with
-  their unit beside them, one orange signal colour, a dark log box; light and dark. System fonts only: a page loads
+  their unit beside them, one orange signal colour, a dark log box. Light only, whatever the system's setting (owner, 2026-12-09: the dark
+  version did not look right): `color-scheme: light`, no `prefers-color-scheme` rule. System fonts only: a page loads
   nothing from outside, fonts included.
 - For the exchange that is selected the page says how to get the key (`KeyHelp` of the module, `renderHelp` in
   `page.ts`): the exchange's own key page and guide, the steps, and where to sign up — open while a required item is
@@ -233,7 +234,7 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   (`nameOf`: "API Key", "Sub Account ID"); the program's name and description are the label's tooltip. The steps of
   the module's `KeyHelp` name the fields by the same words, in the order the page shows them (`pageOrder`:
   `FIELD_ORDER`, required, `MAIN_OPTIONAL`) — a new exchange gets labels and order checked against its steps. After a
-  change look at every state in both themes, not only at the tests: drive headless Chrome over DevTools
+  change look at every state (also with the system set to dark: the page must stay light), not only at the tests: drive headless Chrome over DevTools
   (`Emulation.setEmulatedMedia`, `Page.captureScreenshot`) against `2oolkit setup <exchange> --no-open`.
 - An account that is opened looks loaded (`storedPicture`): a key identifier by its ends, a long secret by its ends
   with dots between (`abcd••••••••wxyz`), a passphrase or a short secret as dots. It is a
