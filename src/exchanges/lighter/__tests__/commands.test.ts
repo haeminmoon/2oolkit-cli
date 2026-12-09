@@ -152,6 +152,10 @@ describe('CLI dry runs (no credentials, nothing sent)', () => {
     out.length = 0;
     expect((await run('apikey', 'generate', '--type', 'schnorr', '--json')).keyType).toBe('schnorr');
     out.length = 0;
+    vi.stubEnv('TOOLKIT_PROFILE', 'lighter:not-made-yet'); // generate reads no setting: an account still to be made is fine
+    expect((await run('apikey', 'generate', '--json')).keyType).toBe('ecdsa');
+    vi.stubEnv('TOOLKIT_PROFILE', '');
+    out.length = 0;
     vi.stubEnv('LIGHTER_ENV', 'rh');
     expect((await run('apikey', 'generate', '--json')).keyType).toBe('schnorr');
     out.length = 0;

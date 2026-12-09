@@ -360,6 +360,21 @@ describe('ECDSA API keys are listed by address (lighter-go v1.0.16, docs: ecdsa-
     expect(lighterApiKeyMatches(schnorr, schnorr)).toBe(true);
     expect(lighterApiKeyMatches(address, schnorr)).toBe(false);
     expect(lighterApiKeyMatches('', ours)).toBe(false);
+    // our key given uncompressed matches its address and its compressed form; a 33-byte value off the curve matches nothing
+    const uncompressed = SigningKey.computePublicKey('0x' + ours, false);
+    expect(lighterApiKeyMatches(address, uncompressed)).toBe(true);
+    expect(lighterApiKeyMatches(ours, uncompressed)).toBe(true);
+    expect(lighterApiKeyMatches(address, '02' + '00'.repeat(32))).toBe(false);
+    expect(lighterApiKeyMatches('0x' + '00'.repeat(20), '02' + '00'.repeat(32))).toBe(false);
+  });
+
+  it('the library refuses to register an ECDSA key on Robinhood Chain before it signs or asks anything', async () => {
+    for (const env of ['rh', 'rh-testnet'] as const) {
+      const c = new LighterClient({ accountIndex: 99, ethPrivateKey: ETH_WALLET }, { env });
+      calls = [];
+      await expect(c.buildRegisterApiKeyTx({ privateKey: ECDSA.privateKey, apiKeyIndex: 5 })).rejects.toThrow(/Schnorr API keys only/);
+      expect(calls).toEqual([]);
+    }
   });
 
   it('an empty slot: zeros, or a revoked ECDSA key with or without 0x', () => {

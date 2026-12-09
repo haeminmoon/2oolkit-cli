@@ -3,7 +3,7 @@ import { action, oneOf, parseInteger, parseJson, parseList, readCommand, secretO
 import { resolveCredentials } from '../../../core/config';
 import { ActionableError } from '../../../core/errors';
 import { LIGHTER_CREDENTIALS } from '../credentials';
-import { generateLighterApiKey, lighterKeyTypeOf, lighterPublicKeyFromPrivateKey } from '../signing';
+import { generateLighterApiKey, lighterApiKeySlotEmpty, lighterKeyTypeOf, lighterPublicKeyFromPrivateKey } from '../signing';
 import { confirm, ID, parseDuration, parseIndex, parseIntList, publicClient, readClient, signerClient, timeOpt, walletClient } from './shared';
 
 /** Public key of the key at `index` on the configured account (local when it is the configured key). */
@@ -11,15 +11,23 @@ async function currentPublicKey(c: ReturnType<typeof walletClient>, index: numbe
   const s = resolveCredentials(ID, LIGHTER_CREDENTIALS);
   if (s.apiPrivateKey && s.apiKeyIndex && Number(s.apiKeyIndex) === index) return lighterPublicKeyFromPrivateKey(s.apiPrivateKey);
   const keys = (await c.getApiKeys({ apiKeyIndex: index, auth: false })).api_keys ?? [];
-  return keys.find((k) => k.api_key_index === index)?.public_key;
+  const listed = keys.find((k) => k.api_key_index === index)?.public_key;
+  return listed && !lighterApiKeySlotEmpty(listed) ? listed : undefined;
 }
 
 /** Lighter on Robinhood Chain (`rh`, `rh-testnet`) supports Schnorr keys only (docs: ecdsa-api-keys, "Lighter Core only"). */
 const ecdsaRefused = (env: string): boolean => env === 'rh' || env === 'rh-testnet';
 
-/** The environment of the configured account, for a default that depends on it (an unknown name is checked where it is used). */
+/**
+ * The environment of the account in use, for a default that depends on it. `generate` reads no other setting, so an
+ * account that does not exist yet is not an error here: it is a new key for Lighter Core (mainnet).
+ */
 function configuredEnv(): string {
-  return String(resolveCredentials(ID, LIGHTER_CREDENTIALS).env ?? 'mainnet');
+  try {
+    return String(resolveCredentials(ID, LIGHTER_CREDENTIALS).env ?? 'mainnet');
+  } catch {
+    return 'mainnet';
+  }
 }
 
 export function registerApiKey(cmd: Command): void {

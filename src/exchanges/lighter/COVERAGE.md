@@ -188,7 +188,7 @@ snapshot arrives, then closes it (no duplicates); partial `market_ids` unsubscri
 
 ## Verification
 
-- Unit/offline: 312 tests in `src/exchanges/lighter/__tests__` (`npx vitest run src/exchanges/lighter`), incl. **192 official-signer
+- Unit/offline: 313 tests in `src/exchanges/lighter/__tests__` (`npx vitest run src/exchanges/lighter`), incl. **192 official-signer
   vectors** (`sdk-vectors.test.ts`: all 24 tx types, Schnorr + ECDSA keys, chain 304 master account and chain 300 sub-account,
   auth tokens). ECDSA tx_info and auth tokens match the official library byte for byte (RFC 6979); Schnorr ones match except the
   randomized signature, and the official signature verifies under the locally derived key. Fixture: `__tests__/fixtures/sdk-vectors.json`,

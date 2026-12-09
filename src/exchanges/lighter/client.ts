@@ -1868,8 +1868,12 @@ export class LighterClient {
   async buildRegisterApiKeyTx(p: { privateKey: string; apiKeyIndex: number; accountIndex?: LighterInt; nonce?: LighterInt; expiredAt?: LighterInt }) {
     if (p.apiKeyIndex < 4) throw new Error('Lighter API key indexes 0-3 are reserved for the Lighter apps — use 4-254');
     if (this.env.startsWith('rh') && p.apiKeyIndex === 157) throw new Error('Lighter API key index 157 is reserved on Robinhood Chain');
-    const accountIndex = this.acct(p.accountIndex);
     const keyType = lighterKeyTypeOf(p.privateKey);
+    // docs (ecdsa-api-keys): "Lighter on Robinhood Chain supports only ECgFp5 Schnorr keys and rejects ChangeECDSAPubKey"
+    if (this.env.startsWith('rh') && keyType === 'ecdsa') {
+      throw new Error('Lighter on Robinhood Chain takes Schnorr API keys only (it rejects ChangeECDSAPubKey)');
+    }
+    const accountIndex = this.acct(p.accountIndex);
     const newSigner = new LighterSigner({ privateKey: p.privateKey, chainId: this.chainId, accountIndex, apiKeyIndex: p.apiKeyIndex });
     const nonce = p.nonce ?? (await this.getNextNonce({ accountIndex, apiKeyIndex: p.apiKeyIndex }));
     const opts = { nonce, expiredAt: p.expiredAt };

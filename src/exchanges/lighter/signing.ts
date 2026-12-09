@@ -1062,8 +1062,15 @@ export function lighterApiKeyMatches(registered: string, publicKey: string): boo
   const ours = strip0x(String(publicKey ?? '').trim()).toLowerCase();
   if (!theirs || !ours) return false;
   if (theirs === ours) return true;
-  if (ours.length !== 66 || theirs.length !== 40) return false;
-  return strip0x(lighterEcdsaKeyAddress(ours)).toLowerCase() === theirs;
+  if ((ours.length !== 66 && ours.length !== 130) || !/^[0-9a-f]+$/.test(theirs)) return false;
+  try {
+    const address = strip0x(lighterEcdsaKeyAddress(ours)).toLowerCase();
+    if (theirs.length === 40) return address === theirs;
+    // the same key written the other way (compressed / uncompressed)
+    return theirs.length === 66 || theirs.length === 130 ? strip0x(lighterEcdsaKeyAddress(theirs)).toLowerCase() === address : false;
+  } catch {
+    return false; // not a secp256k1 point: it is no ECDSA key of ours
+  }
 }
 
 /** An `apikeys` entry that holds no usable key: never registered / revoked Schnorr (zeros), revoked ECDSA (02‖0…0). */
