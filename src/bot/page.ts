@@ -153,9 +153,9 @@ button.link.more { font-size:12px; padding:0; margin:-2px 0 4px; text-decoration
 .has-error select:focus, .has-error .line-row input:focus, .has-error .box:focus-within, .has-error .chips:focus-within, .has-error .seg:focus-within { box-shadow:0 0 0 1px var(--bad), 0 0 0 4px var(--ring); }
 .box { display:flex; align-items:stretch; width:100%; border:1px solid var(--line); border-radius:2px; background:var(--field); overflow:hidden; transition:border-color .12s, box-shadow .12s; }
 .box:focus-within { border-color:var(--text); box-shadow:0 0 0 3px var(--ring); }
-.box input[type=text] { flex:1 1 auto; min-width:4.5em; border:0; border-radius:0; background:transparent; box-shadow:none !important; }
+.box input[type=text] { flex:1 1 0; width:auto; min-width:4.5em; border:0; border-radius:0; background:transparent; box-shadow:none !important; }
 .box input.numeric { font-family:var(--mono); font-size:13.5px; font-variant-numeric:tabular-nums; text-align:right; }
-.box .unit { display:block; flex:0 1 auto; min-width:44px; max-width:45%; padding:7px 9px; border-left:1px solid var(--line); background:var(--sunken); color:var(--text); font-size:12px; font-weight:600; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.box .unit { display:block; flex:0 0 auto; min-width:44px; max-width:45%; padding:7px 9px; border-left:1px solid var(--line); background:var(--sunken); color:var(--text); font-size:12px; font-weight:600; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .pair { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
 .pair .box { flex:1 1 7.5em; min-width:0; }
 .pair .eq { flex:0 0 auto; color:var(--muted); }
@@ -171,6 +171,7 @@ button.link.more { font-size:12px; padding:0; margin:-2px 0 4px; text-decoration
 .seg { display:inline-flex; flex-wrap:wrap; border:1px solid var(--line); border-radius:2px; overflow:hidden; background:var(--field); }
 .seg button { border:0; border-radius:0; padding:6px 13px; font-size:12.5px; font-weight:700; background:transparent; }
 .seg button + button { border-left:1px solid var(--line); }
+.seg button:focus-visible { outline:2px solid var(--signal); outline-offset:-3px; }
 .seg button:hover:not(:disabled) { border-color:var(--line); }
 .seg button[aria-checked=true], .seg button[aria-checked=true]:hover:not(:disabled) { background:var(--accent); color:var(--accent-text); }
 .chips { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:6px; border:1px solid var(--line); border-radius:2px; background:var(--field); cursor:text; transition:border-color .12s, box-shadow .12s; }
@@ -294,7 +295,8 @@ details.paste { margin-top:14px; }
     err_required: 'This value is required.', err_number: 'Enter a number.', err_integer: 'Enter a whole number.', err_range: 'Out of the allowed range ({range}).',
     err_choice: 'Choose one of the listed values.', err_bool: 'Must be on or off.', err_count: 'Enter {n} values.', err_item: '"{v}" is not a number.',
     err_symbol: '"{v}" cannot be a symbol (letters and digits).', err_account: 'Choose an account.', err_no_account: 'No {exchange} account is registered. Register its keys first.',
-    err_chars: 'Not part of a number: {chars}. Enter digits only.', err_pair: 'One number in each box.', fix_read: 'Read as {v}.',
+    err_chars: 'Not part of a number: {chars}. Enter digits only.', err_pair: 'One number in each box.',
+    err_places: 'It is stored as {v}, which is not {n} values: type the numbers again.', fix_read: 'Read as {v}.',
     fix_min: 'The least it takes is {v}, so it was set to {v}.', fix_max: 'The most it takes is {v}, so it was set to {v}.',
     fix_korean: 'Typed with the Korean keyboard layout: read as {v}.',
     err_dup: 'This setting is already there.', err_name: 'A setting name is capital letters, digits and underscores.', err_value: 'Enter a value or remove this line.', err_server: 'Check this one.',
@@ -655,12 +657,16 @@ details.paste { margin-top:14px; }
   // What in a typed number cannot be part of one (a letter, Hangul, a unit other than the field's own), said while it
   // is typed. Nothing is taken out: 1e3 or 10k must not quietly become 13 or 10.
   function strayChars(text, info) {
-    var out = '';
+    var seen = [];
     Array.from(withoutUnit(text, info)).forEach(function (ch) {
       var n = ch.normalize('NFKC').replace(/[\u2212\u2013\u2014]/g, '-').replace(/\u3002/g, '.');
-      if (!/^[0-9.,\s+-]+$/.test(n) && out.indexOf(ch) < 0) out += ch;
+      if (/^[0-9.,\s+-]+$/.test(n) || seen.indexOf(ch) >= 0) return;
+      seen.push(ch);
     });
-    return out.trim();
+    // a character that shows nothing (a zero-width space from a copy) is named by its code
+    return seen.map(function (ch) {
+      return /[\u0000-\u001F\u007F-\u009F\u00AD\u200B-\u200F\u2028-\u202F\u2060-\u206F\uFEFF]/.test(ch) ? ' [U+' + ('000' + ch.charCodeAt(0).toString(16).toUpperCase()).slice(-4) + '] ' : ch;
+    }).join('').replace(/\s+/g, ' ').trim();
   }
   // A bound written as a number can be (1e-7 is 0.0000001); one that cannot be written plainly is not used to correct.
   function plainBound(n) {
@@ -716,7 +722,8 @@ details.paste { margin-top:14px; }
       if (!items.length) return info.required ? t('err_required') : '';
       // a list of a fixed count counts its empty places too: [30,70,] is not two values
       var places = v.replace(/^["']|["']$/g, '').trim().replace(/^\[|\]$/g, '').split(',');
-      if (info.list.count && (items.length !== info.list.count || places.length !== info.list.count)) return t('err_count', { n: info.list.count });
+      if (info.list.count && items.length === info.list.count && places.length !== info.list.count) return t('err_places', { v: v, n: info.list.count });
+      if (info.list.count && items.length !== info.list.count) return t('err_count', { n: info.list.count });
       if (info.list.of === 'number') {
         var bad = items.filter(function (x) { return !NUMBER.test(x) || (info.list.integer && !INTEGER.test(x)); })[0];
         if (bad !== undefined) return t('err_item', { v: bad });
@@ -913,7 +920,7 @@ details.paste { margin-top:14px; }
       input.addEventListener('blur', function () {
         if (!edit || !touched || input.value.trim() === '') return;
         var n = readNumber(withoutUnit(input.value, info));
-        if (n === null) { slip(); return; }
+        if (n === null) { slip(); if (!edit.errors[info.name]) setError(info.name, t('err_number')); return; }
         if (info.list.integer && /^-?\d+\.0*$/.test(n)) n = n.replace(/\.0*$/, '');
         if (n === input.value) return;
         if (n !== input.value.trim()) fixNote(info.name, t('fix_read', { v: n }));

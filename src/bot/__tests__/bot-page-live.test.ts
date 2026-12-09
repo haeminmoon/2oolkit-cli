@@ -529,7 +529,7 @@ describe.skipIf(!enabled)('bot page in headless Chrome', () => {
         ['CHART_TIME', '', 'empty means 5 minutes', 'Candle size.'],
         ['STOP_ON_LOSS', 'off', '', 'Stop a cycle at the loss line.'],
       ]);
-      expect(await evaluate(`[document.querySelector('[data-setting=TRADING_MARGIN] .unit').textContent, document.querySelector('[data-setting=TRADING_MARGIN] .meta').textContent, document.querySelectorAll('[data-setting=RSI_RANGE] input')[1].value]`)).toEqual(['USDT', 'Allowed: > 0', '70']);
+      expect(await evaluate(`[document.querySelector('[data-setting=TRADING_MARGIN] .unit').textContent, document.querySelector('[data-setting=TRADING_MARGIN] .meta').textContent, document.querySelectorAll('[data-setting=RSI_RANGE] input')[1].value]`)).toEqual(['USDT', 'Allowed: > 0 and <= 10000', '70']);
 
       // coins: typed in any case and with any separator, each once; × and Backspace take one away
       await typeChips('COIN', 'xrp, doge eth');
@@ -556,12 +556,12 @@ describe.skipIf(!enabled)('bot page in headless Chrome', () => {
 
       // a number out of its range is said when the field is left; a missing value of two, and a missing required one, at the save
       await evaluate(`(function () { ${SET} var m = document.getElementById('s-TRADING_MARGIN'); type(m, '0'); m.dispatchEvent(new Event('blur')); })()`);
-      expect(await evaluate(`document.querySelector('[data-setting=TRADING_MARGIN] .err').textContent`)).toBe('Out of the allowed range (> 0).');
+      expect(await evaluate(`document.querySelector('[data-setting=TRADING_MARGIN] .err').textContent`)).toBe('Out of the allowed range (> 0 and <= 10000).');
       await evaluate(`(function () { ${SET} type(document.querySelectorAll('[data-setting=RSI_RANGE] input')[1], ''); })()`);
       await evaluate(`(function () { var x = document.querySelectorAll('[data-setting=COIN] .chip button'); x[1].click(); document.querySelectorAll('[data-setting=COIN] .chip button')[0].click(); })()`);
       await evaluate(`document.getElementById('save').click()`);
       expect(await evaluate(`document.getElementById('bar-msg').textContent`)).toBe('Check the marked fields (3).');
-      expect(await problems()).toEqual(['COIN: This value is required.', 'TRADING_MARGIN: Out of the allowed range (> 0).', 'RSI_RANGE: Enter 2 values.']);
+      expect(await problems()).toEqual(['COIN: This value is required.', 'TRADING_MARGIN: Out of the allowed range (> 0 and <= 10000).', 'RSI_RANGE: Enter 2 values.']);
       expect(await evaluate('document.activeElement.id')).toBe('s-COIN'); // the first one, in view
       expect(listBots().map((b) => b.name)).not.toContain('demo-multi-1');
 
@@ -593,7 +593,7 @@ describe.skipIf(!enabled)('bot page in headless Chrome', () => {
       expect(await field('TRADING_MARGIN')).toEqual(['10000', 'The most it takes is 10000, so it was set to 10000.', '']);
       await margin('0');
       await leave(M);
-      expect(await field('TRADING_MARGIN')).toEqual(['0', '', 'Out of the allowed range (> 0).']);
+      expect(await field('TRADING_MARGIN')).toEqual(['0', '', 'Out of the allowed range (> 0 and <= 10000).']);
       // what is not part of a number is said while it is typed and nothing is taken out of it: 1e3 or 10k must not
       // quietly become 13 or 10; 1,5 (15 or 1.5?) and 0,500 are not guessed at
       for (const [typed, said] of [['1e3', 'Not part of a number: e. Enter digits only.'], ['10k', 'Not part of a number: k. Enter digits only.'], ['25 ㅁ', 'Not part of a number: ㅁ. Enter digits only.']]) {
@@ -616,6 +616,16 @@ describe.skipIf(!enabled)('bot page in headless Chrome', () => {
       await evaluate(`(function () { ${SET} type(${low}, '30,70'); })()`);
       expect(await field('RSI_RANGE', low)).toEqual(['30,70', '', 'One number in each box.']);
       await evaluate(`(function () { ${SET} type(${low}, '30'); })()`);
+      await evaluate(`(function () { ${SET} type(${low}, '25 30'); })()`);
+      await leave(low);
+      expect(await field('RSI_RANGE', low)).toEqual(['25 30', '', 'Enter a number.']);
+      await evaluate(`(function () { ${SET} type(${low}, '30'); })()`);
+      // a character that shows nothing is named by its code
+      await margin('12​5');
+      expect((await field('TRADING_MARGIN'))[2]).toBe('Not part of a number: [U+200B]. Enter digits only.');
+      await margin('125');
+      // the unit beside a number is shown whole
+      expect(await evaluate(`(function () { var u = document.querySelector('[data-setting=TRADING_MARGIN] .unit'); return [u.textContent, u.scrollWidth <= u.clientWidth]; })()`)).toEqual(['USDT', true]);
       // symbols typed while the keyboard was set to Korean are the keys that were pressed (x r p, s o l), in capitals
       // also when Shift was held (b T c)
       await typeChips('COIN', 'ㅌ게 내ㅣ ㅠㅆㅊ');
@@ -632,7 +642,12 @@ describe.skipIf(!enabled)('bot page in headless Chrome', () => {
       await evaluate(`(function () { document.getElementById('paste').open = true; document.getElementById('paste-text').value = ${JSON.stringify('TRADING_TYPE=DEMO_MULTI\nTRADING_MARGIN=20000\n')}; document.getElementById('paste-apply').click(); })()`);
       await waitFor(`document.getElementById('s-TRADING_MARGIN') && document.getElementById('s-TRADING_MARGIN').value === '20000'`, 'the pasted value');
       await evaluate(`(function () { var m = document.getElementById('s-TRADING_MARGIN'); m.focus(); m.dispatchEvent(new Event('blur')); })()`);
-      expect(await field('TRADING_MARGIN')).toEqual(['20000', '', 'Out of the allowed range (> 0).']);
+      expect(await field('TRADING_MARGIN')).toEqual(['20000', '', 'Out of the allowed range (> 0 and <= 10000).']);
+      // a list of two stored with an empty place shows its two numbers, and the save says what is wrong with it
+      await evaluate(`(function () { document.getElementById('paste').open = true; document.getElementById('paste-text').value = ${JSON.stringify('TRADING_TYPE=DEMO_MULTI\nRSI_RANGE=[30,70,]\n')}; document.getElementById('paste-apply').click(); })()`);
+      await waitFor(`document.querySelectorAll('[data-setting=RSI_RANGE] input')[1] && document.querySelectorAll('[data-setting=RSI_RANGE] input')[1].value === '70'`, 'the pasted pair');
+      await evaluate(`document.getElementById('save').click()`);
+      expect(await problems()).toContainEqual('RSI_RANGE: It is stored as [30,70,], which is not 2 values: type the numbers again.');
       await evaluate(`document.getElementById('cancel').click()`);
     });
 
