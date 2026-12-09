@@ -175,8 +175,10 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   (owner, 2026-12-08: the product speaks English; `page.test.ts`, the bot page's `forms.test.ts`, and a step of
   `KeyHelp` names a Korean button only for an exchange whose site has Korean menus only). After changing the page run
   `LIVE_BROWSER=1 npx vitest run src/setup/__tests__/browser-live.test.ts` — headless Chrome driven over the DevTools
-  protocol with `ws`, no browser-automation dependency. Both pages wear the website's look (its colours, buttons,
-  status pills, a dark log box) with the system's fonts: a page loads nothing from outside, fonts included.
+  protocol with `ws`, no browser-automation dependency. Both pages wear one look, the "trading desk" the owner chose
+  (2026-12-09): warm grey paper, near-black bars over the setting groups, square corners, numbers right-aligned with
+  their unit beside them, one orange signal colour, a dark log box; light and dark. System fonts only: a page loads
+  nothing from outside, fonts included.
 - For the exchange that is selected the page says how to get the key (`KeyHelp` of the module, `renderHelp` in
   `page.ts`): the exchange's own key page and guide, the steps, and where to sign up — open while a required item is
   missing. Addresses reach the page only as plain `https` (`pageHelp`), must be on the exchange's own hosts
