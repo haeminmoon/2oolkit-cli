@@ -132,8 +132,7 @@ const dir = ${here};
 fs.writeFileSync(path.join(dir, 'seen-env.json'), JSON.stringify(process.env));
 let settings = '';
 try { settings = fs.readFileSync(path.join(dir, 'setting.env'), 'utf8'); } catch {}
-// written at once, in order: on Windows a pipe is written later by Node, and a program that ends right away can leave
-// its last lines out of order (or out)
+// written at once: a program that ends right away must not leave a line behind that Node had not written yet
 const say = (fd, text) => fs.writeSync(fd, text + '\\n');
 say(1, 'started ' + process.env.TRADING_TYPE + ' on port ' + process.env.PORT + ' auto-update ' + process.env.AUTO_UPDATE);
 for (const line of settings.split('\\n')) if (line && !line.startsWith('#')) say(1, 'setting ' + line);

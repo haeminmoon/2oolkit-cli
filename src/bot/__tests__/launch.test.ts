@@ -266,8 +266,12 @@ describe('bot launch: a real process (stand-in runtime)', () => {
     const r = await startBot(def, { runtime, strategy: strategy(def.strategy), modules: EXCHANGES, settleMs: 5_000 });
     expect(r).toMatchObject({ started: false, exit: { code: 3, signal: null } });
     expect(botStatus('grid1').state).toBe('exited');
-    // what it printed last is in the file when the start reports it, and so is the end of its output
-    expect(untimed(readLog('grid1', 5, []).lines).slice(-2)).toEqual(['rejected setting', '---- 2oolkit: the output of the bot ended ----']);
+    // what it printed last is in the file when the start reports it, and so is the end of its output — after it. (Its
+    // place among the lines before is not held to: on Windows the stand-in is a wrapper that passes the program's
+    // output and its errors on through two copies, which may arrive in either order.)
+    const lines = untimed(readLog('grid1', 20, []).lines);
+    expect(lines).toContain('rejected setting');
+    expect(lines[lines.length - 1]).toBe('---- 2oolkit: the output of the bot ended ----');
   });
 
   it('refuses a second start, and runs two bots side by side on their own ports and folders', async () => {
