@@ -3,7 +3,7 @@
  * explorer, pnlLeaderboard, partnerStats v2, BO market resolution, restriction public-key lookup.
  */
 import { inspect } from 'util';
-import { verifyMessage } from 'ethers';
+import { SigningKey, verifyMessage } from 'ethers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LighterClient } from '../client';
 import { eventFields } from '../commands/bo';
@@ -11,6 +11,9 @@ import {
   generateLighterApiKey,
   hashLighterTxInfo,
   LighterSigner,
+  lighterApiKeyMatches,
+  lighterApiKeySlotEmpty,
+  lighterEcdsaKeyAddress,
   lighterKeyTypeOf,
   lighterPublicKeyFromPrivateKey,
   parseLighterTxInfo,
@@ -60,7 +63,7 @@ describe('ECDSA API keys (docs: developers/integration-guides/ecdsa-api-keys)', 
     expect(lighterKeyTypeOf(ECDSA.privateKey)).toBe('ecdsa');
     expect(lighterKeyTypeOf(SCHNORR.privateKey)).toBe('schnorr');
     expect('0x' + lighterPublicKeyFromPrivateKey(ECDSA.privateKey)).toBe(ECDSA.publicKey);
-    expect(generateLighterApiKey().keyType).toBe('schnorr'); // mainnet only accepts Schnorr keys today
+    expect(generateLighterApiKey().keyType).toBe('ecdsa'); // what the Lighter apps and SDKs make (lighter-go v1.0.14+)
   });
 
   it('signs txs with a 64-byte low-s r‖s over personal_sign(hash); tx_info Sig is base64(64 bytes)', () => {
@@ -327,5 +330,60 @@ describe('bo CLI builders', () => {
     expect(() => eventFields({ title: 'T', start: 2, end: 1 })).toThrow(/after/);
     expect(() => eventFields({ title: 'T', start: 1, end: 2, kind: 'recurrent' })).toThrow(/tag/);
     expect(() => eventFields({ title: 'T', start: 1, end: 2, metadata: [1] })).toThrow(/JSON object/);
+  });
+});
+
+describe('ECDSA API keys are listed by address (lighter-go v1.0.16, docs: ecdsa-api-keys#how-the-api-shows-ecdsa-keys)', () => {
+  // Published vector: lighter-go v1.0.16 signer/ecdsa_key_manager_test.go — private key 1 (the secp256k1 generator)
+  const ONE = '0x' + '0'.repeat(63) + '1';
+  const ONE_ADDRESS = 'c7cddbf948d1f78144306ac73f197482fe035c2a';
+  const G = SigningKey.computePublicKey(ONE, true);
+
+  it('derives the address from the compressed or uncompressed key, EIP-55 with 0x', () => {
+    const address = lighterEcdsaKeyAddress(G);
+    expect(address.toLowerCase()).toBe('0x' + ONE_ADDRESS);
+    expect(address).not.toBe(address.toLowerCase()); // checksummed, as the server returns it
+    expect(lighterEcdsaKeyAddress(SigningKey.computePublicKey(ONE, false))).toBe(address);
+    expect(lighterEcdsaKeyAddress(G.slice(2))).toBe(address);
+    expect(() => lighterEcdsaKeyAddress('02' + '00'.repeat(32))).toThrow(/not a secp256k1 point/);
+    expect(() => lighterEcdsaKeyAddress('0x1234')).toThrow(/33 \(compressed\) or 65 bytes/);
+  });
+
+  it('matches a registered key by address or by key, and nothing else', () => {
+    const ours = lighterPublicKeyFromPrivateKey(ECDSA.privateKey);
+    const address = lighterEcdsaKeyAddress(ours);
+    expect(lighterApiKeyMatches(address, ours)).toBe(true);
+    expect(lighterApiKeyMatches(address.toLowerCase().slice(2), '0x' + ours.toUpperCase())).toBe(true);
+    expect(lighterApiKeyMatches(ours, ours)).toBe(true); // what apikeys answered before 2026-12-08
+    expect(lighterApiKeyMatches(lighterEcdsaKeyAddress(G), ours)).toBe(false);
+    const schnorr = lighterPublicKeyFromPrivateKey(SCHNORR.privateKey);
+    expect(lighterApiKeyMatches(schnorr, schnorr)).toBe(true);
+    expect(lighterApiKeyMatches(address, schnorr)).toBe(false);
+    expect(lighterApiKeyMatches('', ours)).toBe(false);
+  });
+
+  it('an empty slot: zeros, or a revoked ECDSA key with or without 0x', () => {
+    expect(lighterApiKeySlotEmpty('0'.repeat(80))).toBe(true);
+    expect(lighterApiKeySlotEmpty('02' + '00'.repeat(32))).toBe(true);
+    expect(lighterApiKeySlotEmpty('0x02' + '00'.repeat(32))).toBe(true);
+    expect(lighterApiKeySlotEmpty(lighterEcdsaKeyAddress(G))).toBe(false);
+  });
+
+  it('verifyApiKey accepts the address of its own ECDSA key and refuses another key or a revoked slot', async () => {
+    const ours = lighterPublicKeyFromPrivateKey(ECDSA.privateKey);
+    const c = new LighterClient({ apiPrivateKey: ECDSA.privateKey, accountIndex: 99, apiKeyIndex: 6 });
+    let listed = lighterEcdsaKeyAddress(ours);
+    handler = () => ({ code: 200, api_keys: [{ account_index: 99, api_key_index: 6, nonce: 3, key_type: 1, public_key: listed }] });
+    await expect(c.verifyApiKey()).resolves.toMatchObject({ api_key_index: 6, key_type: 1 });
+    listed = lighterEcdsaKeyAddress(G);
+    await expect(c.verifyApiKey()).rejects.toThrow(/does not match API key index 6/);
+    listed = '0x02' + '00'.repeat(32);
+    await expect(c.verifyApiKey()).rejects.toThrow(/not registered/);
+  });
+
+  it('a ChangeECDSAPubKey tx from the server has no key any more: its hash is not recomputed from nothing', () => {
+    expect(() => hashLighterTxInfo(304, LIGHTER_TX_TYPE.CHANGE_ECDSA_PUB_KEY, { AccountIndex: 1, ApiKeyIndex: 5, PubKey: '' })).toThrow(
+      /does not return the public key/,
+    );
   });
 });

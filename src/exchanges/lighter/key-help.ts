@@ -9,7 +9,7 @@ export const KEY_HELP: KeyHelp = {
   steps: [
     'Connect your wallet at app.lighter.xyz and make a first deposit',
     'Open app.lighter.xyz/apikeys and create a new API key',
-    'Give it an API key index from 4 to 254, generate, and sign in your wallet',
+    'Give it an API key index from 4 to 254 (either key type works), generate, and sign in your wallet',
     'Copy the private key shown (not your wallet\'s key) and that index',
     'Also enter your account index (the number after #) from the same page',
   ],

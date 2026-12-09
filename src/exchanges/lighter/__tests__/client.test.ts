@@ -37,7 +37,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-const KEY = generateLighterApiKey();
+const KEY = generateLighterApiKey('schnorr');
 const ETH_KEY = '0x' + '4c'.repeat(32);
 const client = (extra: Record<string, unknown> = {}) =>
   new LighterClient({ apiPrivateKey: KEY.privateKey, accountIndex: 12345, apiKeyIndex: 5, ...extra });
@@ -340,7 +340,7 @@ describe('L1-signed flows', () => {
       }
       return undefined;
     };
-    const fresh = generateLighterApiKey();
+    const fresh = generateLighterApiKey('schnorr');
     const c = new LighterClient({ accountIndex: 12345, ethPrivateKey: ETH_KEY });
     const res = await c.registerApiKey({ privateKey: fresh.privateKey, apiKeyIndex: 9 });
     expect(res.public_key).toBe(fresh.publicKey.slice(2));

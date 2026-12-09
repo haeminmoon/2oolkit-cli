@@ -5,7 +5,7 @@
 // signer library (lighter-python 5cf8b48 / lighter-go 2d0bde5) in __tests__/sdk-vectors.test.ts.
 
 import { randomBytes } from 'crypto';
-import { getBytes, hashMessage, Signature, SigningKey } from 'ethers';
+import { concat, getAddress, getBytes, hashMessage, keccak256, Signature, SigningKey, toUtf8Bytes } from 'ethers';
 import { hexPrivateKey } from '../../core/keys';
 import {
   assertCryptoSelfTest,
@@ -733,6 +733,10 @@ export function hashLighterTxInfo(
     info.PubKeyElems = [...fp5FromBytes(bytesOf(parsed.PubKey))];
   }
   if (txType === LIGHTER_TX_TYPE.CHANGE_ECDSA_PUB_KEY) {
+    // since 2026-12-08 the server returns PubKey of an ECDSA key registration as "" (docs: ecdsa-api-keys)
+    if (parsed.PubKey === '' || parsed.PubKey === undefined || parsed.PubKey === null) {
+      throw new Error('❌ Lighter does not return the public key of a ChangeECDSAPubKey transaction: its hash cannot be recomputed');
+    }
     info.PubKey = bytesOf(parsed.PubKey);
   }
   const attrs: AttributeMap = new Map();
@@ -1025,12 +1029,55 @@ export function lighterPublicKeyFromPrivateKey(privateKey: string): string {
   return fp5ToBytes(schnorrPublicKey(sk)).toString('hex');
 }
 
+/** Domain separator of the address Lighter shows for an ECDSA API key (lighter-go v1.0.16 `ECDSAAddressDomain`). */
+export const LIGHTER_ECDSA_ADDRESS_DOMAIN = 'LIGHTER_L2_ECDSA_V1';
+
+/**
+ * The address Lighter returns for an ECDSA API key instead of its public key (`apikeys` since 2026-12-08):
+ * keccak256("LIGHTER_L2_ECDSA_V1" ‖ x ‖ y)[12:], EIP-55 checksummed with 0x (docs: ecdsa-api-keys#how-the-api-shows-ecdsa-keys).
+ * Takes the 33-byte compressed or 65-byte uncompressed public key.
+ */
+export function lighterEcdsaKeyAddress(publicKey: string): string {
+  const clean = strip0x(String(publicKey ?? '').trim());
+  if (!/^[0-9a-fA-F]+$/.test(clean) || (clean.length !== 66 && clean.length !== 130)) {
+    throw new Error('❌ Lighter ECDSA public key must be 33 (compressed) or 65 bytes of hex');
+  }
+  let uncompressed: string;
+  try {
+    uncompressed = SigningKey.computePublicKey(`0x${clean}`, false);
+  } catch {
+    throw new Error('❌ Lighter ECDSA public key is not a secp256k1 point');
+  }
+  const digest = keccak256(concat([toUtf8Bytes(LIGHTER_ECDSA_ADDRESS_DOMAIN), getBytes(uncompressed).subarray(1)]));
+  return getAddress(`0x${digest.slice(-40)}`);
+}
+
+/**
+ * Is `registered` (the `public_key` of an `apikeys` entry) the key whose public key is `publicKey`?
+ * Schnorr: the same 40 bytes. ECDSA: the address above, or the compressed key itself (as `apikeys` answered
+ * before 2026-12-08). Case and 0x are ignored.
+ */
+export function lighterApiKeyMatches(registered: string, publicKey: string): boolean {
+  const theirs = strip0x(String(registered ?? '').trim()).toLowerCase();
+  const ours = strip0x(String(publicKey ?? '').trim()).toLowerCase();
+  if (!theirs || !ours) return false;
+  if (theirs === ours) return true;
+  if (ours.length !== 66 || theirs.length !== 40) return false;
+  return strip0x(lighterEcdsaKeyAddress(ours)).toLowerCase() === theirs;
+}
+
+/** An `apikeys` entry that holds no usable key: never registered / revoked Schnorr (zeros), revoked ECDSA (02‖0…0). */
+export function lighterApiKeySlotEmpty(registered: string): boolean {
+  const clean = strip0x(String(registered ?? '').trim());
+  return /^0*$/.test(clean) || /^020{64}$/.test(clean);
+}
+
 /**
  * New API key pair (registration needs ChangePubKey / ChangeECDSAPubKey + the L1 wallet signature).
- * Default Schnorr: the docs say mainnet accepts only Schnorr keys until ECDSA support ships there
- * (developers/integration-guides/ecdsa-api-keys, "Testnet only for now"); the SDKs default to ECDSA.
+ * Default ECDSA, as the Lighter apps and SDKs (lighter-go v1.0.14+) make them; Schnorr keys still work on Lighter Core
+ * but are to be retired there (docs: ecdsa-api-keys), and Lighter on Robinhood Chain takes Schnorr keys only.
  */
-export function generateLighterApiKey(type: LighterKeyType = 'schnorr'): {
+export function generateLighterApiKey(type: LighterKeyType = 'ecdsa'): {
   privateKey: string;
   publicKey: string;
   keyType: LighterKeyType;

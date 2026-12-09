@@ -6,6 +6,9 @@ API), the WebSocket reference, the binary-options and ECDSA-key guides (`develop
 reachable from the API-keys guide but not yet in `llms.txt`), and the official SDKs: elliottech/lighter-go `2d0bde5`
 ("ECDSA api keys", v1.0.14) and elliottech/lighter-python `5cf8b48`, whose bundled signer library
 (`lighter/signers/lighter-signer-darwin-arm64.dylib`, built from lighter-go) is the authority for every tx encoding.
+Re-read 2026-12-09 for the ECDSA-key changes: the ECDSA-key guide (ECDSA on Lighter Core mainnet, Schnorr to be retired
+there, Robinhood Chain Schnorr only, `apikeys` listing an ECDSA key by an address), lighter-go v1.0.16 `b1223ce` and
+lighter-python v1.3.2 (tx encodings and signatures unchanged since v1.0.14; key check by address).
 
 Environments (`env`): `mainnet` (chain 304, https://mainnet.zklighter.elliot.ai) · `testnet` (300, api.testnet.lighter.xyz) ·
 `rh` (Lighter on Robinhood Chain, 466324) · `rh-testnet` (300). Explorer: explorer.elliot.ai/api and the per-env explorerapi hosts.
@@ -75,7 +78,7 @@ Transport: `sendTx` / `sendTxBatch` (form data; tx_info never re-parsed) — uni
 | POST `/api/v1/sendTx` (price_protection) · `sendTxBatch` | `sendTx`, `sendTxBatch`, `sendBatch` | every tx command, `tx send`, `order batch` | unit · probe |
 | GET `/api/v1/deposit/history` · `withdraw/history` · `transfer/history` (auth) · `transferFeeInfo` | `getDepositHistory`, `getWithdrawHistory`, `getTransferHistory`, `getTransferFeeInfo` | `wallet deposits/withdrawals/transfers/transfer-fee` | unit · docs |
 | GET `/api/v1/fastbridge/info` · `fastwithdraw/info` (auth) · `deposit/networks` · `deposit/latest`; POST `fastwithdraw` · `createIntentAddress` | `getFastBridgeInfo`, `getFastWithdrawInfo`, `getDepositNetworks`, `getDepositLatest`, `fastWithdraw`, `createIntentAddress` | `wallet fast-bridge-info/fast-withdraw-info/deposit-networks/deposit-latest/fast-withdraw/intent-address` | live (public) · unit |
-| GET `/api/v1/apikeys` (auth optional → restrictions) · `nextNonce` | `getApiKeys` (+ `auth: false`), `getNextNonce`, `verifyApiKey` | `apikey list/next-nonce/verify` | live + probe |
+| GET `/api/v1/apikeys` (auth optional → restrictions) · `nextNonce` | `getApiKeys` (+ `auth: false`), `getNextNonce`, `verifyApiKey` (`lighterApiKeyMatches`: an ECDSA key by its address or its key) | `apikey list/next-nonce/verify` | live + probe · address: docs + lighter-go v1.0.16 vector |
 | GET `/api/v1/tokens`; POST `tokens/create` · `tokens/revoke` | `getTokens`, `createToken`, `revokeToken` | `apikey tokens/token-create/token-revoke` | docs |
 | GET `/api/v1/getMakerOnlyApiKeys`; POST `setMakerOnlyApiKeys` (JSON array string) | `getMakerOnlyApiKeys`, `setMakerOnlyApiKeys` | `apikey maker-only/set-maker-only` | docs |
 | POST `/api/v1/setApiKeyRestrictions` (L1 signature, form data) | `buildApiKeyRestrictions`, `setApiKeyRestrictions` | `apikey restrict` | unit · probe |
@@ -124,7 +127,12 @@ snapshot arrives, then closes it (no duplicates); partial `market_ids` unsubscri
   these equal `size_decimals` / `price_decimals` on all 266 perp/spot markets; the BO trading guide's baseAmount example
   (`1000000` = `100.0000` shares) matches `supported_size_decimals = 4`.
 - The server stores ChangePubKey / ChangeECDSAPubKey `tx_info.PubKey` as **base64** (testnet probe 2026-12-05) while the current
-  SDK sends a number array; both are accepted and `hashLighterTxInfo` reads both.
+  SDK sends a number array; both are accepted and `hashLighterTxInfo` reads both. Since the address change (docs, 2026-12-08) a
+  ChangeECDSAPubKey (54/55) in tx responses and WebSocket updates has `PubKey: ""` (the address is in `event_info.x`), so its
+  hash cannot be recomputed: `hashLighterTxInfo` says so instead of hashing nothing.
+- `apikeys` lists an ECDSA key by `keccak256("LIGHTER_L2_ECDSA_V1" ‖ x ‖ y)[12:]`, EIP-55 with 0x (docs, lighter-go v1.0.16);
+  public listings looked at on 2026-12-09 still showed the compressed key on testnet (`key_type: 1`, 66 hex chars) and only
+  Schnorr keys on the mainnet accounts sampled — `lighterApiKeyMatches` takes either form.
 - Nonce manager (local increment, one resync on 21104, `LighterUnknownOutcomeError` instead of blind re-signing), 64-bit
   integer handling (`parseLighterTxInfo`, string/bigint inputs, `order_id` strings), `getTxByHash` → null only for 21500,
   clientOrderIndex layout (seconds since 2025 · key index · slot), hedged Schnorr nonce + crypto self-test, candle range sizing:
@@ -150,9 +158,10 @@ snapshot arrives, then closes it (no duplicates); partial `market_ids` unsubscri
 - **Order expiry**: resting / trigger orders 5 min–30 days ahead (ms); IOC/market `0`. Tx `ExpiredAt` defaults to now + 10 min − 1 s.
 - **Nonces** are per API key; a batch uses consecutive nonces (validation all-or-nothing, execution not atomic); `--skip-nonce`
   sets attribute 4. `code 200` from sendTx means *accepted*; `--wait` polls `tx` and reports app errors (`event_info.ae`).
-- **Keys**: indexes 4–254 (0–3 Lighter apps; 157 also reserved on RH); Schnorr keys everywhere, ECDSA keys on testnet as of
-  2026-12-05 (docs: mainnet "coming soon"; new deployments ECDSA only) — `apikey generate --type ecdsa`, `apikey register` picks tx 8/54
-  by key length. Transfers to other owners, fast withdrawals, integrator approvals with fees and key registration need the L1 wallet.
+- **Keys**: indexes 4–254 (0–3 Lighter apps; 157 also reserved on RH). Lighter Core (mainnet, testnet): ECDSA and Schnorr; the
+  apps and SDKs make ECDSA keys, Schnorr keys are to be retired after a transition (date to be announced). Robinhood Chain
+  (`rh`, `rh-testnet`): Schnorr only, ChangeECDSAPubKey rejected — `apikey generate` makes ECDSA keys, Schnorr ones there;
+  `apikey register` picks tx 8/54 by key length and refuses an ECDSA key on Robinhood Chain. Transfers to other owners, fast withdrawals, integrator approvals with fees and key registration need the L1 wallet.
 - **Auth tokens**: ≤ 8 h (`Authorization` header); read-only `ro:` tokens (5 min–10 years) for reads; event writes and
   `tokens/create` need an API-key-signed token.
 - **Timestamps**: ms almost everywhere; **seconds** for auth-token deadlines, `between_timestamps`, API-key restriction
@@ -179,7 +188,7 @@ snapshot arrives, then closes it (no duplicates); partial `market_ids` unsubscri
 
 ## Verification
 
-- Unit/offline: 306 tests in `src/exchanges/lighter/__tests__` (`npx vitest run src/exchanges/lighter`), incl. **192 official-signer
+- Unit/offline: 312 tests in `src/exchanges/lighter/__tests__` (`npx vitest run src/exchanges/lighter`), incl. **192 official-signer
   vectors** (`sdk-vectors.test.ts`: all 24 tx types, Schnorr + ECDSA keys, chain 304 master account and chain 300 sub-account,
   auth tokens). ECDSA tx_info and auth tokens match the official library byte for byte (RFC 6979); Schnorr ones match except the
   randomized signature, and the official signature verifies under the locally derived key. Fixture: `__tests__/fixtures/sdk-vectors.json`,

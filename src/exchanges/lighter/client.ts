@@ -15,6 +15,8 @@ import {
   attachLighterL1Signature,
   buildApiKeyRestrictionsMessage,
   fastWithdrawMemo,
+  lighterApiKeyMatches,
+  lighterApiKeySlotEmpty,
   lighterKeyTypeOf,
   LighterSigner,
 } from './signing';
@@ -74,7 +76,7 @@ import {
  */
 
 export interface LighterCredentials {
-  /** API private key (80 hex chars). Not the Ethereum wallet key. */
+  /** API private key: 64 hex chars (secp256k1 ECDSA) or 80 (Schnorr). Not the Ethereum wallet key. */
   apiPrivateKey?: string;
   accountIndex?: LighterInt;
   /** 4–254 (0–3 are Lighter's apps; 157 is also reserved on Robinhood Chain) */
@@ -1093,11 +1095,11 @@ export class LighterClient {
       if (!(e instanceof LighterApiError) || e.numericCode !== LIGHTER_ERROR.API_KEY_NOT_FOUND) throw e;
     }
     const key = keys.find((k) => k.api_key_index === signer.apiKeyIndex);
-    // all zeros = never registered / revoked Schnorr slot; 02‖0…0 = revoked ECDSA slot
-    if (!key || /^0*$/.test(key.public_key) || /^020{64}$/.test(key.public_key)) {
+    if (!key || lighterApiKeySlotEmpty(key.public_key)) {
       throw new Error(`Lighter API key index ${signer.apiKeyIndex} is not registered on account ${signer.accountIndex}`);
     }
-    if (key.public_key.toLowerCase() !== signer.publicKey.toLowerCase()) {
+    // an ECDSA key is listed by its address (keccak256("LIGHTER_L2_ECDSA_V1" ‖ x ‖ y)[12:]), not by its public key
+    if (!lighterApiKeyMatches(key.public_key, signer.publicKey)) {
       throw new Error(`Lighter private key does not match API key index ${signer.apiKeyIndex} on account ${signer.accountIndex}`);
     }
     return key;

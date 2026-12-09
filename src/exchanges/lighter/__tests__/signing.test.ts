@@ -64,7 +64,7 @@ const MAINNET = 304;
 
 const signerFor = (accountIndex: number | string, apiKeyIndex: number) =>
   new LighterSigner({
-    privateKey: generateLighterApiKey().privateKey,
+    privateKey: generateLighterApiKey('schnorr').privateKey,
     chainId: MAINNET,
     accountIndex,
     apiKeyIndex,
@@ -190,7 +190,7 @@ describe('lighter.signing — on-chain transactions', () => {
 });
 
 describe('lighter.signing — signer behaviour', () => {
-  const key = generateLighterApiKey();
+  const key = generateLighterApiKey('schnorr');
   const signer = new LighterSigner({
     privateKey: key.privateKey,
     chainId: MAINNET,

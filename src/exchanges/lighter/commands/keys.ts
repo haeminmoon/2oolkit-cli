@@ -14,6 +14,14 @@ async function currentPublicKey(c: ReturnType<typeof walletClient>, index: numbe
   return keys.find((k) => k.api_key_index === index)?.public_key;
 }
 
+/** Lighter on Robinhood Chain (`rh`, `rh-testnet`) supports Schnorr keys only (docs: ecdsa-api-keys, "Lighter Core only"). */
+const ecdsaRefused = (env: string): boolean => env === 'rh' || env === 'rh-testnet';
+
+/** The environment of the configured account, for a default that depends on it (an unknown name is checked where it is used). */
+function configuredEnv(): string {
+  return String(resolveCredentials(ID, LIGHTER_CREDENTIALS).env ?? 'mainnet');
+}
+
 export function registerApiKey(cmd: Command): void {
   const apikey = cmd.command('apikey').description('API keys: list, generate, register (L1 signature), restrictions, maker-only, auth and read-only tokens');
 
@@ -30,17 +38,16 @@ export function registerApiKey(cmd: Command): void {
   readCommand(apikey, 'generate', 'Generate a new API key pair locally (nothing is sent; store the private key safely)')
     .option(
       '--type <type>',
-      'schnorr (40-byte key; the only type mainnet accepts today) | ecdsa (secp256k1; testnet, mainnet "coming soon")',
+      'ecdsa (secp256k1, what the Lighter apps make; default) | schnorr (40-byte key, to be retired on Lighter Core; the only type on Robinhood Chain, default there)',
       oneOf(['schnorr', 'ecdsa'] as const, 'type'),
-      'schnorr',
     )
-    .action(action(async (opts) => generateLighterApiKey(opts.type)));
+    .action(action(async (opts) => generateLighterApiKey(opts.type ?? (ecdsaRefused(configuredEnv()) ? 'schnorr' : 'ecdsa'))));
 
   readCommand(apikey, 'verify', 'Check that the configured private key matches the key registered at the configured index').action(
     action(async () => {
       const c = signerClient();
       const key = await c.verifyApiKey();
-      return { ok: true, account_index: key.account_index, api_key_index: key.api_key_index, public_key: key.public_key, nonce: key.nonce };
+      return { ok: true, account_index: key.account_index, api_key_index: key.api_key_index, key_type: key.key_type, public_key: key.public_key, nonce: key.nonce };
     }),
   );
 
@@ -57,6 +64,12 @@ export function registerApiKey(cmd: Command): void {
         if (!privateKey) throw new ActionableError('pass --private-key (generate one with `lighter apikey generate`)');
         const publicKey = lighterPublicKeyFromPrivateKey(privateKey);
         const keyType = lighterKeyTypeOf(privateKey);
+        if (keyType === 'ecdsa' && ecdsaRefused(c.env)) {
+          throw new ActionableError(
+            'Lighter on Robinhood Chain takes Schnorr API keys only (it rejects ChangeECDSAPubKey)',
+            'make one with `2oolkit lighter apikey generate --type schnorr` and register that',
+          );
+        }
         const req = {
           account_index: opts.account ?? String(c.requireAccountIndex()),
           api_key_index: opts.index,
@@ -65,10 +78,7 @@ export function registerApiKey(cmd: Command): void {
           public_key: publicKey,
           l1_address: c.l1Address,
         };
-        const note =
-          keyType === 'ecdsa' && c.env === 'mainnet'
-            ? 'ECDSA keys are testnet-only per the docs ("mainnet accepts only Schnorr keys" until support ships); replaces any key at this index'
-            : 'replaces any key at this index; the L1 wallet signs "Register Lighter Account"';
+        const note = 'replaces any key at this index; the L1 wallet signs "Register Lighter Account"';
         if (!confirm(opts, 'apikey.register', req, note)) return;
         return c.registerApiKey({ privateKey, apiKeyIndex: opts.index, accountIndex: opts.account });
       }),

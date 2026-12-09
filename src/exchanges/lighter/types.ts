@@ -82,7 +82,7 @@ export const LIGHTER_TX_TYPE = {
   BINARY_OPTIONS_CREATE_MARKET: 49,
   BINARY_OPTIONS_SETTLE_MARKET: 50,
   BINARY_OPTIONS_UPDATE_MARKET: 52,
-  /** registers a secp256k1 ECDSA API key (testnet now; mainnet "coming soon" per docs) */
+  /** registers a secp256k1 ECDSA API key (Lighter Core; Robinhood Chain rejects it) */
   CHANGE_ECDSA_PUB_KEY: 54,
 } as const;
 
@@ -600,7 +600,10 @@ export interface LighterApiKey {
   nonce: number;
   /** 0 = Schnorr, 1 = ECDSA */
   key_type?: number;
-  /** hex without 0x: 80 chars (Schnorr; all zeros = not registered) or 66 chars (ECDSA; 02‖0…0 = revoked) */
+  /**
+   * Schnorr: the key, 80 hex chars (all zeros = not registered). ECDSA: since 2026-12-08 the key's address
+   * `0x` + 40 hex, EIP-55 (`lighterEcdsaKeyAddress`); 02‖0…0 = revoked. Compare with `lighterApiKeyMatches`.
+   */
   public_key: string;
   [k: string]: unknown;
 }

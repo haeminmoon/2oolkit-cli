@@ -147,6 +147,30 @@ describe('CLI dry runs (no credentials, nothing sent)', () => {
     expect(sent).toEqual([]);
   });
 
+  it('apikey generate makes an ECDSA key, a Schnorr key on Robinhood Chain; register refuses an ECDSA key there', async () => {
+    expect((await run('apikey', 'generate', '--json')).keyType).toBe('ecdsa');
+    out.length = 0;
+    expect((await run('apikey', 'generate', '--type', 'schnorr', '--json')).keyType).toBe('schnorr');
+    out.length = 0;
+    vi.stubEnv('LIGHTER_ENV', 'rh');
+    expect((await run('apikey', 'generate', '--json')).keyType).toBe('schnorr');
+    out.length = 0;
+    vi.stubEnv('LIGHTER_ETH_PRIVATE_KEY', '0x' + '4c'.repeat(32)); // made-up wallet key, as in client.test.ts
+    vi.stubEnv('LIGHTER_ACCOUNT_INDEX', '99');
+    const errors: string[] = [];
+    vi.spyOn(console, 'error').mockImplementation((...a: unknown[]) => void errors.push(a.join(' ')));
+    const program = new Command('2oolkit').exitOverride();
+    registerLighterCommands(program.command('lighter'));
+    try {
+      await program.parseAsync(['node', '2oolkit', 'lighter', 'apikey', 'register', '--index', '5', '--private-key', generateLighterApiKey('ecdsa').privateKey]);
+      expect(errors.join('\n')).toMatch(/Robinhood Chain takes Schnorr API keys only/);
+      expect(out).toEqual([]);
+      expect(sent).toEqual([]);
+    } finally {
+      process.exitCode = 0;
+    }
+  });
+
   it('schedule-cancel and raw POST are dry runs too', async () => {
     const s = await run('order', 'schedule-cancel', '--in', '10m', '--json');
     expect(s.request.timeInForce).toBe('scheduled');

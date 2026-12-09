@@ -5,7 +5,7 @@ export const LIGHTER_CREDENTIALS: CredentialSpec[] = [
     key: 'apiPrivateKey',
     env: 'LIGHTER_API_PRIVATE_KEY',
     description:
-      'API private key — 80 hex chars (Schnorr) or 64 hex chars (secp256k1 ECDSA key; testnet now, mainnet per docs "coming soon"). Not the Ethereum wallet key — signs transactions and auth tokens',
+      'API private key — 64 hex chars (secp256k1 ECDSA, what the Lighter app makes) or 80 hex chars (Schnorr, older keys). Not the Ethereum wallet key — signs transactions and auth tokens',
     secret: true,
     required: true,
   },
