@@ -132,12 +132,15 @@ const dir = ${here};
 fs.writeFileSync(path.join(dir, 'seen-env.json'), JSON.stringify(process.env));
 let settings = '';
 try { settings = fs.readFileSync(path.join(dir, 'setting.env'), 'utf8'); } catch {}
-console.log('started ' + process.env.TRADING_TYPE + ' on port ' + process.env.PORT + ' auto-update ' + process.env.AUTO_UPDATE);
-for (const line of settings.split('\\n')) if (line && !line.startsWith('#')) console.log('setting ' + line);
+// written at once, in order: on Windows a pipe is written later by Node, and a program that ends right away can leave
+// its last lines out of order (or out)
+const say = (fd, text) => fs.writeSync(fd, text + '\\n');
+say(1, 'started ' + process.env.TRADING_TYPE + ' on port ' + process.env.PORT + ' auto-update ' + process.env.AUTO_UPDATE);
+for (const line of settings.split('\\n')) if (line && !line.startsWith('#')) say(1, 'setting ' + line);
 // a careless program that prints what it holds: the launcher's log reader must mask it
-for (const [k, v] of Object.entries(process.env)) if (/SECRET|API_KEY|PASSPHRASE/.test(k)) console.log('debug ' + k + '=' + v);
+for (const [k, v] of Object.entries(process.env)) if (/SECRET|API_KEY|PASSPHRASE/.test(k)) say(1, 'debug ' + k + '=' + v);
 const exit = settings.match(/^EXIT_CODE=(\\d+)$/m);
-if (exit) { console.error('rejected setting'); process.exit(Number(exit[1])); }
+if (exit) { say(2, 'rejected setting'); process.exit(Number(exit[1])); }
 if (/^IGNORE_TERM=true$/m.test(settings)) process.on('SIGTERM', () => console.log('still here'));
 setInterval(() => {}, 1000);
 }

@@ -644,8 +644,8 @@ describe.skipIf(!enabled)('bot page in headless Chrome', () => {
       await evaluate(`(function () { var m = document.getElementById('s-TRADING_MARGIN'); m.focus(); m.dispatchEvent(new Event('blur')); })()`);
       expect(await field('TRADING_MARGIN')).toEqual(['20000', '', 'Out of the allowed range (> 0 and <= 10000).']);
       // a list of two stored with an empty place shows its two numbers, and the save says what is wrong with it
-      await evaluate(`(function () { document.getElementById('paste').open = true; document.getElementById('paste-text').value = ${JSON.stringify('TRADING_TYPE=DEMO_MULTI\nRSI_RANGE=[30,70,]\n')}; document.getElementById('paste-apply').click(); })()`);
-      await waitFor(`document.querySelectorAll('[data-setting=RSI_RANGE] input')[1] && document.querySelectorAll('[data-setting=RSI_RANGE] input')[1].value === '70'`, 'the pasted pair');
+      await evaluate(`(function () { document.getElementById('paste').open = true; document.getElementById('paste-note').textContent = ''; document.getElementById('paste-text').value = ${JSON.stringify('TRADING_TYPE=DEMO_MULTI\nRSI_RANGE=[30,70,]\n')}; document.getElementById('paste-apply').click(); })()`);
+      await waitFor(`/^Filled in/.test(document.getElementById('paste-note').textContent)`, 'the pasted pair'); // the high box showed 70 already: wait for the paste itself
       await evaluate(`document.getElementById('save').click()`);
       expect(await problems()).toContainEqual('RSI_RANGE: It is stored as [30,70,], which is not 2 values: type the numbers again.');
       await evaluate(`document.getElementById('cancel').click()`);
