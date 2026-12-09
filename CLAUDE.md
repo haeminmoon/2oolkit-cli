@@ -245,7 +245,9 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
 - A key that looks miscopied or mistyped is said under its field and never changed (`slipOf`): Korean letters (the
   keyboard was set to Korean), quotes around it, a `NAME=` in front, a space inside (not in a passphrase or a phrase
   of words), the same value as another field. What is sent is what was typed. A new account's name is written in the
-  form it must have (lowercase, a space as `-`) when the field is left, and the page says so.
+  form it must have (lowercase, a space as `-`) when the field is left, and the page says so — or says at once that it
+  still cannot be a name. A required field is marked by the style sheet (`label.req`), so its label's text stays the
+  setting's name.
 
 ### Bots (`src/bot/`, `commands/bot.ts`)
 - The strategies are not in this repository. They are in the bot runtime: one executable per platform that contains

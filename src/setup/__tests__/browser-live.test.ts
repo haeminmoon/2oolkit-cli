@@ -311,6 +311,11 @@ describe.skipIf(!enabled)('key registration page in headless Chrome', () => {
     // the name of a new account is written the way it has to be, and the page says so
     await evaluate(`(function () { ${SET} set('new-profile', 'Sub 2'); document.getElementById('new-profile').dispatchEvent(new Event('blur')); })()`);
     expect(await evaluate(`[document.getElementById('new-profile').value, document.getElementById('new-profile-note').textContent]`)).toEqual(['sub-2', 'Written as sub-2: lowercase letters, digits, - and _.']);
+    // a name that still cannot be one is said when the field is left, not only at the save
+    await evaluate(`(function () { ${SET} set('new-profile', '\ubd80\uacc4\uc815'); document.getElementById('new-profile').dispatchEvent(new Event('blur')); })()`);
+    expect(await evaluate(`[document.getElementById('new-profile-note').classList.contains('err'), document.getElementById('new-profile-note').textContent.slice(0, 27)]`)).toEqual([true, 'An account name starts with']);
+    // the required fields are marked (by the style sheet: the label's text stays the setting's name)
+    expect(await evaluate(`Array.prototype.map.call(document.querySelectorAll('#fields label.req'), function (l) { return l.textContent; })`)).toEqual(['API Key', 'Secret Key', 'Passphrase']);
     await evaluate(`document.getElementById('cancel').click()`);
     expect(await editor()).toBe('closed');
     expect(listProfiles().map((p) => `${p.exchange}:${p.profile}`).sort()).toEqual(['okx:default', 'okx:sub1']);
@@ -437,7 +442,7 @@ describe.skipIf(!enabled)('key registration page in headless Chrome', () => {
     expect(await evaluate(`/[\\uac00-\\ud7a3]/.test(document.documentElement.outerHTML)`)).toBe(false);
     await evaluate(`document.getElementById('finish').click()`);
     await waitFor(`!document.getElementById('final').classList.contains('hidden')`, 'the closing message');
-    expect(await evaluate(`[document.getElementById('final').textContent, document.getElementById('app').classList.contains('hidden')]`)).toEqual(['Done. You can close this window.', true]);
+    expect(await evaluate(`[document.getElementById('final').textContent, document.getElementById('app').classList.contains('hidden'), document.getElementById('safe').classList.contains('hidden')]`)).toEqual(['Done. You can close this window.', true, true]);
     expect((await session.done).reason).toBe('finished');
     expect(await evaluate(`sessionStorage.getItem('2oolkit-setup')`)).toBe(null);
   });

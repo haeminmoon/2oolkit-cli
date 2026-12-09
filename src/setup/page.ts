@@ -42,6 +42,8 @@ button:focus-visible, summary:focus-visible, a:focus-visible { outline:2px solid
 .field { margin-top:14px; }
 .field .state { font-size:12px; margin-top:5px; color:var(--muted); overflow-wrap:anywhere; }
 .field .state:empty { display:none; }
+.field .state.err { color:var(--bad); font-weight:600; }
+label.req::after { content:' *'; color:var(--signal-strong); }
 .field .warn { font-size:12.5px; font-weight:600; margin-top:5px; color:var(--warn); overflow-wrap:anywhere; }
 .field .warn::before { content:'! '; font-weight:800; }
 .field .warn:empty { display:none; }
@@ -115,7 +117,7 @@ summary { cursor:pointer; color:var(--muted); }
 <main>
   <p class="brand" aria-hidden="true"><b>2</b>oolkit</p>
   <h1 id="title">2oolkit</h1>
-  <div class="safe"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><rect x="5" y="11" width="14" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/></svg><p class="lead" id="lead"></p></div>
+  <div class="safe hidden" id="safe"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><rect x="5" y="11" width="14" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/></svg><p class="lead" id="lead"></p></div>
   <div id="app" class="hidden">
     <div class="card">
       <div>
@@ -256,6 +258,7 @@ summary { cursor:pointer; color:var(--muted); }
     try { sessionStorage.removeItem('2oolkit-setup'); } catch (e) { /* nothing to clear */ }
     $('app').classList.add('hidden');
     $('lead').classList.add('hidden');
+    $('safe').classList.add('hidden');
     var box = $('final');
     box.textContent = message;
     box.classList.remove('hidden');
@@ -410,6 +413,7 @@ summary { cursor:pointer; color:var(--muted); }
     var wrap = el('div', 'field');
     var label = el('label', '', labelOf(field.key));
     label.htmlFor = 'f-' + field.key;
+    if (field.required) label.classList.add('req'); // a mark drawn by the style sheet: the label's text stays the setting's name
     // what the setting is in the program's own words, for whoever wants it: on hover, not on the page
     label.title = field.key + (field.description ? ' — ' + field.description : '');
     wrap.appendChild(label);
@@ -751,6 +755,7 @@ summary { cursor:pointer; color:var(--muted); }
   api('/api/state').then(function (data) {
     state = data;
     $('lead').textContent = t(data.store.backend === 'keychain' ? 'lead_keychain' : data.store.backend === 'dpapi' ? 'lead_dpapi' : 'lead_file');
+    $('safe').classList.remove('hidden');
     // Which file, for whoever wants to know: on hover, not in the sentence.
     if (data.store.backend === 'file' && data.store.path) $('lead').title = data.store.path;
     $('l-exchange').textContent = t('exchange');
@@ -772,13 +777,17 @@ summary { cursor:pointer; color:var(--muted); }
       choose(NEW);
     });
     // an account name is lowercase letters, digits, - and _: "Sub 1" is written as sub-1, and the page says so
-    $('new-profile').addEventListener('input', function () { $('new-profile-note').textContent = ''; });
+    $('new-profile').addEventListener('input', function () { $('new-profile-note').textContent = ''; $('new-profile-note').classList.remove('err'); });
     $('new-profile').addEventListener('blur', function () {
       var input = $('new-profile');
+      var note = $('new-profile-note');
       var v = input.value.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, '-');
-      if (v === input.value) return;
+      var fixed = v !== input.value;
       input.value = v;
-      $('new-profile-note').textContent = v ? t('name_fixed', { v: v }) : '';
+      // still not a name it can be: said now, not only at the save
+      var bad = v !== '' && !NAME.test(v);
+      note.classList.toggle('err', bad);
+      note.textContent = bad ? t('bad_account_name') : fixed && v ? t('name_fixed', { v: v }) : '';
     });
     $('save').addEventListener('click', save);
     $('cancel').addEventListener('click', function () { choose(null); });
