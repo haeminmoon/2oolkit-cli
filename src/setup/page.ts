@@ -1,6 +1,6 @@
 /**
  * The key registration page: one self-contained document (no external script, style, font or image), served only by
- * the local session server. Text is Korean or English by browser language.
+ * the local session server. Text is in English only, whatever the browser's language.
  *
  * The session token arrives in the URL fragment, which is never sent to a server or in a Referer header; the script
  * moves it to sessionStorage and clears the address bar, then sends it as an Authorization header. Stored secrets are
@@ -18,82 +18,104 @@ const PAGE = String.raw`<!doctype html>
 <meta name="robots" content="noindex">
 <title>2oolkit</title>
 <style nonce="__NONCE__">
-:root { --bg:#f5f6f8; --card:#fff; --text:#16181d; --muted:#667085; --line:#d9dde4; --accent:#2457d6; --accent-text:#fff; --ok:#12805c; --warn:#b54708; --bad:#c0302b; --field:#fff; }
+:root { --bg:#f4f6f9; --card:#fff; --sunken:#eef1f6; --text:#14171d; --muted:#5b6474; --line:#d9dee7; --accent:#2457d6; --accent-text:#fff; --accent-soft:#e7eefc; --ring:rgba(36,87,214,.22); --ok:#12805c; --ok-soft:#e2f3ec; --warn:#a94a0a; --warn-soft:#fcefe2; --bad:#c0302b; --bad-soft:#fbe9e8; --field:#fff; --shadow:0 1px 2px rgba(16,24,40,.05), 0 18px 40px -28px rgba(16,24,40,.35); --mono:ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; }
 @media (prefers-color-scheme: dark) {
-  :root { --bg:#111317; --card:#1a1d23; --text:#eceef2; --muted:#98a2b3; --line:#343a46; --accent:#5b8cff; --accent-text:#0b1020; --ok:#4cc9a0; --warn:#f0a35a; --bad:#ff7a73; --field:#12151a; }
+  :root { --bg:#0f1115; --card:#171a20; --sunken:#13161b; --text:#eceef2; --muted:#98a2b3; --line:#2b313c; --accent:#5b8cff; --accent-text:#0b1020; --accent-soft:#1a2340; --ring:rgba(91,140,255,.3); --ok:#4cc9a0; --ok-soft:#10261d; --warn:#f0a35a; --warn-soft:#2b1d0f; --bad:#ff7a73; --bad-soft:#2d1514; --field:#12151a; --shadow:0 1px 2px rgba(0,0,0,.3), 0 18px 40px -28px rgba(0,0,0,.8); }
 }
 * { box-sizing: border-box; }
-body { margin:0; padding:24px 16px 48px; background:var(--bg); color:var(--text); font:15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
-main { max-width:600px; margin:0 auto; }
-h1 { font-size:22px; margin:0 0 6px; }
-.lead { color:var(--muted); margin:0 0 20px; }
-.card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px; margin-bottom:16px; }
+body { margin:0; padding:28px 16px 56px; background:var(--bg); color:var(--text); font:15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing:antialiased; }
+main { max-width:620px; margin:0 auto; }
+.brand { margin:0 0 18px; font:650 17px/1 var(--mono); letter-spacing:-.02em; }
+.brand b { color:var(--accent); font-weight:650; }
+h1 { font-size:26px; line-height:1.15; letter-spacing:-.025em; font-weight:720; margin:0 0 12px; }
+.safe { display:flex; gap:10px; align-items:flex-start; margin:0 0 20px; padding:11px 14px; border-radius:12px; background:var(--ok-soft); color:var(--ok); }
+.safe svg { flex:0 0 auto; margin-top:2px; }
+.lead { margin:0; color:var(--text); font-size:14px; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px; margin-bottom:16px; box-shadow:var(--shadow); }
 .row { display:flex; gap:12px; flex-wrap:wrap; }
 .row > div { flex:1 1 200px; min-width:0; }
-label { display:block; font-weight:600; margin-bottom:4px; }
-select, input[type=text], input[type=password] { width:100%; padding:9px 10px; border:1px solid var(--line); border-radius:8px; background:var(--field); color:var(--text); font:inherit; }
-select:focus, input:focus, button:focus-visible, summary:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
-.field { margin-top:12px; }
-.field .state { font-size:13px; margin-top:4px; color:var(--muted); overflow-wrap:anywhere; }
+label { display:block; font-weight:600; font-size:14px; margin-bottom:5px; }
+select, input[type=text], input[type=password] { width:100%; padding:9px 11px; border:1px solid var(--line); border-radius:9px; background:var(--field); color:var(--text); font:inherit; transition:border-color .12s, box-shadow .12s; }
+#fields input { font-family:var(--mono); font-size:14px; }
+select:focus, input:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px var(--ring); }
+button:focus-visible, summary:focus-visible, a:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.field { margin-top:14px; }
+.field .state { font-size:12.5px; margin-top:5px; color:var(--muted); overflow-wrap:anywhere; }
 .field .state:empty { display:none; }
-input::placeholder { color:var(--muted); opacity:.8; }
-.badge { display:inline-block; font-size:11px; font-weight:600; padding:1px 7px; border-radius:999px; border:1px solid var(--line); color:var(--muted); margin-left:6px; vertical-align:middle; }
-.head { display:flex; justify-content:space-between; align-items:baseline; gap:12px; margin-bottom:4px; }
+.field .warn { font-size:12.5px; margin-top:5px; color:var(--warn); overflow-wrap:anywhere; }
+.field .warn:empty { display:none; }
+.field.has-warn input { border-color:var(--warn); }
+input::placeholder { color:var(--muted); opacity:.75; }
+.badge { display:inline-block; font-size:11px; font-weight:650; padding:1px 8px; border-radius:999px; background:var(--sunken); color:var(--muted); margin-left:6px; vertical-align:middle; }
+.head { display:flex; justify-content:space-between; align-items:baseline; gap:12px; margin-bottom:5px; }
 .head label { margin:0; white-space:nowrap; }
 .signup { font-size:13px; color:var(--muted); text-align:right; }
-.signup a { color:var(--accent); }
+.signup a { color:var(--accent); font-weight:600; text-decoration:none; }
+.signup a:hover { text-decoration:underline; }
 .signup .badge { margin-left:4px; }
-.help { border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin:14px 0 0; background:var(--field); font-size:14px; }
+.help { border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin:14px 0 0; background:var(--accent-soft); font-size:14px; }
 .editor.known .help { margin-top:12px; }
-.help summary { cursor:pointer; font-weight:600; color:var(--text); }
+.help summary { cursor:pointer; font-weight:650; color:var(--text); }
 .help ol { margin:10px 0 12px; padding-left:22px; }
-.help li { margin:3px 0; }
+.help li { margin:4px 0; }
 .help a { color:var(--accent); }
 .help-links { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; }
-.help a.go { display:inline-block; padding:6px 12px; border:1px solid var(--accent); border-radius:8px; text-decoration:none; font-weight:600; }
+.help a.go { display:inline-block; padding:7px 13px; border-radius:9px; background:var(--accent); color:var(--accent-text); text-decoration:none; font-weight:650; }
+.help a.go:hover { filter:brightness(1.08); }
 .help-links .more { margin-left:auto; display:flex; gap:14px; font-size:13px; }
 /* closed, it is one quiet line: the how-to is a click away, not a box in the way */
 .help:not([open]) { border:0; background:none; padding:0; }
-.help:not([open]) summary { font-weight:400; font-size:13px; color:var(--muted); }
-.accounts { margin-top:16px; }
-.accounts-title { font-weight:600; margin-bottom:6px; }
-.acct { display:flex; gap:6px 10px; flex-wrap:wrap; align-items:center; margin:0 0 6px; padding:8px 10px 8px 12px; border:1px solid var(--line); border-radius:8px; }
-.acct.on { border-color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent); }
-.acct .name { font-weight:600; flex:0 0 auto; }
-.acct .id { color:var(--muted); font-size:13px; flex:1 1 auto; min-width:0; overflow-wrap:anywhere; }
-.acct .st { font-size:13px; flex:0 0 auto; }
-.acct .st.ok { color:var(--ok); }
-.acct .st.bad { color:var(--warn); }
-.acct button { flex:0 0 auto; padding:4px 10px; font-size:13px; }
-button.link { border:0; background:none; color:var(--accent); padding:4px 0; }
-.editor.inline, .editor.boxed { border:1px solid var(--accent); border-radius:8px; padding:2px 14px 16px; }
-.editor.inline { margin:-2px 0 10px; }
-.editor.boxed { margin-top:10px; }
+.help:not([open]) summary { font-weight:500; font-size:13px; color:var(--muted); }
+.accounts { margin-top:18px; }
+.accounts-title { font-size:11.5px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); font-weight:650; margin-bottom:8px; }
+.acct { display:flex; gap:6px 8px; flex-wrap:wrap; align-items:center; margin:0 0 8px; padding:10px 10px 10px 14px; border:1px solid var(--line); border-radius:11px; background:var(--card); }
+.acct.on { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
+.acct .name { font-weight:650; flex:0 0 auto; }
+.acct .id { color:var(--muted); font-size:12.5px; font-family:var(--mono); flex:1 1 auto; min-width:0; overflow-wrap:anywhere; }
+.acct .st { display:inline-flex; align-items:center; gap:6px; flex:0 0 auto; font-size:12.5px; font-weight:600; line-height:1.4; border-radius:999px; padding:3px 10px; }
+.acct .st::before { content:''; width:7px; height:7px; border-radius:50%; background:currentColor; }
+.acct .st.ok { color:var(--ok); background:var(--ok-soft); }
+.acct .st.bad { color:var(--warn); background:var(--warn-soft); }
+.acct .acts { display:flex; gap:6px; flex:0 0 auto; margin-left:auto; }
+.acct button { flex:0 0 auto; padding:5px 11px; font-size:13px; }
+.acct button.danger { border-color:transparent; }
+button { font:inherit; font-weight:550; padding:8px 15px; border-radius:9px; border:1px solid var(--line); background:var(--card); color:var(--text); cursor:pointer; transition:background .12s, border-color .12s; }
+button:hover:not(:disabled) { background:var(--sunken); }
+button.primary { background:var(--accent); border-color:var(--accent); color:var(--accent-text); font-weight:650; }
+button.primary:hover:not(:disabled) { background:var(--accent); filter:brightness(1.08); }
+button.danger { color:var(--bad); }
+button.danger:hover:not(:disabled) { background:var(--bad-soft); }
+button.link { border:0; background:none; color:var(--accent); padding:4px 0; font-weight:600; }
+button.link:hover:not(:disabled) { background:none; text-decoration:underline; }
+button:disabled { opacity:.5; cursor:default; }
+.editor.inline, .editor.boxed { border:1px solid var(--accent); border-radius:12px; padding:4px 16px 16px; background:var(--card); }
+.editor.inline { margin:-4px 0 12px; }
+.editor.boxed { margin-top:12px; }
 /* the picture of a stored value reads like a value, not like a hint */
 input.stored::placeholder { color:var(--text); opacity:1; }
-input.locked { background:transparent; color:var(--muted); }
+input.locked { background:var(--sunken); color:var(--muted); }
 .form-title { font-size:16px; margin:20px 0 0; }
 details { margin-top:18px; }
 summary { cursor:pointer; color:var(--muted); }
-.actions { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:16px; }
-button { font:inherit; padding:9px 16px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--text); cursor:pointer; }
-button.primary { background:var(--accent); border-color:var(--accent); color:var(--accent-text); font-weight:600; }
-button.danger { color:var(--bad); }
-button:disabled { opacity:.55; cursor:default; }
+.actions { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:18px; }
 .spacer { flex:1; }
 .msg { margin-top:14px; font-size:14px; overflow-wrap:anywhere; }
 .msg.ok { color:var(--ok); }
 .msg.bad { color:var(--bad); }
 .msg p { margin:0 0 4px; }
+.msg p.ok { color:var(--ok); }
+.msg p.bad { color:var(--bad); }
 .foot { color:var(--muted); font-size:13px; text-align:center; }
 .hidden { display:none !important; }
 .final { text-align:center; padding:36px 20px; }
+@media (max-width:520px) { .head { flex-wrap:wrap; } .signup { text-align:left; } .acct .id { flex-basis:100%; order:3; } }
 </style>
 </head>
 <body>
 <main>
+  <p class="brand" aria-hidden="true"><b>2</b>oolkit</p>
   <h1 id="title">2oolkit</h1>
-  <p class="lead" id="lead"></p>
+  <div class="safe"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><rect x="5" y="11" width="14" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/></svg><p class="lead" id="lead"></p></div>
   <div id="app" class="hidden">
     <div class="card">
       <div>
@@ -114,6 +136,7 @@ button:disabled { opacity:.55; cursor:default; }
           <div class="field hidden" id="new-profile-row">
             <label for="new-profile" id="l-new-profile"></label>
             <input type="text" id="new-profile" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32">
+            <div class="state" id="new-profile-note"></div>
           </div>
           <details class="help hidden" id="help">
             <summary id="help-summary"></summary>
@@ -139,7 +162,7 @@ button:disabled { opacity:.55; cursor:default; }
   'use strict';
   // English only: the product speaks one language, whatever the browser's.
   var TEXT = {
-    title: '2oolkit key registration',
+    title: '2oolkit key registration', heading: 'Exchange keys',
     lead_keychain: 'Keys you enter are stored only in the macOS Keychain of this computer. They are never sent to an AI conversation or to any server.',
     lead_dpapi: 'Keys you enter are stored only on this computer, encrypted for the Windows account that is signed in. They are never sent to an AI conversation or to any server.',
     lead_file: 'Keys you enter are stored only on this computer, in a file that only you can read. They are never sent to an AI conversation or to any server.',
@@ -163,6 +186,12 @@ button:disabled { opacity:.55; cursor:default; }
     finish: 'Done', finished: 'Done. You can close this window.',
     expires: 'This page closes in about {n} min.',
     expired: 'This page has expired or was already closed. Ask Claude to "register keys" again, or run 2oolkit setup in a terminal.',
+    warn_korean: 'It has Korean letters, and keys use Latin ones. Was the keyboard set to Korean?',
+    warn_quotes: 'It starts and ends with quotes. If they came with the copy, remove them.',
+    warn_assign: 'It starts with a name and =. Enter only what comes after the =.',
+    warn_space: 'It has a space inside. Check that nothing else was copied with it.',
+    warn_same: 'Same as {name}. Each field takes its own value.',
+    name_fixed: 'Written as {v}: lowercase letters, digits, - and _.',
     error: 'Something went wrong: {message}'
   };
   function t(key, vars) {
@@ -336,12 +365,14 @@ button:disabled { opacity:.55; cursor:default; }
       edit.setAttribute('data-act', 'edit');
       edit.setAttribute('aria-expanded', selected === p.name ? 'true' : 'false');
       edit.addEventListener('click', function () { choose(selected === p.name ? null : p.name); });
-      row.appendChild(edit);
+      var acts = el('span', 'acts');
+      acts.appendChild(edit);
+      row.appendChild(acts);
       var del = el('button', 'danger', t('delete_account'));
       del.type = 'button';
       del.setAttribute('data-act', 'delete');
       del.addEventListener('click', function () { removeAccount(x.id, p.name); });
-      row.appendChild(del);
+      acts.appendChild(del);
       list.appendChild(row);
       if (selected === p.name) open = row;
     });
@@ -407,6 +438,9 @@ button:disabled { opacity:.55; cursor:default; }
     wrap.appendChild(input);
     var note = el('div', 'state');
     wrap.appendChild(note);
+    var warn = el('div', 'warn');
+    warn.setAttribute('role', 'status');
+    wrap.appendChild(warn);
     // an environment, a host, a builder or referral setting: shown as it is, changed in a terminal only
     if (field.locked) {
       input.readOnly = true;
@@ -426,7 +460,12 @@ button:disabled { opacity:.55; cursor:default; }
       }
       // a line under the input only where there is something to say: what was typed, or that the environment overrides it
       note.textContent = typed || (st && st.source === 'env' ? t('from_env') : '');
+      // what looks like a slip of the copy or of the keyboard is said, never changed: what is sent is what was typed
+      var said = field.kind === 'setting' || !input.value ? '' : slipOf(field, raw[field.key] !== undefined ? raw[field.key].trim() : input.value);
+      warn.textContent = said;
+      wrap.classList.toggle('has-warn', !!said);
     }
+    item.refresh = refresh;
     input.addEventListener('focus', function () { picture_on(false); });
     input.addEventListener('blur', function () { picture_on(true); });
     input.addEventListener('paste', function (e) {
@@ -438,18 +477,36 @@ button:disabled { opacity:.55; cursor:default; }
         raw[field.key] = text;
         item.entered = true;
         input.value = text.trim().replace(/\s+/g, ' ');
-        refresh();
+        refreshAll();
       }
     });
     input.addEventListener('input', function () {
       delete raw[field.key];
       item.entered = true;
-      refresh();
+      refreshAll();
     });
     refresh();
     inputs[field.key] = item;
     return wrap;
   }
+
+  // A key that looks miscopied or mistyped: Korean letters (the keyboard was set to Korean), quotes around it, a
+  // NAME= in front, a space inside (not in a passphrase or a phrase of words), or the same value as another field.
+  function slipOf(field, value) {
+    var v = value.trim();
+    if (/[\u1100-\u11FF\u3131-\u318E\uAC00-\uD7A3]/.test(v)) return t('warn_korean');
+    if (/^(["']).+\1$/.test(v)) return t('warn_quotes');
+    if (/^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+\s*=\s*\S/.test(v)) return t('warn_assign');
+    if (!/phrase|password|mnemonic|seed|words/i.test(field.key) && raw[field.key] === undefined && /\S\s+\S/.test(v)) return t('warn_space');
+    var same = Object.keys(inputs).filter(function (key) {
+      var other = inputs[key];
+      if (key === field.key || other.field.kind === 'setting' || !other.entered) return false;
+      var w = raw[key] !== undefined ? raw[key].trim() : other.input.value.trim();
+      return w.length >= 8 && w === v;
+    })[0];
+    return same ? t('warn_same', { name: labelOf(same) }) : '';
+  }
+  function refreshAll() { Object.keys(inputs).forEach(function (key) { if (inputs[key].refresh) inputs[key].refresh(); }); }
 
   function setLink(a, address, text) {
     if (address && /^https:\/\//.test(address)) {
@@ -687,7 +744,7 @@ button:disabled { opacity:.55; cursor:default; }
     $('foot').textContent = t('expires', { n: Math.max(1, Math.round(left / 60000)) });
   }
 
-  $('title').textContent = t('title');
+  $('title').textContent = t('heading');
   document.title = t('title');
   if (!token) { final(t('expired')); return; }
 
@@ -711,7 +768,17 @@ button:disabled { opacity:.55; cursor:default; }
     });
     $('add-account').addEventListener('click', function () {
       $('new-profile').value = '';
+      $('new-profile-note').textContent = '';
       choose(NEW);
+    });
+    // an account name is lowercase letters, digits, - and _: "Sub 1" is written as sub-1, and the page says so
+    $('new-profile').addEventListener('input', function () { $('new-profile-note').textContent = ''; });
+    $('new-profile').addEventListener('blur', function () {
+      var input = $('new-profile');
+      var v = input.value.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, '-');
+      if (v === input.value) return;
+      input.value = v;
+      $('new-profile-note').textContent = v ? t('name_fixed', { v: v }) : '';
     });
     $('save').addEventListener('click', save);
     $('cancel').addEventListener('click', function () { choose(null); });

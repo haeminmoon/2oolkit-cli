@@ -2,7 +2,7 @@
  * The bot page: one self-contained document, served only by the local session server (`setup/session.ts`, kind
  * `bots`) under the same rules as the key registration page — token in the URL fragment and then in an
  * Authorization header, a nonce Content-Security-Policy, nothing loaded from outside, text put in with
- * `textContent`. Text is Korean or English by browser language.
+ * `textContent`. Text is in English only, whatever the browser's language.
  *
  * It lists the bots of this computer; makes and changes one — what the person calls it, its strategy, the account
  * of each exchange it trades on, and its settings; and shows one at work: whether it runs, what it printed (keys
@@ -26,46 +26,58 @@ const PAGE = String.raw`<!doctype html>
 <meta name="robots" content="noindex">
 <title>2oolkit</title>
 <style nonce="__NONCE__">
-:root { --bg:#f5f6f8; --card:#fff; --text:#16181d; --muted:#667085; --line:#d9dde4; --accent:#2457d6; --accent-text:#fff; --ok:#12805c; --warn:#b54708; --bad:#c0302b; --field:#fff; --soft:#eef2fb; }
+:root { --bg:#f4f6f9; --card:#fff; --sunken:#eef1f6; --text:#14171d; --muted:#5b6474; --line:#d9dee7; --line-soft:#e7eaf0; --accent:#2457d6; --accent-text:#fff; --accent-soft:#e7eefc; --ring:rgba(36,87,214,.22); --ok:#12805c; --ok-soft:#e2f3ec; --warn:#a94a0a; --warn-soft:#fcefe2; --bad:#c0302b; --bad-soft:#fbe9e8; --field:#fff; --term:#0f1217; --term-ink:#dde3ec; --term-dim:#8a95a8; --term-line:#272d38; --shadow:0 1px 2px rgba(16,24,40,.05), 0 18px 40px -28px rgba(16,24,40,.35); --mono:ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; }
 @media (prefers-color-scheme: dark) {
-  :root { --bg:#111317; --card:#1a1d23; --text:#eceef2; --muted:#98a2b3; --line:#343a46; --accent:#5b8cff; --accent-text:#0b1020; --ok:#4cc9a0; --warn:#f0a35a; --bad:#ff7a73; --field:#12151a; --soft:#222834; }
+  :root { --bg:#0f1115; --card:#171a20; --sunken:#13161b; --text:#eceef2; --muted:#98a2b3; --line:#2b313c; --line-soft:#232832; --accent:#5b8cff; --accent-text:#0b1020; --accent-soft:#1a2340; --ring:rgba(91,140,255,.3); --ok:#4cc9a0; --ok-soft:#10261d; --warn:#f0a35a; --warn-soft:#2b1d0f; --bad:#ff7a73; --bad-soft:#2d1514; --field:#12151a; --term:#0a0c10; --term-line:#232934; --shadow:0 1px 2px rgba(0,0,0,.3), 0 18px 40px -28px rgba(0,0,0,.8); }
 }
 * { box-sizing: border-box; }
-body { margin:0; padding:24px 16px 48px; background:var(--bg); color:var(--text); font:15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
-main { max-width:640px; margin:0 auto; }
-h1 { font-size:22px; margin:0 0 6px; }
+body { margin:0; padding:28px 16px 56px; background:var(--bg); color:var(--text); font:15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing:antialiased; }
+main { max-width:680px; margin:0 auto; }
+.brand { margin:0 0 18px; font:650 17px/1 var(--mono); letter-spacing:-.02em; }
+.brand b { color:var(--accent); font-weight:650; }
+h1 { font-size:26px; line-height:1.15; letter-spacing:-.025em; font-weight:720; margin:0 0 8px; }
 h2 { font-size:15px; margin:18px 0 6px; }
-.lead { color:var(--muted); margin:0 0 20px; }
-.card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px; margin-bottom:16px; }
+.lead { color:var(--muted); margin:0 0 22px; max-width:62ch; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px; margin-bottom:16px; box-shadow:var(--shadow); }
 label { display:block; font-weight:600; margin-bottom:4px; }
-select, input[type=text], textarea { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--field); color:var(--text); font:inherit; }
-textarea { min-height:110px; font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:13px; }
-select:focus, input:focus, textarea:focus, button:focus-visible, summary:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
-input::placeholder, textarea::placeholder { color:var(--muted); opacity:.8; }
-.title { display:flex; justify-content:space-between; align-items:baseline; gap:12px; font-weight:600; margin-bottom:6px; }
-.title .sub { font-weight:400; font-size:13px; color:var(--muted); }
-.bot { display:flex; gap:6px 10px; flex-wrap:wrap; align-items:center; margin:0 0 6px; padding:8px 10px 8px 12px; border:1px solid var(--line); border-radius:8px; }
-.bot.on { border-color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent); }
-.bot .info { flex:1 1 180px; min-width:0; }
-.bot .name { font-weight:600; overflow-wrap:anywhere; }
-.bot .name .id { font-weight:400; font-size:12px; color:var(--muted); margin-left:8px; font-family:ui-monospace, SFMono-Regular, Menlo, monospace; }
+select, input[type=text], textarea { width:100%; padding:8px 11px; border:1px solid var(--line); border-radius:9px; background:var(--field); color:var(--text); font:inherit; transition:border-color .12s, box-shadow .12s; }
+textarea { min-height:110px; font:13px/1.45 var(--mono); }
+select:focus, input:focus, textarea:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px var(--ring); }
+button:focus-visible, summary:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+input::placeholder, textarea::placeholder { color:var(--muted); opacity:.75; }
+.title { display:flex; justify-content:space-between; align-items:baseline; gap:12px; font-weight:650; font-size:16px; margin-bottom:10px; }
+.title .sub { font-weight:400; font-size:12px; color:var(--muted); font-family:var(--mono); }
+.bot { display:flex; gap:6px 8px; flex-wrap:wrap; align-items:center; margin:0 0 8px; padding:10px 10px 10px 14px; border:1px solid var(--line); border-radius:11px; background:var(--card); }
+.bot.on { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
+.bot .info { flex:1 1 200px; min-width:0; }
+.bot .name { font-weight:650; overflow-wrap:anywhere; }
+.bot .name .id { font-weight:400; font-size:12px; color:var(--muted); margin-left:8px; font-family:var(--mono); white-space:nowrap; }
+.bot .acts { display:flex; gap:6px; flex:0 0 auto; margin-left:auto; }
 .bot .what { color:var(--muted); font-size:13px; overflow-wrap:anywhere; }
-.bot .st { font-size:13px; flex:0 0 auto; color:var(--muted); }
-.bot .st.run { color:var(--ok); }
-.bot button, .line button { flex:0 0 auto; padding:4px 10px; font-size:13px; }
-button { font:inherit; padding:9px 16px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--text); cursor:pointer; }
-button.primary { background:var(--accent); border-color:var(--accent); color:var(--accent-text); font-weight:600; }
+.st { display:inline-flex; align-items:center; gap:6px; flex:0 0 auto; font-size:12.5px; font-weight:600; line-height:1.4; color:var(--muted); background:var(--sunken); border-radius:999px; padding:3px 10px; }
+.st::before { content:''; width:7px; height:7px; border-radius:50%; background:currentColor; opacity:.6; }
+.st.run { color:var(--ok); background:var(--ok-soft); }
+.st.run::before { opacity:1; }
+.st.wait { color:var(--warn); background:var(--warn-soft); }
+button { font:inherit; font-weight:550; padding:8px 15px; border-radius:9px; border:1px solid var(--line); background:var(--card); color:var(--text); cursor:pointer; transition:background .12s, border-color .12s; }
+button:hover:not(:disabled) { background:var(--sunken); }
+button.primary { background:var(--accent); border-color:var(--accent); color:var(--accent-text); font-weight:650; }
+button.primary:hover:not(:disabled) { background:var(--accent); filter:brightness(1.08); }
 button.danger { color:var(--bad); }
-button.link { border:0; background:none; color:var(--accent); padding:4px 0; }
-button:disabled { opacity:.55; cursor:default; }
-.editor { border:1px solid var(--accent); border-radius:8px; padding:2px 14px 16px; margin:-2px 0 10px; }
-.editor.below { margin-top:10px; }
+button.danger:hover:not(:disabled) { background:var(--bad-soft); }
+button.link { border:0; background:none; color:var(--accent); padding:4px 0; font-weight:600; }
+button.link:hover:not(:disabled) { background:none; text-decoration:underline; }
+button:disabled { opacity:.5; cursor:default; }
+.bot button, .line button { flex:0 0 auto; padding:5px 11px; font-size:13px; }
+.bot button.danger { border-color:transparent; }
+.editor { border:1px solid var(--accent); border-radius:12px; padding:4px 16px 16px; margin:-4px 0 12px; background:var(--card); }
+.editor.below { margin-top:12px; }
 .field { margin-top:12px; }
 .line { display:flex; gap:8px; align-items:center; margin-bottom:6px; }
 .line > * { flex:1 1 0; min-width:0; }
 .line .eq { flex:0 0 auto; color:var(--muted); }
-.line .slot { flex:0 0 auto; font-size:12px; font-weight:600; padding:1px 7px; border:1px solid var(--line); border-radius:999px; color:var(--muted); }
-.line input.key { flex:0 1 42%; font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:13px; }
+.line .slot { flex:0 0 auto; font-size:12px; font-weight:650; padding:1px 8px; border:1px solid var(--line); border-radius:999px; color:var(--muted); background:var(--sunken); }
+.line input.key { flex:0 1 42%; font-family:var(--mono); font-size:13px; }
 .hint { color:var(--muted); font-size:13px; margin:6px 0 0; overflow-wrap:anywhere; }
 details { margin-top:14px; }
 summary { cursor:pointer; color:var(--muted); font-size:13px; }
@@ -82,96 +94,104 @@ details[open] summary { margin-bottom:8px; }
 .foot { color:var(--muted); font-size:13px; text-align:center; }
 .hidden { display:none !important; }
 .final { text-align:center; padding:36px 20px; }
-code { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:13px; }
-h2.sub { font-size:13px; color:var(--muted); font-weight:600; }
-.monitor { border:1px solid var(--accent); border-radius:8px; padding:10px 14px 14px; margin:-2px 0 10px; }
-.mon-head { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
-.mon-head button { padding:6px 16px; }
-.mon-state { font-weight:600; color:var(--muted); }
-.mon-state.run { color:var(--ok); }
-.confirm { border:1px solid var(--line); border-radius:8px; padding:12px 14px; margin-top:10px; background:var(--bg); }
+code { font-family:var(--mono); font-size:13px; }
+h2.sub { font-size:11.5px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); font-weight:650; margin-top:20px; }
+.monitor { border:1px solid var(--accent); border-radius:12px; padding:12px 14px 14px; margin:-4px 0 12px; background:var(--card); }
+.mon-head { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.mon-head button { padding:6px 14px; font-size:13.5px; }
+.confirm { border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin-top:10px; background:var(--sunken); }
 .confirm p { margin:0 0 4px; overflow-wrap:anywhere; font-size:14px; }
-.confirm .q { font-weight:600; font-size:15px; }
+.confirm .q { font-weight:650; font-size:15px; }
 .confirm .warn { color:var(--warn); }
 .confirm .bad { color:var(--bad); }
 .confirm .note { color:var(--muted); }
 .confirm .actions { margin-top:10px; }
 button.danger.solid, #mon-yes.danger { border-color:var(--bad); }
-.log { margin:10px 0 0; padding:10px 12px; max-height:340px; min-height:64px; overflow:auto; background:var(--field); border:1px solid var(--line); border-radius:8px; font:12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space:pre-wrap; overflow-wrap:anywhere; }
-.step { margin-top:18px; }
-.step-title { display:flex; align-items:center; gap:8px; font-size:15px; font-weight:700; margin:0 0 8px; }
+.log { margin:12px 0 0; padding:12px 14px; max-height:340px; min-height:72px; overflow:auto; background:var(--term); color:var(--term-ink); border:1px solid var(--term-line); border-radius:10px; font:12.5px/1.6 var(--mono); white-space:pre-wrap; overflow-wrap:anywhere; }
+.log .ts { color:var(--term-dim); }
+.log:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.step { margin-top:22px; }
+.step-title { display:flex; align-items:center; gap:10px; font-size:15px; font-weight:700; margin:0 0 10px; }
 .step-title .num { display:inline-flex; align-items:center; justify-content:center; width:22px; height:22px; border-radius:50%; background:var(--accent); color:var(--accent-text); font-size:12px; font-weight:700; }
 .note { color:var(--muted); font-size:13px; margin:6px 0 0; }
-.banner { margin:12px 0 0; padding:10px 12px; border-radius:8px; background:var(--soft); color:var(--text); font-size:14px; border:1px solid var(--line); }
+.banner { margin:14px 0 0; padding:10px 12px; border-radius:10px; background:var(--accent-soft); color:var(--text); font-size:14px; border:1px solid var(--line); }
 .acct { margin-bottom:8px; }
 .acct .line { margin-bottom:0; }
 .ex { flex:0 1 34% !important; font-weight:600; overflow-wrap:anywhere; margin:0; }
-details.group { border:1px solid var(--line); border-radius:8px; margin-top:10px; padding:0 12px; }
-details.group > summary { display:flex; align-items:center; gap:8px; padding:10px 0; color:var(--text); font-weight:600; font-size:14px; list-style:none; }
+details.group { margin-top:16px; }
+details.group > summary { display:flex; align-items:center; gap:8px; padding:4px 0 8px; margin:0; color:var(--muted); font-weight:650; font-size:11.5px; letter-spacing:.08em; text-transform:uppercase; list-style:none; }
 details.group > summary::-webkit-details-marker { display:none; }
-details.group > summary::before { content:'▸'; color:var(--muted); font-size:12px; width:12px; }
-details.group[open] > summary::before { content:'▾'; }
-details.group[open] > summary { margin-bottom:0; border-bottom:1px solid var(--line); }
-.g-count { margin-left:auto; font-weight:400; font-size:12px; color:var(--muted); background:var(--bg); border-radius:999px; padding:1px 8px; }
-.g-body { padding-bottom:10px; }
-.set { padding:10px 0 2px; }
-.g-body .set + .set, #setting-fields > .set + .set { border-top:1px dashed var(--line); }
-.set-head { display:flex; gap:10px; align-items:center; }
-.set-name { flex:1 1 auto; min-width:0; margin:0; font:600 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap:anywhere; }
-.set-ctl { flex:0 0 50%; min-width:0; display:flex; justify-content:flex-end; }
+details.group > summary::after { content:'▾'; margin-left:auto; font-size:13px; letter-spacing:0; }
+details.group:not([open]) > summary::after { content:'▸'; }
+.g-count { font-weight:600; font-size:11px; letter-spacing:0; color:var(--muted); background:var(--sunken); border-radius:999px; padding:0 7px; }
+.g-body { padding-bottom:4px; }
+.set { padding:11px 0; border-top:1px solid var(--line-soft); }
+.set-head { display:flex; gap:14px; align-items:center; }
+.set-label { flex:1 1 auto; min-width:0; }
+.set-name { display:block; margin:0; font-weight:600; font-size:14px; overflow-wrap:anywhere; }
+.set-key { display:block; margin-top:1px; font:11.5px/1.4 var(--mono); color:var(--muted); overflow-wrap:anywhere; }
+.set-ctl { flex:0 0 52%; min-width:0; display:flex; justify-content:flex-end; }
 .set-ctl > * { width:100%; }
-.set-ctl.wide { margin-top:6px; }
+.set-ctl.wide { margin-top:8px; }
 .set-ctl > .switch, .set-ctl > .seg { width:auto; }
 .req { color:var(--bad); margin-left:3px; }
-.desc { color:var(--muted); font-size:13px; margin:4px 0 0; overflow-wrap:anywhere; cursor:pointer; border-radius:4px; }
+.desc { color:var(--muted); font-size:13px; margin:5px 0 0; overflow-wrap:anywhere; cursor:pointer; border-radius:4px; }
 .desc:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 .desc.clamp { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
 .desc.clamp.long { -webkit-line-clamp:3; }
 button.link.more { font-size:12px; padding:0; margin:-2px 0 4px; }
-.meta { color:var(--muted); font-size:12px; margin:3px 0 0; overflow-wrap:anywhere; }
-.change { color:var(--warn); font-size:12px; margin:3px 0 0; overflow-wrap:anywhere; }
-.err { color:var(--bad); font-size:13px; margin:3px 0 0; }
+.meta { color:var(--muted); font-size:12px; margin:4px 0 0; overflow-wrap:anywhere; }
+.change { color:var(--warn); font-size:12px; margin:4px 0 0; overflow-wrap:anywhere; }
+.fix { color:var(--accent); font-size:12.5px; margin:5px 0 0; overflow-wrap:anywhere; }
+.fix::before { content:'✓ '; font-weight:700; }
+.fix:empty { display:none; }
+.err { color:var(--bad); font-size:13px; margin:4px 0 0; }
 .err:empty { display:none; }
-.has-error input, .has-error select, .has-error .chips, .has-error .seg { border-color:var(--bad) !important; box-shadow:0 0 0 1px var(--bad); }
-.num { position:relative; display:flex; align-items:center; }
-.num input { flex:1 1 auto; min-width:0; }
-.num .unit, .pair .unit { position:absolute; right:10px; color:var(--muted); font-size:13px; pointer-events:none; }
-.num input:not(:placeholder-shown), .num input { padding-right:56px; }
-.pair { position:relative; display:flex; align-items:center; gap:6px; }
-.pair input { flex:1 1 0; min-width:0; }
-.pair .unit { position:static; }
-.switch { display:inline-flex; align-items:center; gap:8px; cursor:pointer; margin:0; font-weight:400; }
+.has-error select, .has-error .chips, .has-error .seg, .has-error .box, .has-error .line-row input { border-color:var(--bad) !important; box-shadow:0 0 0 1px var(--bad); }
+.box { display:flex; align-items:stretch; width:100%; border:1px solid var(--line); border-radius:9px; background:var(--field); overflow:hidden; transition:border-color .12s, box-shadow .12s; }
+.box:focus-within { border-color:var(--accent); box-shadow:0 0 0 3px var(--ring); }
+.box input[type=text] { flex:1 1 auto; min-width:0; border:0; border-radius:0; background:transparent; box-shadow:none !important; }
+.box input.numeric { font-family:var(--mono); font-size:14px; font-variant-numeric:tabular-nums; }
+.box .unit { display:flex; align-items:center; flex:0 0 auto; padding:0 10px; border-left:1px solid var(--line); background:var(--sunken); color:var(--muted); font-size:12.5px; white-space:nowrap; }
+.pair { display:flex; align-items:center; gap:8px; }
+.pair .box { flex:1 1 0; min-width:0; }
+.pair .eq { flex:0 0 auto; color:var(--muted); }
+.switch { display:inline-flex; align-items:center; gap:10px; cursor:pointer; margin:0; font-weight:500; }
 .switch input { position:absolute; opacity:0; width:1px; height:1px; }
-.switch .track { width:40px; height:22px; border-radius:999px; background:var(--line); position:relative; transition:background .15s; flex:0 0 auto; }
-.switch .track::after { content:''; position:absolute; top:3px; left:3px; width:16px; height:16px; border-radius:50%; background:#fff; transition:left .15s; }
+.switch .track { width:42px; height:24px; border-radius:999px; background:var(--line); position:relative; transition:background .15s; flex:0 0 auto; }
+.switch .track::after { content:''; position:absolute; top:3px; left:3px; width:18px; height:18px; border-radius:50%; background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.25); transition:left .15s; }
 .switch input:checked + .track { background:var(--accent); }
 .switch input:checked + .track::after { left:21px; }
+.switch input:indeterminate + .track::after { left:12px; }
 .switch input:focus-visible + .track { outline:2px solid var(--accent); outline-offset:2px; }
 .sw-text { font-size:13px; color:var(--muted); min-width:24px; }
-.seg { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
-.seg button { border:0; border-radius:0; padding:6px 12px; font-size:13px; background:var(--field); }
+.seg { display:inline-flex; flex-wrap:wrap; border:1px solid var(--line); border-radius:9px; overflow:hidden; background:var(--field); }
+.seg button { border:0; border-radius:0; padding:6px 14px; font-size:13px; font-weight:550; background:transparent; }
 .seg button + button { border-left:1px solid var(--line); }
-.seg button[aria-checked=true] { background:var(--accent); color:var(--accent-text); font-weight:600; }
-.chips { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:6px; border:1px solid var(--line); border-radius:8px; background:var(--field); cursor:text; }
-.chips input { flex:1 1 90px; min-width:80px; border:0 !important; padding:4px; background:transparent; box-shadow:none !important; outline:none; }
-.chip { display:inline-flex; align-items:center; gap:2px; padding:2px 4px 2px 10px; border-radius:999px; background:var(--soft); font:600 13px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.seg button[aria-checked=true], .seg button[aria-checked=true]:hover:not(:disabled) { background:var(--accent); color:var(--accent-text); font-weight:650; }
+.chips { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:6px; border:1px solid var(--line); border-radius:9px; background:var(--field); cursor:text; transition:border-color .12s, box-shadow .12s; }
+.chips:focus-within { border-color:var(--accent); box-shadow:0 0 0 3px var(--ring); }
+.chips input[type=text] { flex:1 1 90px; min-width:80px; border:0; padding:4px; background:transparent; box-shadow:none !important; }
+.chip { display:inline-flex; align-items:center; gap:2px; padding:2px 4px 2px 10px; border:1px solid var(--line); border-radius:999px; background:var(--accent-soft); font:600 12.5px/1.6 var(--mono); }
 .chip button { border:0; background:none; padding:0 6px; font-size:15px; line-height:1; color:var(--muted); }
+.chip button:hover:not(:disabled) { background:none; color:var(--bad); }
 .line.free { display:block; }
 .line-row { display:flex; gap:8px; align-items:center; }
 .line-row > * { flex:1 1 0; min-width:0; }
 .line-row .eq { flex:0 0 auto; color:var(--muted); }
-.line-row input.key { flex:0 1 42%; font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:13px; }
+.line-row input.key { flex:0 1 42%; font-family:var(--mono); font-size:13px; }
 .line-row button { flex:0 0 auto; padding:4px 10px; font-size:13px; }
-.bar { position:sticky; bottom:0; z-index:2; display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:16px -14px -16px; padding:10px 14px; background:var(--card); border-top:1px solid var(--line); border-radius:0 0 8px 8px; }
+.bar { position:sticky; bottom:0; z-index:2; display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:18px -16px -16px; padding:12px 16px; background:var(--card); border-top:1px solid var(--line); border-radius:0 0 12px 12px; box-shadow:0 -10px 20px -18px rgba(16,24,40,.35); }
 .bar-msg { color:var(--bad); font-size:13px; flex:1 1 200px; overflow-wrap:anywhere; }
 .bar-msg:empty { flex:1 1 0; }
 details.paste { margin-top:14px; }
 #add-bot.below { margin-top:4px; }
-@media (max-width:480px) { .set-head { flex-wrap:wrap; gap:6px; } .set-ctl { flex-basis:100%; justify-content:flex-start; } .set-ctl > .switch, .set-ctl > .seg { width:auto; } }
+@media (max-width:520px) { .set-head { flex-wrap:wrap; gap:8px; } .set-ctl { flex-basis:100%; justify-content:flex-start; } .set-ctl > .switch, .set-ctl > .seg { width:auto; } .bot .info { flex-basis:100%; } .bot .acts { margin-left:0; flex-wrap:wrap; } .acct .line { flex-wrap:wrap; } .acct .ex { flex-basis:100% !important; } }
 </style>
 </head>
 <body>
 <main>
+  <p class="brand" aria-hidden="true"><b>2</b>oolkit</p>
   <h1 id="title">2oolkit</h1>
   <p class="lead" id="lead"></p>
   <div id="app" class="hidden">
@@ -246,7 +266,7 @@ details.paste { margin-top:14px; }
   'use strict';
   // English only: the product speaks one language, whatever the browser's.
   var TEXT = {
-    title: '2oolkit bots',
+    title: '2oolkit bots', heading: 'Your bots',
     lead: 'Make a bot, change it, start and stop it, and watch it run. No key appears on this page: choose an account, and the bot uses its keys when it starts.',
     none: 'The bot program is not installed yet. Run 2oolkit bot install --yes in a terminal, or ask your AI tool to install it, then open this page again.',
     bots: 'My bots', runtime: 'bot program {v}', add_bot: '+ New bot',
@@ -269,6 +289,9 @@ details.paste { margin-top:14px; }
     err_required: 'This value is required.', err_number: 'Enter a number.', err_integer: 'Enter a whole number.', err_range: 'Out of the allowed range ({range}).',
     err_choice: 'Choose one of the listed values.', err_bool: 'Must be on or off.', err_count: 'Enter {n} values.', err_item: '"{v}" is not a number.',
     err_symbol: '"{v}" cannot be a symbol (letters and digits).', err_account: 'Choose an account.', err_no_account: 'No {exchange} account is registered. Register its keys first.',
+    fix_left_out: 'Numbers only here: {chars} left out.', fix_whole: 'Whole numbers only here: the point was left out.', fix_read: 'Read as {v}.',
+    fix_min: 'The least it takes is {v}, so it was set to {v}.', fix_max: 'The most it takes is {v}, so it was set to {v}.',
+    fix_korean: 'Typed with the Korean keyboard layout: read as {v}.',
     err_dup: 'This setting is already there.', err_name: 'A setting name is capital letters, digits and underscores.', err_value: 'Enter a value or remove this line.', err_server: 'Check this one.',
     bar_problems: 'Check the marked fields ({n}).',
     paste: 'Paste the setting.env you use', paste_hint: 'Paste the setting.env you already use, keys and all: lines that hold keys are dropped here and never leave this page.',
@@ -298,7 +321,7 @@ details.paste { margin-top:14px; }
     start_cancelled: 'The start of bot {name} was cancelled.',
     started: 'Bot {name} was started.', start_wait: '{name}: a newer bot program is downloaded first; it starts when that is done. Its state changes shortly.', start_failed: 'Bot {name} ended right after starting. See its output below.',
     stopped: 'Bot {name} was stopped. Open orders and positions are as they were: check them at the exchange.',
-    mon_since: '{state} · for {minutes} min', mon_version: 'bot program {v}', mon_empty: 'Nothing printed yet.', mon_withheld: 'The output cannot be shown: {why}',
+    mon_since: '{state} · {time}', time_now: 'just started', time_m: '{m}m', time_hm: '{h}h {m}m', time_dh: '{d}d {h}h', mon_version: 'bot program {v}', mon_empty: 'Nothing printed yet.', mon_withheld: 'The output cannot be shown: {why}',
     expires: 'This page closes in about {n} min. Bots keep running whatever happens to it.',
     expired: 'This page has expired or was already closed. Bots that run keep running. To see them again, ask your AI tool to open the bot page, or run 2oolkit bot setup in a terminal.',
     error: 'Something went wrong: {message}'
@@ -561,6 +584,103 @@ details.paste { margin-top:14px; }
   function looksLikeCoin(info) { return /(^|_)(COIN|COINS|SYMBOL|SYMBOLS|TICKER|TICKERS|BASE)\d*$/.test(info.name); }
   // btc is BTC; kPEPE stays kPEPE — only what is all in small letters is written in capitals
   function symbolCase(v) { return v === v.toLowerCase() ? v.toUpperCase() : v; }
+  // A setting's name in words: GRID_LOWER_PRICE is "Grid lower price", RSI_PERIOD "RSI period". The name itself
+  // stays under it: that is what a setting file and the commands use.
+  var ABBR = { usd: 'USD', usdt: 'USDT', usdc: 'USDC', krw: 'KRW', btc: 'BTC', eth: 'ETH', sol: 'SOL', xrp: 'XRP', rsi: 'RSI', ema: 'EMA', sma: 'SMA', ma: 'MA', atr: 'ATR', macd: 'MACD', vwap: 'VWAP', twap: 'TWAP', dca: 'DCA', tp: 'TP', sl: 'SL', pnl: 'PnL', roi: 'ROI', oi: 'OI', api: 'API', id: 'ID', url: 'URL', ws: 'WS', bb: 'BB', hl: 'HL', bps: 'bps', ms: 'ms' };
+  function humanName(name) {
+    return String(name).split('_').filter(function (w) { return w !== ''; }).map(function (w, i) {
+      var lower = w.toLowerCase();
+      if (ABBR[lower]) return ABBR[lower];
+      if (/\d/.test(w)) return w.toUpperCase();
+      return i === 0 ? lower.charAt(0).toUpperCase() + lower.slice(1) : lower;
+    }).join(' ');
+  }
+  // Letters typed while the keyboard was set to Korean: each Hangul letter stands for the keys that were pressed, so
+  // BTC typed in the Korean layout is three Hangul letters. A symbol or a setting name is never Hangul, so there it
+  // is read as those keys.
+  var CHO = 'rRseEfaqQtTdwWczxvg';
+  var JUNG = ['k', 'o', 'i', 'O', 'j', 'p', 'u', 'P', 'h', 'hk', 'ho', 'hl', 'y', 'n', 'nj', 'np', 'nl', 'b', 'm', 'ml', 'l'];
+  var JONG = ['', 'r', 'R', 'rt', 's', 'sw', 'sg', 'e', 'f', 'fr', 'fa', 'fq', 'ft', 'fx', 'fv', 'fg', 'a', 'q', 'qt', 't', 'T', 'd', 'w', 'c', 'z', 'x', 'v', 'g'];
+  var JAMO = ['r', 'R', 'rt', 's', 'sw', 'sg', 'e', 'E', 'f', 'fr', 'fa', 'fq', 'ft', 'fx', 'fv', 'fg', 'a', 'q', 'Q', 'qt', 't', 'T', 'd', 'w', 'W', 'c', 'z', 'x', 'v', 'g'].concat(JUNG);
+  // syllables, letters as typed, and letters as some systems store them (decomposed)
+  function hasKorean(text) { return /[\u1100-\u11FF\u3131-\u3163\uAC00-\uD7A3]/.test(text); }
+  function fromKorean(text) {
+    var out = '';
+    for (var i = 0; i < text.length; i++) {
+      var c = text.charCodeAt(i);
+      if (c >= 0xAC00 && c <= 0xD7A3) {
+        var n = c - 0xAC00;
+        out += CHO.charAt(Math.floor(n / 588)) + JUNG[Math.floor((n % 588) / 28)] + JONG[n % 28];
+      } else if (c >= 0x3131 && c <= 0x3163) out += JAMO[c - 0x3131];
+      else if (c >= 0x1100 && c <= 0x1112) out += CHO.charAt(c - 0x1100);
+      else if (c >= 0x1161 && c <= 0x1175) out += JUNG[c - 0x1161];
+      else if (c >= 0x11A8 && c <= 0x11C2) out += JONG[c - 0x11A8 + 1];
+      else out += text.charAt(i);
+    }
+    return out;
+  }
+  // What a symbol or a name was meant to be: Hangul as the keys that were pressed, full-width letters as plain ones.
+  function plainLetters(text) {
+    var korean = hasKorean(String(text));
+    return { value: (korean ? fromKorean(String(text)) : String(text)).normalize('NFKC'), korean: korean };
+  }
+  // A number as people write it: 1,000 and a full-width 1000 are 1000, .5 is 0.5, 5. is 5, 007 is 7. Nothing else is guessed
+  // at (1,5 could be 15 or 1.5): null.
+  function readNumber(raw) {
+    var s = String(raw == null ? '' : raw).normalize('NFKC').replace(/[\u2212\u2013\u2014]/g, '-').replace(/\u3002/g, '.').replace(/[\s_]/g, '');
+    if (s.charAt(0) === '+') s = s.slice(1);
+    if (/^-?\d{1,3}(,\d{3})+(\.\d*)?$/.test(s)) s = s.replace(/,/g, '');
+    if (!NUMBER.test(s)) return null;
+    var neg = s.charAt(0) === '-';
+    var body = neg ? s.slice(1) : s;
+    if (body.charAt(0) === '.') body = '0' + body;
+    if (body.charAt(body.length - 1) === '.') body = body.slice(0, -1);
+    body = body.replace(/^0+(?=\d)/, '');
+    return (neg ? '-' : '') + body;
+  }
+  // A number typed with the unit after it (25 USDT, when the field says USDT): the unit is already there.
+  function withoutUnit(text, info) {
+    var s = String(text).normalize('NFKC').trim();
+    var unit = info.unit ? String(info.unit).trim().toLowerCase() : '';
+    if (unit && s.length > unit.length && s.toLowerCase().slice(-unit.length) === unit) s = s.slice(0, -unit.length).trim();
+    return s;
+  }
+  // While a number is typed, what cannot be part of one is left out at once (a letter, a unit, Hangul) and the field
+  // says so. Digits, points, a sign, and commas or spaces stay: the value is read when the field is left.
+  function keepNumberChars(input, say) {
+    var before = input.value;
+    var at = input.selectionStart === null ? before.length : input.selectionStart;
+    var dropped = '';
+    function clean(text) {
+      return Array.from(text).map(function (ch) {
+        var n = ch.normalize('NFKC').replace(/[\u2212\u2013\u2014]/g, '-').replace(/\u3002/g, '.');
+        if (/^[0-9.,\s+-]+$/.test(n)) return n;
+        if (dropped.indexOf(ch) < 0) dropped += ch;
+        return '';
+      }).join('');
+    }
+    var head = clean(before.slice(0, at));
+    var after = head + clean(before.slice(at));
+    if (after === before) return;
+    input.value = after;
+    try { input.setSelectionRange(head.length, head.length); } catch (e) { /* not in focus */ }
+    if (dropped) say(t('fix_left_out', { chars: '"' + dropped + '"' }));
+  }
+  // A number when the field is left: written plainly, and brought inside the allowed range where that range has
+  // edges it includes. What was changed is said under the field.
+  function tidyNumber(info, value) {
+    var n = readNumber(value);
+    if (n === null) return null;
+    if (info.integer && /^-?\d+\.0*$/.test(n)) n = n.replace(/\.0*$/, '');
+    if (info.min !== undefined && !info.minExclusive && NUMBER.test(n) && Number(n) < info.min) return { value: String(info.min), note: t('fix_min', { v: info.min }) };
+    if (info.max !== undefined && !info.maxExclusive && NUMBER.test(n) && Number(n) > info.max) return { value: String(info.max), note: t('fix_max', { v: info.max }) };
+    return { value: n, note: n !== String(value).trim() ? t('fix_read', { v: n }) : '' };
+  }
+  function fixNote(name, text) {
+    var node = document.querySelector('[data-setting="' + name + '"] .fix');
+    if (node) node.textContent = text || '';
+  }
+  function composing(e) { return !!(e && (e.isComposing || e.keyCode === 229)); }
   // The value a setting has on the screen: what was entered, else what the bot program uses when it is left empty.
   function effective(name) {
     var listed = strategyOf(edit.strategy);
@@ -694,24 +814,41 @@ details.paste { margin-top:14px; }
     return input;
   }
   function textWidget(info) {
-    var wrap = el('div', 'num');
+    var wrap = el('div', 'box');
     var input = el('input');
     input.type = 'text';
     input.id = 's-' + info.name;
     input.autocomplete = 'off';
     input.spellcheck = false;
-    if (info.type === 'number') input.setAttribute('inputmode', info.integer ? 'numeric' : 'decimal');
-    var coin = info.type !== 'number' && looksLikeCoin(info);
+    var number = info.type === 'number';
+    if (number) { input.setAttribute('inputmode', 'decimal'); input.className = 'numeric'; }
+    var coin = !number && looksLikeCoin(info);
+    if (coin) input.setAttribute('autocapitalize', 'characters');
     input.value = edit.values[info.name] === undefined ? '' : String(edit.values[info.name]);
     if (info.default !== undefined) input.placeholder = t('default_is', { v: info.default });
-    input.addEventListener('input', function () {
+    function typed(e) {
+      if (composing(e)) return; // a Korean letter being put together: looked at when it is done
+      fixNote(info.name, '');
+      if (number) keepNumberChars(input, function (text) { fixNote(info.name, text); });
       edit.values[info.name] = input.value;
       changed(info);
-    });
-    // said when the person leaves the field, not at every key
+    }
+    input.addEventListener('input', typed);
+    input.addEventListener('compositionend', typed);
+    // read and said when the person leaves the field, not at every key
     input.addEventListener('blur', function () {
       if (!edit) return;
-      if (coin && input.value.trim() !== '' && symbolCase(input.value.trim()) !== input.value) { input.value = symbolCase(input.value.trim()); edit.values[info.name] = input.value; }
+      var now = input.value.trim();
+      if (number && now !== '') {
+        var tidy = tidyNumber(info, now);
+        if (tidy && tidy.value !== input.value) { input.value = tidy.value; edit.values[info.name] = tidy.value; }
+        if (tidy && tidy.note) fixNote(info.name, tidy.note);
+      } else if (coin && now !== '') {
+        var plain = plainLetters(now);
+        var v = symbolCase(plain.value);
+        if (v !== input.value) { input.value = v; edit.values[info.name] = v; }
+        if (plain.korean) fixNote(info.name, t('fix_korean', { v: v }));
+      }
       setError(info.name, problemOf(info, edit.values[info.name]));
     });
     wrap.appendChild(input);
@@ -721,27 +858,47 @@ details.paste { margin-top:14px; }
   function pairWidget(info) {
     var wrap = el('div', 'pair');
     var items = splitList(edit.values[info.name]);
+    function write() {
+      var a = inputs[0].value.trim();
+      var b = inputs[1].value.trim();
+      var both = a + ',' + b;
+      edit.values[info.name] = a === '' && b === '' ? '' : info.list.brackets ? '[' + both + ']' : both;
+      changed(info);
+    }
     var inputs = [0, 1].map(function (i) {
-      var input = el('input');
+      var input = el('input', 'numeric');
       input.type = 'text';
       input.setAttribute('inputmode', 'decimal');
       input.autocomplete = 'off';
       input.value = items[i] || '';
       input.placeholder = t(i === 0 ? 'pair_low' : 'pair_high');
       if (i === 0) input.id = 's-' + info.name;
-      input.addEventListener('input', function () {
-        var a = inputs[0].value.trim();
-        var b = inputs[1].value.trim();
-        var both = a + ',' + b;
-        edit.values[info.name] = a === '' && b === '' ? '' : info.list.brackets ? '[' + both + ']' : both;
-        changed(info);
+      function typed(e) {
+        if (composing(e)) return;
+        fixNote(info.name, '');
+        keepNumberChars(input, function (text) { fixNote(info.name, text); });
+        write();
+      }
+      input.addEventListener('input', typed);
+      input.addEventListener('compositionend', typed);
+      input.addEventListener('blur', function () {
+        if (!edit || input.value.trim() === '') return;
+        var n = readNumber(input.value);
+        if (n === null) return; // said by the check at the save
+        if (info.list.integer && /^-?\d+\.0*$/.test(n)) n = n.replace(/\.0*$/, '');
+        if (n === input.value) return;
+        if (n !== input.value.trim()) fixNote(info.name, t('fix_read', { v: n }));
+        input.value = n;
+        write();
       });
+      var box = el('div', 'box');
+      box.appendChild(input);
+      if (info.unit) box.appendChild(el('span', 'unit', unitText(info.unit)));
       return input;
     });
-    wrap.appendChild(inputs[0]);
+    wrap.appendChild(inputs[0].parentNode);
     wrap.appendChild(el('span', 'eq', '~'));
-    wrap.appendChild(inputs[1]);
-    if (info.unit) wrap.appendChild(el('span', 'unit', unitText(info.unit)));
+    wrap.appendChild(inputs[1].parentNode);
     return wrap;
   }
   function chipsWidget(info) {
@@ -784,17 +941,28 @@ details.paste { margin-top:14px; }
       if (!parts.length) return;
       var list = items();
       var bad = '';
+      var korean = [];
       parts.forEach(function (p) {
-        var v = numbers ? p : looksLikeCoin(info) ? symbolCase(p) : p;
-        if (numbers ? !NUMBER.test(v) || (info.list.integer && !INTEGER.test(v)) : !/^[A-Za-z0-9._-]{1,30}$/.test(v)) { bad = bad || p; return; }
+        var v;
+        if (numbers) {
+          v = readNumber(withoutUnit(p, info));
+          if (v !== null && info.list.integer && /^-?\d+\.0*$/.test(v)) v = v.replace(/\.0*$/, '');
+        } else {
+          var plain = plainLetters(p);
+          v = looksLikeCoin(info) ? symbolCase(plain.value) : plain.value;
+          if (plain.korean) korean.push(v);
+        }
+        if (v === null || (numbers ? !NUMBER.test(v) || (info.list.integer && !INTEGER.test(v)) : !/^[A-Za-z0-9._-]{1,30}$/.test(v))) { bad = bad || p; return; }
         if (!numbers && list.indexOf(v) >= 0) return;
         list.push(v);
       });
       input.value = bad;
       write(list);
+      fixNote(info.name, korean.length ? t('fix_korean', { v: korean.join(', ') }) : '');
       if (bad) setError(info.name, t(numbers ? 'err_item' : 'err_symbol', { v: bad }));
     }
     input.addEventListener('keydown', function (e) {
+      if (composing(e)) return; // Enter or a space that ends a Korean letter being put together is not a separator
       if (e.key === 'Enter' || e.key === ',' || (e.key === ' ' && input.value.trim() !== '')) { e.preventDefault(); commit(); }
       else if (e.key === 'Backspace' && input.value === '') { var list = items(); if (list.length) { list.pop(); write(list); } }
     });
@@ -815,14 +983,17 @@ details.paste { margin-top:14px; }
     wrap.setAttribute('data-setting', info.name);
     wrap.setAttribute('data-err', info.name);
     var head = el('div', 'set-head');
-    var label = el('label', 'set-name', info.name);
+    var names = el('div', 'set-label');
+    var label = el('label', 'set-name', humanName(info.name));
     label.htmlFor = 's-' + info.name;
     if (info.required) {
       var mark = el('span', 'req', '*');
       mark.title = t('required');
       label.appendChild(mark);
     }
-    head.appendChild(label);
+    names.appendChild(label);
+    names.appendChild(el('span', 'set-key', info.name));
+    head.appendChild(names);
     var wide = false;
     var widget;
     if (info.list && info.list.count === 2 && info.list.of === 'number') widget = pairWidget(info);
@@ -840,6 +1011,7 @@ details.paste { margin-top:14px; }
     if (rangeText(info) && info.type !== 'boolean' && !info.choices) meta.push(t('range', { range: rangeText(info) }));
     if (meta.length) wrap.appendChild(el('p', 'meta', meta.join(' · ')));
     if (running && info.change) wrap.appendChild(el('p', 'change', t('change_note', { text: info.change })));
+    wrap.appendChild(el('p', 'fix', ''));
     wrap.appendChild(el('p', 'err', ''));
     if (edit.errors[info.name]) { wrap.classList.add('has-error'); wrap.querySelector('.err').textContent = edit.errors[info.name]; }
     if (!visible(info)) wrap.classList.add('hidden');
@@ -905,6 +1077,12 @@ details.paste { margin-top:14px; }
     name.spellcheck = false;
     name.setAttribute('autocapitalize', 'characters');
     name.addEventListener('input', function () { row.name = name.value; setError('#' + i, ''); });
+    // a setting name is capitals, digits and underscores: "trading margin" (or Hangul typed with the Korean layout) is
+    // written as TRADING_MARGIN
+    name.addEventListener('blur', function () {
+      var v = plainLetters(name.value).value.trim().toUpperCase().replace(/[\s-]+/g, '_');
+      if (v !== name.value) { name.value = v; row.name = v; }
+    });
     var value = el('input');
     value.type = 'text';
     value.placeholder = t('setting_value');
@@ -1008,6 +1186,14 @@ details.paste { margin-top:14px; }
     edit.settings.forEach(function (row, i) { rows.appendChild(settingRow(row, i)); });
   }
   // ---- the monitor of a bot: whether it runs, what it printed, and its buttons
+  function stateClass(now) { return 'st' + (now === 'running' ? ' run' : now === 'starting' ? ' wait' : ''); }
+  function since(seconds) {
+    var m = Math.floor(seconds / 60);
+    if (m < 1) return t('time_now');
+    if (m < 60) return t('time_m', { m: m });
+    if (m < 1440) return t('time_hm', { h: Math.floor(m / 60), m: m % 60 });
+    return t('time_dh', { d: Math.floor(m / 1440), h: Math.floor((m % 1440) / 60) });
+  }
   function botOf(name) { return state.bots.filter(function (b) { return b.name === name; })[0]; }
   function renderMonitor() {
     var box = $('monitor');
@@ -1016,10 +1202,12 @@ details.paste { margin-top:14px; }
     var bot = botOf(watch);
     var m = watched && watched.name === watch ? watched : null;
     var now = m ? m.state : bot ? bot.state : 'new';
-    var parts = [m && m.state === 'running' && m.uptimeSeconds !== undefined ? t('mon_since', { state: t('state_' + now), minutes: Math.round(m.uptimeSeconds / 60) }) : t('state_' + now)];
+    var word = t('state_' + now);
+    word = word.charAt(0).toUpperCase() + word.slice(1);
+    var parts = [m && m.state === 'running' && m.uptimeSeconds !== undefined ? t('mon_since', { state: word, time: since(m.uptimeSeconds) }) : word];
     if (m && m.version) parts.push(t('mon_version', { v: m.version }));
     $('mon-state').textContent = parts.join(' · ');
-    $('mon-state').className = 'mon-state' + (now === 'running' ? ' run' : '');
+    $('mon-state').className = 'mon-state ' + stateClass(now);
     var can = state.control === true;
     var ask = asking && asking.name === watch ? asking : null;
     $('mon-start').classList.toggle('hidden', !can || !!ask || now === 'running' || now === 'starting');
@@ -1043,7 +1231,17 @@ details.paste { margin-top:14px; }
     var log = $('mon-log');
     var atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 8;
     var shown = m ? (m.withheld ? t('mon_withheld', { why: m.withheld }) : m.lines.length ? m.lines.join('\n') : t('mon_empty')) : '';
-    if (log.textContent !== shown) log.textContent = shown;
+    if (log.textContent !== shown) {
+      log.textContent = '';
+      // each line as printed, its time in a quieter colour
+      if (m && !m.withheld && m.lines.length) m.lines.forEach(function (line, i) {
+        if (i) log.appendChild(document.createTextNode('\n'));
+        var hit = /^(\d\d:\d\d:\d\d)(\s[\s\S]*)?$/.exec(line);
+        if (hit) { log.appendChild(el('span', 'ts', hit[1])); log.appendChild(document.createTextNode(hit[2] || '')); }
+        else log.appendChild(document.createTextNode(line));
+      });
+      else log.textContent = shown;
+    }
     if (atEnd) log.scrollTop = log.scrollHeight;
   }
   // Asked by a timer while a monitor is open. Such a request does not count as someone using the page, unless the
@@ -1216,7 +1414,9 @@ details.paste { margin-top:14px; }
       info.appendChild(head);
       info.appendChild(el('div', 'what', [strategyTitle(bot.strategy), accountsText(bot)].filter(Boolean).join(' — ')));
       row.appendChild(info);
-      row.appendChild(el('span', 'st' + (bot.state === 'running' ? ' run' : ''), t('state_' + bot.state)));
+      row.appendChild(el('span', stateClass(bot.state), t('state_' + bot.state)));
+      var acts = el('span', 'acts');
+      row.appendChild(acts);
       [['watch', watching ? t('close') : t('watch'), function () { openMonitor(watching ? null : bot.name); }],
        ['edit', editing ? t('close') : t('edit'), function () { openEditor(editing ? null : fromBot(bot, false)); }],
        ['copy', t('copy'), function () { openEditor(fromBot(bot, true)); }],
@@ -1228,7 +1428,7 @@ details.paste { margin-top:14px; }
         if (bot.state === 'starting' && (b[0] === 'edit' || b[0] === 'remove')) button.setAttribute('data-locked', '1');
         button.disabled = button.hasAttribute('data-locked');
         button.addEventListener('click', b[2]);
-        row.appendChild(button);
+        acts.appendChild(button);
       });
       list.appendChild(row);
       if (editing) open = row;
@@ -1605,7 +1805,7 @@ details.paste { margin-top:14px; }
     $('foot').textContent = t('expires', { n: Math.max(1, Math.round(left / 60000)) });
   }
 
-  $('title').textContent = t('title');
+  $('title').textContent = t('heading');
   document.title = t('title');
   if (!token) { final(t('expired')); return; }
 
@@ -1634,6 +1834,10 @@ details.paste { margin-top:14px; }
     $('add-setting').addEventListener('click', function () { if (edit) { edit.settings.push({ name: '', value: '' }); renderEditor(); } });
     $('bot-label').addEventListener('input', function () { if (edit) edit.label = $('bot-label').value; });
     $('bot-strategy').addEventListener('input', function () { if (edit) edit.strategy = $('bot-strategy').value; });
+    $('bot-strategy').addEventListener('blur', function () {
+      var v = plainLetters($('bot-strategy').value).value.trim().toUpperCase().replace(/[\s-]+/g, '_');
+      if (v !== $('bot-strategy').value) { $('bot-strategy').value = v; if (edit) edit.strategy = v; }
+    });
     $('bot-strategy-pick').addEventListener('change', function () { if (edit && edit.create) { applyStrategy($('bot-strategy-pick').value); barMessage(''); renderEditor(); } });
     $('paste-apply').addEventListener('click', applyPaste);
     $('paste').addEventListener('toggle', function () { if (!$('paste').open) $('paste-text').value = ''; });

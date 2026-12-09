@@ -175,7 +175,8 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   (owner, 2026-12-08: the product speaks English; `page.test.ts`, the bot page's `forms.test.ts`, and a step of
   `KeyHelp` names a Korean button only for an exchange whose site has Korean menus only). After changing the page run
   `LIVE_BROWSER=1 npx vitest run src/setup/__tests__/browser-live.test.ts` — headless Chrome driven over the DevTools
-  protocol with `ws`, no browser-automation dependency.
+  protocol with `ws`, no browser-automation dependency. Both pages wear the website's look (its colours, buttons,
+  status pills, a dark log box) with the system's fonts: a page loads nothing from outside, fonts included.
 - For the exchange that is selected the page says how to get the key (`KeyHelp` of the module, `renderHelp` in
   `page.ts`): the exchange's own key page and guide, the steps, and where to sign up — open while a required item is
   missing. Addresses reach the page only as plain `https` (`pageHelp`), must be on the exchange's own hosts
@@ -239,6 +240,10 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   sent only once an input or a paste was seen in it (`entered`): a value a fill-in tool put there in silence looks
   like the picture beside it and must not replace the stored key. `applySave` refuses, before anything is written, a
   key made of the picture's characters or of what the terminal prints for a masked value.
+- A key that looks miscopied or mistyped is said under its field and never changed (`slipOf`): Korean letters (the
+  keyboard was set to Korean), quotes around it, a `NAME=` in front, a space inside (not in a passphrase or a phrase
+  of words), the same value as another field. What is sent is what was typed. A new account's name is written in the
+  form it must have (lowercase, a space as `-`) when the field is left, and the page says so.
 
 ### Bots (`src/bot/`, `commands/bot.ts`)
 - The strategies are not in this repository. They are in the bot runtime: one executable per platform that contains
@@ -372,6 +377,14 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   bottom of the screen) and the first one in view; what the server still refuses comes back with the names it is
   about (`BotInputError.fields`) and is marked the same way. A bot that runs is edited under a line that says how a
   change reaches it, with the setting's `change` note and the account note. After a save the bot's monitor opens.
+- What the page reads for the person, each said in a line under the field (`.fix`) and each with a browser test: a
+  number field leaves out at once what cannot be part of a number (a letter, a unit, Hangul) and, when it is left,
+  writes the number plainly (`readNumber`: full-width digits, thousands commas, `.5`, `5.`) — what could be read two
+  ways (`1,5`) is not guessed — and sets a value past an edge the range includes to that edge; a symbol, a setting
+  name or a strategy name typed in the Korean keyboard layout is read as the keys that were pressed (`fromKorean`),
+  full-width letters as plain ones. A Korean letter being put together (IME composition) is looked at when it is
+  done, and the Enter or space that ends it is not a separator. A setting is named in words (`humanName`) with the
+  name a setting file uses under it.
 - The page starts and stops a bot (owner's decision, 2026-12-07), but only where whoever opened it could start a
   bot anyway (`allowControl`): `bot setup` at a terminal, or an MCP server started with `--allow-write`. A
   read-only server's page shows bots, makes them and changes stopped ones; its routes for start and stop answer 404 and it does not change a running bot (that changes

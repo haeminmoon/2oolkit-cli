@@ -313,7 +313,7 @@ describe.skipIf(!enabled)('bot page in headless Chrome', () => {
     // each shown setting: its name (and * when required), its value as the widget shows it, the hint inside it, what it means
     const fields = () =>
       evaluate(`Array.prototype.map.call(document.querySelectorAll('#setting-fields .set:not(.hidden)'), function (set) {
-        var name = set.querySelector('.set-name').textContent;
+        var name = set.querySelector('.set-key').textContent + (set.querySelector('.req') ? '*' : '');
         var box = set.querySelector('input[type=checkbox]');
         var seg = set.querySelector('.seg');
         var chips = set.querySelector('.chips');
@@ -439,7 +439,7 @@ describe.skipIf(!enabled)('bot page in headless Chrome', () => {
     it('a start is asked about with what it would do, and nothing starts before the yes', async () => {
       await press('demo-grid-3', 'watch');
       await waitFor(`!document.getElementById('monitor').classList.contains('hidden') && document.getElementById('mon-log').textContent.length > 0`, 'the monitor');
-      expect(await monitor()).toEqual(['not started', 'Nothing printed yet.']);
+      expect(await monitor()).toEqual(['Not started', 'Nothing printed yet.']);
       await evaluate(`document.getElementById('mon-start').click()`);
       await waitFor(`!document.getElementById('mon-confirm').classList.contains('hidden')`, 'the question');
       expect(await confirmLines()).toEqual([
@@ -459,7 +459,7 @@ describe.skipIf(!enabled)('bot page in headless Chrome', () => {
       await evaluate(`document.getElementById('mon-start').click()`);
       await waitFor(`!document.getElementById('mon-confirm').classList.contains('hidden')`, 'the question');
       await evaluate(`document.getElementById('mon-yes').click()`);
-      await waitFor(`/^running/.test(document.getElementById('mon-state').textContent) && /started DEMO_GRID/.test(document.getElementById('mon-log').textContent)`, 'the bot to run and print');
+      await waitFor(`/^running/i.test(document.getElementById('mon-state').textContent) && /started DEMO_GRID/.test(document.getElementById('mon-log').textContent)`, 'the bot to run and print');
       expect(botStatus('demo-grid-3').state).toBe('running');
       expect(await said()).toBe('Bot Grid main was started.');
       expect((await rows()).find((r: { name: string }) => r.name === 'demo-grid-3')).toMatchObject({ state: 'running' });
@@ -477,7 +477,7 @@ describe.skipIf(!enabled)('bot page in headless Chrome', () => {
       expect(await confirmLines()).toEqual(['Stop bot Grid main?', 'Open orders and positions stay as they are when it stops. Check them at the exchange.']);
       expect(botStatus('demo-grid-3').state).toBe('running');
       await evaluate(`document.getElementById('mon-yes').click()`);
-      await waitFor(`/^stopped/.test(document.getElementById('mon-state').textContent) && !document.getElementById('mon-start').disabled`, 'the bot to stop');
+      await waitFor(`/^stopped/i.test(document.getElementById('mon-state').textContent) && !document.getElementById('mon-start').disabled`, 'the bot to stop');
       expect(botStatus('demo-grid-3').state).not.toBe('running');
       expect(await said()).toMatch(/^Bot Grid main was stopped\. Open orders and positions are as they were/);
       // asked when Start was pressed, and once more at the yes — the start is made only if the answer is the same
@@ -573,6 +573,46 @@ describe.skipIf(!enabled)('bot page in headless Chrome', () => {
       expect(fs.readFileSync(settingsFile('demo-multi-1'), 'utf8')).toMatch(/^COIN=\[BTC,XRP\]$/m);
     });
 
+    it('a value typed loosely is read as it was meant, and the page says under the field what it changed', async () => {
+      await reloadListed();
+      await evaluate(`document.getElementById('add-bot').click()`);
+      await pick('DEMO_MULTI');
+      const field = (name: string, input = `document.getElementById('s-${name}')`) =>
+        evaluate(`[${input}.value, document.querySelector('[data-setting=${name}] .fix').textContent, document.querySelector('[data-setting=${name}] .err').textContent]`);
+      const margin = (text: string) => evaluate(`(function () { ${SET} var m = document.getElementById('s-TRADING_MARGIN'); type(m, ${JSON.stringify(text)}); })()`);
+      const leave = (input: string) => evaluate(`${input}.dispatchEvent(new Event('blur'))`);
+      // a number: what cannot be part of one (a unit, letters) is left out at once and said; full-width digits are digits
+      await margin('１,２００ usdt');
+      expect(await field('TRADING_MARGIN')).toEqual(['1,200 ', 'Numbers only here: "usdt" left out.', '']);
+      // when the field is left, it is written plainly
+      await leave(`document.getElementById('s-TRADING_MARGIN')`);
+      expect(await field('TRADING_MARGIN')).toEqual(['1200', 'Read as 1200.', '']);
+      // above the most it takes: set to that, and said; below a bound it does not include (> 0): said, not changed
+      await margin('20000');
+      await leave(`document.getElementById('s-TRADING_MARGIN')`);
+      expect(await field('TRADING_MARGIN')).toEqual(['10000', 'The most it takes is 10000, so it was set to 10000.', '']);
+      await margin('0');
+      await leave(`document.getElementById('s-TRADING_MARGIN')`);
+      expect(await field('TRADING_MARGIN')).toEqual(['0', '', 'Out of the allowed range (> 0).']);
+      // what is not clearly one number is not guessed at: 1,5 could be 15 or 1.5
+      await margin('1,5');
+      await leave(`document.getElementById('s-TRADING_MARGIN')`);
+      expect(await field('TRADING_MARGIN')).toEqual(['1,5', '', 'Enter a number.']);
+      // each of two numbers is read the same way
+      const high = `document.querySelectorAll('[data-setting=RSI_RANGE] input')[1]`;
+      await evaluate(`(function () { ${SET} type(${high}, '７０.'); })()`);
+      await leave(high);
+      expect(await field('RSI_RANGE', high)).toEqual(['70', 'Read as 70.', '']);
+      // symbols typed while the keyboard was set to Korean are the keys that were pressed (x r p, s o l)
+      await typeChips('COIN', 'ㅌ게 내ㅣ');
+      expect([await chips('COIN'), await evaluate(`document.querySelector('[data-setting=COIN] .fix').textContent`)]).toEqual(['BTC ETH XRP SOL', 'Typed with the Korean keyboard layout: read as XRP, SOL.']);
+      // each setting is named in words, with the name a setting file uses under it
+      expect(await evaluate(`Array.prototype.map.call(document.querySelectorAll('#setting-fields .set:not(.hidden)'), function (s) { return s.querySelector('.set-name').firstChild.textContent + ' / ' + s.querySelector('.set-key').textContent; })`)).toEqual([
+        'Coin / COIN', 'Trading margin / TRADING_MARGIN', 'Start position / START_POSITION', 'RSI range / RSI_RANGE', 'Chart time / CHART_TIME', 'Stop on loss / STOP_ON_LOSS',
+      ]);
+      await evaluate(`document.getElementById('cancel').click()`);
+    });
+
     it('a running bot is edited with what a change does while it runs, and is restarted after asking', async () => {
       calls.length = 0;
       const def = findBot('demo-multi-1')!;
@@ -596,7 +636,7 @@ describe.skipIf(!enabled)('bot page in headless Chrome', () => {
       await waitFor(`!document.getElementById('mon-confirm').classList.contains('hidden') && /^Start bot/.test(document.getElementById('mon-confirm-text').textContent)`, 'the start question after the stop');
       expect(botStatus('demo-multi-1').state).not.toBe('running');
       await evaluate(`document.getElementById('mon-yes').click()`);
-      await waitFor(`/^running/.test(document.getElementById('mon-state').textContent) && !document.getElementById('mon-stop').disabled`, 'the bot to run again');
+      await waitFor(`/^running/i.test(document.getElementById('mon-state').textContent) && !document.getElementById('mon-stop').disabled`, 'the bot to run again');
       expect(botStatus('demo-multi-1').state).toBe('running');
       expect(calls).toEqual(['stop demo-multi-1', 'preview demo-multi-1', 'preview demo-multi-1', 'start demo-multi-1']);
     });

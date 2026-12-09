@@ -88,7 +88,7 @@ export function testCatalog(version = TEST_VERSION) {
         accounts: [{ slot: 'bybit', exchange: 'bybit', env: { apiKey: 'BYBIT_API_KEY', secretKey: 'BYBIT_SECRET_KEY' } }],
         settings: [
           { name: 'COIN', type: 'list', required: true, group: 'Coins & size', description: 'The coins to trade, one cycle each.', example: '[BTC,ETH]', list: { of: 'string', brackets: true } },
-          { name: 'TRADING_MARGIN', type: 'number', group: 'Coins & size', description: 'Margin per cycle.', example: '100', unit: 'USDT', range: '> 0', min: 0, minExclusive: true },
+          { name: 'TRADING_MARGIN', type: 'number', group: 'Coins & size', description: 'Margin per cycle.', example: '100', unit: 'USDT', range: '> 0', min: 0, minExclusive: true, max: 10000 },
           { name: 'START_POSITION', type: 'string', group: 'Direction', description: 'Where a cycle starts.', default: 'LONG', choices: ['LONG', 'SHORT', 'AUTO'] },
           { name: 'TREND_EMA_PERIODS', type: 'list', group: 'Direction', description: 'Averages the trend is read from.', example: '20,50,100', list: { of: 'number', integer: true }, requires: { name: 'START_POSITION', value: 'AUTO' } },
           { name: 'RSI_RANGE', type: 'list', group: 'Direction', description: 'Low and high RSI.', example: '[30,70]', list: { of: 'number', brackets: true, count: 2 } },

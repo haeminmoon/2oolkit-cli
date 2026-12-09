@@ -287,6 +287,35 @@ describe.skipIf(!enabled)('key registration page in headless Chrome', () => {
     expect(await editor()).toBe('closed');
   });
 
+  it('says under a key what looks like a slip of the copy or of the keyboard, and still sends what was typed', async () => {
+    await evaluate(`document.getElementById('add-account').click()`);
+    const warn = (id: string) => evaluate(`document.querySelector('#${id} ~ .warn').textContent`);
+    const put = (id: string, value: string) => evaluate(`(function () { ${SET} set('${id}', ${JSON.stringify(value)}); })()`);
+    await put('f-apiKey', '"made-up-quoted-key-id-0099"');
+    expect(await warn('f-apiKey')).toBe('It starts and ends with quotes. If they came with the copy, remove them.');
+    await put('f-apiKey', 'OKX_API_KEY=made-up-key-id-0099');
+    expect(await warn('f-apiKey')).toBe('It starts with a name and =. Enter only what comes after the =.');
+    await put('f-apiKey', 'made-up key-id-0099');
+    expect(await warn('f-apiKey')).toBe('It has a space inside. Check that nothing else was copied with it.');
+    await put('f-apiKey', '\u3141\u3141made-up-key-id-0099'); // typed while the keyboard was set to Korean
+    expect(await warn('f-apiKey')).toBe('It has Korean letters, and keys use Latin ones. Was the keyboard set to Korean?');
+    // the same value in two fields: both say so; a passphrase may have spaces
+    await put('f-apiKey', 'made-up-same-value-0099');
+    await put('f-secretKey', 'made-up-same-value-0099');
+    await put('f-passphrase', 'two made-up words');
+    expect([await warn('f-apiKey'), await warn('f-secretKey'), await warn('f-passphrase')]).toEqual(['Same as Secret Key. Each field takes its own value.', 'Same as API Key. Each field takes its own value.', '']);
+    await put('f-secretKey', 'made-up-other-value-0099');
+    expect([await warn('f-apiKey'), await warn('f-secretKey')]).toEqual(['', '']);
+    // nothing in a key is changed by the page: what is in the field is what was typed
+    expect(await evaluate(`document.getElementById('f-passphrase').value`)).toBe('two made-up words');
+    // the name of a new account is written the way it has to be, and the page says so
+    await evaluate(`(function () { ${SET} set('new-profile', 'Sub 2'); document.getElementById('new-profile').dispatchEvent(new Event('blur')); })()`);
+    expect(await evaluate(`[document.getElementById('new-profile').value, document.getElementById('new-profile-note').textContent]`)).toEqual(['sub-2', 'Written as sub-2: lowercase letters, digits, - and _.']);
+    await evaluate(`document.getElementById('cancel').click()`);
+    expect(await editor()).toBe('closed');
+    expect(listProfiles().map((p) => `${p.exchange}:${p.profile}`).sort()).toEqual(['okx:default', 'okx:sub1']);
+  });
+
   it('shows a setting that is not on the page only where it holds a value, and keeps a pasted multi-line key whole', async () => {
     // A PEM key is not offered for a new Binance account (it is set in a terminal) ...
     await evaluate(`(function () { ${SET} pick('exchange', 'binance'); })()`);
