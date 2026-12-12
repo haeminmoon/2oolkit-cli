@@ -23,10 +23,10 @@ import { VARIATIONAL_PRICES_URL } from './constants';
  *   ← {"channel":"instrument_price:<key>","pricing":{"price","underlying_price","timestamp",…}}  about once a second each
  *   ← {"type":"heartbeat","timestamp"}                                            about every 5 seconds
  *   ← plain text. "unsupported instrument: <key>" refuses that instrument only. "invalid instrument in request",
- *     "unexpected request format" and "too many instruments, max 500 per request" refuse the whole request and close
- *     the connection with every subscription on it. A connection left with no subscription is closed as well (with
- *     "no subscriptions open, closing connection" when no other message is waiting). The socket reads messages in
- *     order and nothing after the one that ended the connection.
+ *     "unexpected request format" and "too many instruments, max 500 per request" refuse the whole request, before
+ *     anything in it is answered, and close the connection with every subscription on it. A connection left with no
+ *     subscription is closed as well (with "no subscriptions open, closing connection" when no other message is
+ *     waiting). The socket reads messages in order and nothing after the one that ended the connection.
  *
  * `pricing.price` is the mark price, `pricing.underlying_price` the index price. The channel has no bid or ask; the
  * legacy stats carry quoted spreads to estimate them from (`quoteSpread` in stats.ts).
@@ -36,8 +36,13 @@ import { VARIATIONAL_PRICES_URL } from './constants';
  * commodity, index or currency (named with that asset class), or a swap (named by a product code such as `XAUS` or
  * `USOILP`). So the first subscribe of a symbol offers every shape it can have, in one request: the socket refuses
  * the shapes it does not serve, one by one, and streams the one it does. That shape is kept and is the only one
- * subscribed again after a reconnect. A symbol whose every shape was refused is dropped with a `rejected` event, and
- * so are the symbols of a request the socket refused as a whole; the stream does not offer them again.
+ * subscribed again after a reconnect. A symbol whose every shape was refused is dropped with a `rejected` event.
+ *
+ * Every subscribe message ends with an instrument no listing can be (`ack<n>`, in small letters): the socket answers it
+ * "unsupported instrument" at once, which tells that the message was read. So when the socket refuses a request as a
+ * whole, the refused message is the first one without that answer, never a guess: a symbol alone in it is dropped
+ * with a `rejected` event; several are sent again one per message on the next connection, which tells which one it
+ * was. The stream does not offer a dropped symbol again.
  */
 
 export const VARIATIONAL_ASSET_CLASSES = ['equity', 'etf', 'commodity', 'index', 'fx'] as const;
@@ -227,9 +232,12 @@ export interface VariationalPriceStreamOptions {
   reconnect?: boolean;
 }
 
-/** A number of milliseconds from an option: the default when it is not a finite number, never below `floor`. */
+/** The longest wait a Node.js timer takes; a longer one fires at once. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+/** A number of milliseconds from an option: the default when it is not a finite number, from `floor` to MAX_TIMER_MS. */
 function millis(value: number | undefined, fallback: number, floor: number): number {
-  return typeof value === 'number' && Number.isFinite(value) ? Math.max(floor, value) : fallback;
+  return typeof value === 'number' && Number.isFinite(value) ? Math.min(MAX_TIMER_MS, Math.max(floor, value)) : fallback;
 }
 
 /** Texts with which the socket refuses a whole request and closes the connection (2026-12-12). */
@@ -248,22 +256,20 @@ interface Entry {
   resolved?: { key: string; instrument: VariationalPriceInstrument };
 }
 
-/** One subscribe message on a connection. */
+/** One subscribe message on a connection, until it is answered. */
 interface Sent {
   /** The symbols whose shapes it carried. */
   symbols: string[];
-  /** It carried only shapes that had streamed before (a subscribe again after a reconnect). */
-  known: boolean;
-  /** The socket answered for one of its shapes (a refusal or a frame): it was read. */
-  read: boolean;
+  /** The keys it carried, its `ack<n>` included. */
+  keys: string[];
 }
 
 /** What one connection did. */
 interface Connection {
   opened: boolean;
   delivered: boolean;
-  /** Subscribe messages in the order sent, and which one offered each key. */
-  sent: Sent[];
+  /** Subscribe messages not answered yet, in the order sent, and which one carried each key. */
+  sent: Set<Sent>;
   byKey: Map<string, Sent>;
   /** Symbols that had a frame on this connection. */
   confirmed: Set<string>;
@@ -272,7 +278,11 @@ interface Connection {
   lastError?: string;
 }
 
-const newConnection = (): Connection => ({ opened: false, delivered: false, sent: [], byKey: new Map(), confirmed: new Set() });
+const newConnection = (): Connection => ({ opened: false, delivered: false, sent: new Set(), byKey: new Map(), confirmed: new Set() });
+
+/** The instrument that ends every subscribe message: small letters, so no listing; the socket answers it at once. */
+const ackInstrument = (n: number): VariationalPriceInstrument =>
+  ({ underlying: `ack${n}`, instrument_type: 'perpetual_future', settlement_asset: 'USDC', funding_interval_s: 3600 }) as const;
 
 type StreamEvent = 'price' | 'state' | 'rejected' | 'heartbeat';
 
@@ -313,6 +323,9 @@ export class VariationalPriceStream extends EventEmitter {
   private readonly reconnect: boolean;
   /** Lowered when the socket says it takes fewer instruments a message. */
   private maxPerMessage = VARIATIONAL_PRICE_MAX_PER_MESSAGE;
+  private ackSeq = 0;
+  /** Symbols sent one per message: they were in a refused request with others, and which one it was is not known yet. */
+  private readonly solo = new Set<string>();
 
   private ws?: WebSocket;
   private current: VariationalPriceStreamState = 'idle';
@@ -332,7 +345,15 @@ export class VariationalPriceStream extends EventEmitter {
   constructor(opts: VariationalPriceStreamOptions = {}) {
     super();
     this.url = opts.url ?? VARIATIONAL_PRICES_URL;
-    if (!/^wss?:\/\/[^\s]+$/.test(this.url)) throw new Error(`the price socket address must be a ws:// or wss:// URL, got ${JSON.stringify(this.url)}`);
+    let address: URL | undefined;
+    try {
+      address = new URL(this.url);
+    } catch {
+      address = undefined;
+    }
+    if (!address || (address.protocol !== 'ws:' && address.protocol !== 'wss:') || address.hash) {
+      throw new Error(`the price socket address must be a ws:// or wss:// URL without a fragment, got ${JSON.stringify(this.url)}`);
+    }
     this.origin = opts.origin;
     this.silenceMs = opts.silenceMs === 0 ? 0 : millis(opts.silenceMs, 10_000, 100);
     this.connectTimeoutMs = millis(opts.connectTimeoutMs, 10_000, 100);
@@ -576,32 +597,41 @@ export class VariationalPriceStream extends EventEmitter {
   }
 
   /**
-   * The socket refused a whole request and closes the connection. It reads messages in order and answers every
-   * message it reads (each offer of a new symbol draws refusals of the shapes it does not serve), so the refused one is
-   * the first that has no answer yet; a subscribe again of shapes that streamed before is suspected only when nothing
-   * else is. Its symbols are dropped, so that a reconnect does not send it again. Messages after it were not read:
-   * their symbols are offered again on the next connection.
+   * The socket refused a whole request and closes the connection. It reads messages in order, answers each `ack<n>`
+   * at once and nothing of a request it refuses, and its answers arrive in order: so the refused message is the first
+   * one that has no answer yet. A symbol alone in it is dropped, so that a reconnect does not send it again; several
+   * are sent one per message on the next connection. Messages after it were not read: they go out again.
    */
   private requestRefused(text: string): void {
     this.conn.endReason = text;
-    const unread = this.conn.sent.filter((m) => !m.read);
-    const culprit = unread.find((m) => !m.known) ?? unread[0];
-    if (!culprit) return;
-    culprit.read = true;
+    const culprit: Sent | undefined = this.conn.sent.values().next().value;
+    if (!culprit) return; // every message was answered: the refusal is not about one of them
+    this.conn.sent.delete(culprit);
+    const suspects = culprit.symbols.filter((s) => this.entries.has(s) && !this.conn.confirmed.has(s));
+    if (suspects.length > 1) {
+      for (const s of suspects) this.solo.add(s);
+      return;
+    }
     const gone: VariationalPriceInstrument[] = [];
-    for (const symbol of culprit.symbols) {
-      const e = this.entries.get(symbol);
-      if (!e || this.conn.confirmed.has(symbol)) continue;
+    for (const symbol of suspects) {
+      const e = this.entries.get(symbol)!;
       gone.push(...(e.resolved ? [e.resolved.instrument] : e.candidates.values()));
       this.reject(e, text);
     }
-    this.send('unsubscribe', gone); // should the connection stay open, none of them is left subscribed
+    this.send('unsubscribe', gone); // should the connection stay open, nothing of it is left subscribed
+  }
+
+  /** An answer for one of a message's keys: the socket read that message. */
+  private answered(key: string): void {
+    const m = this.conn.byKey.get(key);
+    if (!m) return;
+    this.conn.sent.delete(m);
+    for (const k of m.keys) if (this.conn.byKey.get(k) === m) this.conn.byKey.delete(k);
   }
 
   /** "unsupported instrument: <key>": that shape is not served. */
   private refused(key: string): void {
-    const m = this.conn.byKey.get(key);
-    if (m) m.read = true;
+    this.answered(key);
     const symbol = this.owners.get(key);
     const e = symbol === undefined ? undefined : this.entries.get(symbol);
     if (!e) return; // a shape given up when the symbol resolved, or a symbol unsubscribed meanwhile
@@ -615,8 +645,7 @@ export class VariationalPriceStream extends EventEmitter {
   }
 
   private price(key: string, pricing: unknown): void {
-    const m = this.conn.byKey.get(key);
-    if (m) m.read = true;
+    this.answered(key);
     const symbol = this.owners.get(key);
     const e = symbol === undefined ? undefined : this.entries.get(symbol);
     if (!e) return; // unsubscribed (frames still on their way), or never asked for
@@ -635,6 +664,7 @@ export class VariationalPriceStream extends EventEmitter {
       this.send('unsubscribe', others.map(([, i]) => i));
     } else if (e.resolved.key !== key) return;
     this.conn.confirmed.add(e.symbol);
+    this.solo.delete(e.symbol);
     if (!this.conn.delivered) {
       this.conn.delivered = true;
       this.attempt = 0; // a connection that delivers prices resets the backoff
@@ -660,32 +690,42 @@ export class VariationalPriceStream extends EventEmitter {
 
   /**
    * Shapes that streamed before go first: the socket closes a connection that has no subscription after a message,
-   * and a message made only of shapes it refuses would otherwise end the connection before the next one is read.
+   * and a message made only of shapes it refuses would otherwise end the connection before the next one is read. Then
+   * the offers of new symbols, then each symbol that has to go alone.
    */
   private sendSubscribe(entries: Entry[]): void {
-    const known = entries.filter((e) => e.resolved).map((e): [string, VariationalPriceInstrument[]] => [e.symbol, [e.resolved!.instrument]]);
-    const offered = entries.filter((e) => !e.resolved).map((e): [string, VariationalPriceInstrument[]] => [e.symbol, [...e.candidates.values()]]);
-    this.sendOffers(known, true);
-    this.sendOffers(offered, false);
+    const shapes = (e: Entry): [string, VariationalPriceInstrument[]] => [e.symbol, e.resolved ? [e.resolved.instrument] : [...e.candidates.values()]];
+    const together = entries.filter((e) => !this.solo.has(e.symbol));
+    this.sendOffers(together.filter((e) => e.resolved).map(shapes));
+    this.sendOffers(together.filter((e) => !e.resolved).map(shapes));
+    for (const e of entries) if (this.solo.has(e.symbol)) this.sendOffers([shapes(e)]);
   }
 
-  private sendOffers(items: Array<[string, VariationalPriceInstrument[]]>, known: boolean): void {
+  private sendOffers(items: Array<[string, VariationalPriceInstrument[]]>): void {
     const ws = this.ws;
-    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    if (!ws || ws.readyState !== WebSocket.OPEN || items.length === 0) return;
+    const withAck = this.maxPerMessage >= 2;
+    const room = withAck ? this.maxPerMessage - 1 : this.maxPerMessage;
     let batch: VariationalPriceInstrument[] = [];
-    let sent: Sent = { symbols: [], known, read: false };
+    let sent: Sent = { symbols: [], keys: [] };
+    const carry = (instrument: VariationalPriceInstrument) => {
+      batch.push(instrument);
+      const key = priceKey(instrument);
+      sent.keys.push(key);
+      this.conn.byKey.set(key, sent);
+    };
     const flush = () => {
       if (!batch.length) return;
+      if (withAck) carry(ackInstrument(++this.ackSeq));
       ws.send(JSON.stringify({ action: 'subscribe', instruments: batch }));
-      this.conn.sent.push(sent);
+      this.conn.sent.add(sent);
       batch = [];
-      sent = { symbols: [], known, read: false };
+      sent = { symbols: [], keys: [] };
     };
     for (const [symbol, instruments] of items) {
       for (const instrument of instruments) {
-        if (batch.length >= this.maxPerMessage) flush();
-        batch.push(instrument);
-        this.conn.byKey.set(priceKey(instrument), sent);
+        if (batch.length >= room) flush();
+        carry(instrument);
         if (sent.symbols[sent.symbols.length - 1] !== symbol) sent.symbols.push(symbol);
       }
     }
@@ -702,6 +742,7 @@ export class VariationalPriceStream extends EventEmitter {
 
   private forget(e: Entry): void {
     this.entries.delete(e.symbol);
+    this.solo.delete(e.symbol);
     for (const key of e.offered) if (this.owners.get(key) === e.symbol) this.owners.delete(key);
     this.latest.delete(e.symbol);
   }
@@ -748,6 +789,11 @@ export class VariationalPriceStream extends EventEmitter {
 
   /** `error` goes to its listeners, if there are any; one that throws is ignored. */
   private report(err: Error): void {
+    try {
+      this.emit(EventEmitter.errorMonitor, err); // what emit('error') would tell first
+    } catch {
+      // a monitor that throws must not end the process
+    }
     for (const listener of this.rawListeners('error')) {
       try {
         (listener as (e: Error) => unknown).call(this, err);

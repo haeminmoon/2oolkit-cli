@@ -261,6 +261,10 @@ export async function streamPrices(
   opts: { count?: number; duration?: number },
   write: (line: string) => void = (line) => void process.stdout.write(line),
 ): Promise<void> {
+  if (opts.count !== undefined && !(Number.isInteger(opts.count) && opts.count >= 1)) throw new ActionableError('--count must be a whole number from 1');
+  if (opts.duration !== undefined && !(Number.isInteger(opts.duration) && opts.duration >= 1 && opts.duration <= MAX_DURATION_S)) {
+    throw new ActionableError(`--duration must be a whole number of seconds from 1 to ${MAX_DURATION_S}`);
+  }
   const wanted = symbols.map((s) => {
     try {
       return normalizePriceSymbol(s);
