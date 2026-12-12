@@ -700,7 +700,7 @@ describe('VariationalPriceStream against a local price socket', () => {
     expect(seen.rejected).toHaveLength(1);
   });
 
-  it('should the socket start refusing the probe, the stream goes on without it and keeps its symbols', async () => {
+  it('should the socket start refusing the probe, the stream asks it alone, goes on without it and keeps its symbols', async () => {
     stream = new VariationalPriceStream({ url: fake.url, minReconnectDelayMs: 100 });
     const seen = watch(stream);
     stream.subscribe(['BTC-PERP', 'NVDA-PERP']);
@@ -709,15 +709,40 @@ describe('VariationalPriceStream against a local price socket', () => {
     await until(() => seen.prices.length === 2);
     fake.refuse = (i) => /^ACKPROBE/.test(i.underlying);
     fake.dropAll();
-    await until(() => fake.sockets.length === 3 && fake.subscribed('P-BTC-USDC-3600') && fake.subscribed('P-RWA/EQY-NVDA-USDC'));
+    await until(() => fake.sockets.length === 4 && fake.subscribed('P-BTC-USDC-3600') && fake.subscribed('P-RWA/EQY-NVDA-USDC'));
     expect(subscribedOn(1).map((r) => r.instruments.length)).toEqual([3]); // two shapes and the probe: refused
-    expect(subscribedOn(2).map((r) => r.instruments.length)).toEqual([2]); // no probe any more
+    expect(subscribedOn(2).map((r) => r.instruments.map((i: { underlying: string }) => i.underlying))).toEqual([['ACKPROBE3']]); // the probe alone: refused
+    expect(subscribedOn(3).map((r) => r.instruments.length)).toEqual([2]); // no probe any more
     stream.subscribe('ETH-PERP');
     await until(() => fake.subscribed('P-ETH-USDC-3600'));
-    expect(subscribedOn(2).at(-1)!.instruments.map(priceKey)).toEqual(priceCandidates('ETH').map(priceKey));
+    expect(subscribedOn(3).at(-1)!.instruments.map(priceKey)).toEqual(priceCandidates('ETH').map(priceKey));
     fake.tick();
     await until(() => seen.prices.length === 5);
     expect(seen.rejected).toEqual([]);
+  });
+
+  it('should the socket start refusing a shape that streamed, the probe is asked alone and only that symbol is dropped', async () => {
+    stream = new VariationalPriceStream({ url: fake.url, minReconnectDelayMs: 100 });
+    const seen = watch(stream);
+    stream.subscribe(['NVDA-PERP', 'BTC-PERP']); // NVDA first: a guess would blame it
+    await until(() => fake.subscribed('P-BTC-USDC-3600') && fake.subscribed('P-RWA/EQY-NVDA-USDC'));
+    fake.tick();
+    await until(() => seen.prices.length === 2);
+    fake.refuse = (i) => i.underlying === 'BTC';
+    fake.dropAll();
+    await until(() => seen.rejected.length === 1);
+    expect(seen.rejected[0]).toMatchObject({ symbol: 'BTC-PERP', reason: 'invalid instrument in request' });
+    // the probe alone first: answered; what went out after it was not read, the socket ending the connection
+    expect(subscribedOn(2).map((r) => [r.read, r.instruments.map((i: { underlying: string }) => i.underlying)])).toEqual([
+      [true, ['ACKPROBE3']],
+      [false, ['NVDA', 'ACKPROBE4']],
+      [false, ['BTC', 'ACKPROBE5']],
+    ]);
+    await until(() => fake.subscribed('P-RWA/EQY-NVDA-USDC'));
+    fake.tick();
+    await until(() => seen.prices.length === 3);
+    expect(stream.subscriptions().map((s) => s.symbol)).toEqual(['NVDA-PERP']);
+    expect(seen.rejected).toHaveLength(1);
   });
 
   it('a refused request ends the connection from this side too, should the socket ever keep it', async () => {
@@ -728,10 +753,11 @@ describe('VariationalPriceStream against a local price socket', () => {
     stream.subscribe(['ETH-PERP', 'BAD-PERP']);
     await until(() => seen.rejected.length === 1);
     expect(seen.rejected[0].symbol).toBe('BAD-PERP');
-    await until(() => fake.subscribed('P-ETH-USDC-3600'));
+    // the socket kept both connections that refused a request; the stream ended them itself and went on
+    await until(() => fake.sockets.length === 3 && fake.sockets.slice(0, 2).every((s) => s.readyState === s.CLOSED) && fake.subscribed('P-ETH-USDC-3600'));
     fake.tick();
     await until(() => seen.prices.length === 1);
-    expect(fake.sockets.length).toBeGreaterThanOrEqual(3);
+    expect(seen.prices[0].symbol).toBe('ETH-PERP');
   });
 
   it('every subscribe message ends with its own probe; no symbol or instrument may take its name', async () => {

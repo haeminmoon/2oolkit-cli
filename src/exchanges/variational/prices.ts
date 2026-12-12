@@ -42,9 +42,10 @@ import { VARIATIONAL_PRICES_URL } from './constants';
  * instrument" at once, as it answers any shape it does not serve, which tells that the message was read. So when the
  * socket refuses a request as a whole, the refused message is the first one without that answer, not a guess: a symbol
  * alone in it is dropped with a `rejected` event; several are sent again one per message on the next connection, which
- * tells which one it was. Should the socket ever refuse a message of shapes that streamed before, the probe is the
- * suspect: the stream goes on without probes, and then picks the refused message as best it can. A refused request
- * ends the connection. The stream does not offer a dropped symbol again.
+ * tells which one it was. Should the socket ever refuse a message of shapes that streamed before, the probe or one
+ * of them is at fault: the next connection sends the probe alone first. Refused, the stream goes on without probes
+ * and drops nothing (it then picks a refused message as best it can); answered, those symbols go one per message. A
+ * refused request ends the connection. The stream does not offer a dropped symbol again.
  */
 
 export const VARIATIONAL_ASSET_CLASSES = ['equity', 'etf', 'commodity', 'index', 'fx'] as const;
@@ -273,6 +274,8 @@ interface Sent {
   probe?: string;
   /** It carried only shapes that streamed before. */
   known: boolean;
+  /** It carried the probe alone, to learn whether the socket still answers it. */
+  check?: boolean;
 }
 
 /** What one connection did. */
@@ -282,14 +285,15 @@ interface Connection {
   /** Subscribe messages not answered yet, in the order sent, and which one carried each key. */
   sent: Set<Sent>;
   byKey: Map<string, Sent>;
-  /** Symbols that had a frame on this connection. */
+  /** Symbols that had a frame on this connection, and those whose shapes were sent on it. */
   confirmed: Set<string>;
+  offered: Set<string>;
   endReason?: string;
   /** The last error the socket reported (why a connection could not be made). */
   lastError?: string;
 }
 
-const newConnection = (): Connection => ({ opened: false, delivered: false, sent: new Set(), byKey: new Map(), confirmed: new Set() });
+const newConnection = (): Connection => ({ opened: false, delivered: false, sent: new Set(), byKey: new Map(), confirmed: new Set(), offered: new Set() });
 
 /**
  * The instrument that ends every subscribe message: shaped like a crypto perpetual, named as no listing is, so the
@@ -338,8 +342,12 @@ export class VariationalPriceStream extends EventEmitter {
   /** Lowered when the socket says it takes fewer instruments a message. */
   private maxPerMessage = VARIATIONAL_PRICE_MAX_PER_MESSAGE;
   private probeSeq = 0;
-  /** Whether subscribe messages end with a probe; off for good once a probe is suspected of a refusal. */
+  /** Whether subscribe messages end with a probe; off for good once the socket refused the probe alone. */
   private probing = true;
+  /** Symbols of a refused message of shapes that streamed before: the next connection asks the probe alone first. */
+  private probeCheck?: string[];
+  /** The probe was just answered alone: until the symbols sent alone are settled, a refusal is theirs, not the probe's. */
+  private probeTrusted = false;
   /** Symbols sent one per message: they were in a refused request with others, and which one it was is not known yet. */
   private readonly solo = new Set<string>();
 
@@ -478,7 +486,8 @@ export class VariationalPriceStream extends EventEmitter {
       this.lastMessageAt = Date.now();
       this.armSilence(ws);
       // Subscriptions go out before anyone hears of the connection: what a listener sends comes after them.
-      this.sendSubscribe([...this.entries.values()]);
+      if (this.probeCheck && this.probing) this.sendProbeCheck();
+      else this.sendSubscribe([...this.entries.values()]);
       const waiters = this.waiters;
       this.waiters = [];
       for (const w of waiters) w.resolve();
@@ -631,12 +640,18 @@ export class VariationalPriceStream extends EventEmitter {
 
   private blame(culprit: Sent, text: string): void {
     this.conn.sent.delete(culprit);
-    if (culprit.probe && culprit.known) {
-      // Shapes that streamed before, refused together with a probe: the probe is the suspect. Go on without probes.
+    if (culprit.check) {
+      // The socket refused the probe alone: it was the probe. Go on without probes; nothing is dropped.
       this.probing = false;
+      this.probeCheck = undefined;
       return;
     }
     const suspects = culprit.symbols.filter((s) => this.entries.has(s) && !this.conn.confirmed.has(s));
+    if (culprit.probe && culprit.known && suspects.length && !this.probeTrusted) {
+      // Shapes that streamed before, refused with the probe: either may be at fault. Ask the probe alone first.
+      this.probeCheck = suspects;
+      return;
+    }
     if (suspects.length > 1) {
       for (const s of suspects) this.solo.add(s);
       return;
@@ -650,6 +665,26 @@ export class VariationalPriceStream extends EventEmitter {
     if (!m || (m.probe && key !== m.probe)) return;
     this.conn.sent.delete(m);
     for (const k of m.keys) if (this.conn.byKey.get(k) === m) this.conn.byKey.delete(k);
+    if (m.check && this.probeCheck) {
+      // The socket still answers the probe: one of those shapes was refused. Each goes alone, which tells which one.
+      for (const s of this.probeCheck) if (this.entries.has(s)) this.solo.add(s);
+      this.probeCheck = undefined;
+      this.probeTrusted = this.solo.size > 0;
+      // With nothing subscribed the socket ends this connection; should it not, the subscriptions go out here.
+      this.sendSubscribe([...this.entries.values()].filter((e) => !this.conn.offered.has(e.symbol)));
+    }
+  }
+
+  /** The probe alone, as the first message of a connection: does the socket still answer it? */
+  private sendProbeCheck(): void {
+    const ws = this.ws;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    const instrument = probeInstrument(++this.probeSeq);
+    const key = priceKey(instrument);
+    const sent: Sent = { symbols: [], keys: [key], probe: key, known: false, check: true };
+    this.conn.byKey.set(key, sent);
+    this.conn.sent.add(sent);
+    ws.send(JSON.stringify({ action: 'subscribe', instruments: [instrument] }));
   }
 
   /** "unsupported instrument: <key>": that shape is not served. */
@@ -687,7 +722,7 @@ export class VariationalPriceStream extends EventEmitter {
       this.send('unsubscribe', others.map(([, i]) => i));
     } else if (e.resolved.key !== key) return;
     this.conn.confirmed.add(e.symbol);
-    this.solo.delete(e.symbol);
+    this.settleSolo(e.symbol);
     if (!this.conn.delivered) {
       this.conn.delivered = true;
       this.attempt = 0; // a connection that delivers prices resets the backoff
@@ -747,6 +782,7 @@ export class VariationalPriceStream extends EventEmitter {
       sent = { symbols: [], keys: [], known };
     };
     for (const [symbol, instruments] of items) {
+      this.conn.offered.add(symbol);
       for (const instrument of instruments) {
         if (batch.length >= room) flush();
         carry(instrument);
@@ -764,9 +800,14 @@ export class VariationalPriceStream extends EventEmitter {
     }
   }
 
+  /** A symbol sent alone streamed or went: once none is left, a refusal may be the probe's again. */
+  private settleSolo(symbol: string): void {
+    if (this.solo.delete(symbol) && this.solo.size === 0) this.probeTrusted = false;
+  }
+
   private forget(e: Entry): void {
     this.entries.delete(e.symbol);
-    this.solo.delete(e.symbol);
+    this.settleSolo(e.symbol);
     for (const key of e.offered) if (this.owners.get(key) === e.symbol) this.owners.delete(key);
     this.latest.delete(e.symbol);
   }
