@@ -239,13 +239,16 @@ function byDecimalDesc<T>(get: (x: T) => string | undefined) {
   return (a: T, b: T) => new Decimal(get(b) ?? 0).cmp(new Decimal(get(a) ?? 0));
 }
 
-function positiveInteger(name: string) {
+function positiveInteger(name: string, max = Number.MAX_SAFE_INTEGER) {
   return (v: string): number => {
     const n = parseInteger(v, name);
-    if (n < 1) throw new InvalidArgumentError(`${name} must be at least 1`);
+    if (n < 1 || n > max) throw new InvalidArgumentError(`${name} must be from 1 to ${max}`);
     return n;
   };
 }
+
+/** The longest wait a Node.js timer takes (2^31 - 1 ms), in whole seconds. */
+const MAX_DURATION_S = 2_147_483;
 
 /**
  * `stream prices`: one JSON object per line for every price until --count prices or --duration seconds (or Ctrl-C).
@@ -267,9 +270,13 @@ export async function streamPrices(
   });
   const left = new Set(wanted);
   let printed = 0;
+  let opened = false;
   await new Promise<void>((resolve, reject) => {
     let timer: NodeJS.Timeout | undefined;
+    let done = false;
     const finish = (err?: Error) => {
+      if (done) return;
+      done = true;
       if (timer) clearTimeout(timer);
       process.removeListener('SIGINT', interrupted);
       stream.close();
@@ -278,7 +285,7 @@ export async function streamPrices(
     };
     const interrupted = () => finish();
     stream.on('price', (p) => {
-      if (printed === opts.count) return; // frames of the same tick after the last one asked for
+      if (done) return; // frames of the same tick after the last one asked for
       write(`${JSON.stringify({ symbol: p.symbol, mark_price: p.markPrice, index_price: p.indexPrice, timestamp: p.timestamp ?? null, received_at: new Date(p.receivedAt).toISOString(), key: p.key })}\n`);
       if (++printed === opts.count) finish();
     });
@@ -288,12 +295,17 @@ export async function streamPrices(
       if (left.size === 0) finish(new ActionableError('the price socket serves none of the symbols asked for', '2oolkit variational market listings'));
     });
     stream.on('state', (state, info) => {
-      if (state === 'reconnecting') console.error(`price socket: connection ended${info.reason ? ` (${info.reason})` : ''}, reconnecting in ${Math.ceil((info.delayMs ?? 0) / 1000)} s`);
+      if (state === 'open') opened = true;
+      if (state === 'reconnecting' && opened) console.error(`price socket: connection ended${info.reason ? ` (${info.reason})` : ''}, reconnecting in ${Math.ceil((info.delayMs ?? 0) / 1000)} s`);
     });
-    stream.on('error', (err) => console.error(err.message));
+    stream.on('error', (err) => {
+      if (opened) console.error(err.message); // before the first connection the failure below says it
+    });
     process.once('SIGINT', interrupted);
     if (opts.duration !== undefined) timer = setTimeout(() => finish(), opts.duration * 1000);
     stream.subscribe(wanted);
+    // The first connection must work; after that a dropped one is reconnected for as long as the command runs.
+    stream.connect().catch((err: Error) => finish(new ActionableError(`cannot reach the price socket: ${err.message.replace(/^\[variational\] price socket: /, '')}`, `check the network; the socket is ${stream.url}`)));
   });
 }
 
@@ -375,7 +387,7 @@ export function registerVariationalCommands(cmd: Command): void {
     .command('prices <symbols...>')
     .description('Mark and index price of each symbol about once a second, e.g. BTC-PERP NVDA-PERP XAU-SWAP (mainnet only)')
     .option('--count <n>', 'exit after n prices', positiveInteger('count'))
-    .option('--duration <sec>', 'exit after n seconds', positiveInteger('duration'))
+    .option('--duration <sec>', 'exit after n seconds', positiveInteger('duration', MAX_DURATION_S))
     .action(
       run(async (symbols: string[], opts) => {
         if (envOf(cmd) !== 'mainnet') throw new ActionableError('the price socket has mainnet prices only', 'run it with --env mainnet');

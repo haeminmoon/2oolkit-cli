@@ -167,23 +167,23 @@ export function quoteSpreads(stats: PlatformStats): QuoteSpread[] {
   return stats.listings.map(quoteSpread);
 }
 
+/** A plain unsigned decimal string, as the API writes prices (no sign, exponent, hex or spaces). */
+const PLAIN_DECIMAL = /^\d+(\.\d+)?$/;
+
 /** bid = mark × (1 − halfSpread), ask = mark × (1 + halfSpread), as decimal strings. */
 export function estimateQuote(markPrice: string, halfSpread: string): { bid: string; ask: string } {
-  const mark = new Decimal(markPrice);
-  const h = new Decimal(halfSpread);
-  if (!mark.isFinite() || mark.lte(0) || !h.isFinite() || h.lt(0) || h.gte(1)) throw new Error(`estimateQuote needs a positive mark price and 0 <= halfSpread < 1, got ${markPrice}, ${halfSpread}`);
+  const ok = typeof markPrice === 'string' && typeof halfSpread === 'string' && PLAIN_DECIMAL.test(markPrice) && PLAIN_DECIMAL.test(halfSpread);
+  const mark = ok ? new Decimal(markPrice) : undefined;
+  const h = ok ? new Decimal(halfSpread) : undefined;
+  if (!mark || !h || mark.lte(0) || h.gte(1)) throw new Error(`estimateQuote needs a mark price above 0 and a half spread from 0 to below 1, as decimal strings; got ${JSON.stringify(markPrice)}, ${JSON.stringify(halfSpread)}`);
   return { bid: plain(mark.times(new Decimal(1).minus(h))), ask: plain(mark.times(new Decimal(1).plus(h))) };
 }
 
-function spreadOf(size: QuoteSize, bid: string, ask: string): QuoteSpreadSize | undefined {
-  let b: Decimal, a: Decimal;
-  try {
-    b = new Decimal(bid);
-    a = new Decimal(ask);
-  } catch {
-    return undefined; // not a number: nothing to measure
-  }
-  if (!b.isFinite() || !a.isFinite() || b.lte(0) || a.lt(b)) return undefined;
+function spreadOf(size: QuoteSize, bid: unknown, ask: unknown): QuoteSpreadSize | undefined {
+  if (typeof bid !== 'string' || typeof ask !== 'string' || !PLAIN_DECIMAL.test(bid) || !PLAIN_DECIMAL.test(ask)) return undefined; // nothing to measure
+  const b = new Decimal(bid);
+  const a = new Decimal(ask);
+  if (b.lte(0) || a.lt(b)) return undefined;
   const width = a.minus(b);
   return { size, bid, ask, spread_bps: plain(width.times(20_000).div(a.plus(b))), half_spread: plain(width.div(a.plus(b))) };
 }

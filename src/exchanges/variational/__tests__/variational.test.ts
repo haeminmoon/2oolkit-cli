@@ -531,8 +531,11 @@ describe('quote spreads (to estimate a bid and ask around a live mark)', () => {
 
   it('a listing without quotes (a closed swap) has no sizes; a quote that cannot be one is left out', () => {
     expect(quoteSpread(SAMPLE.listings[1])).toEqual({ ticker: 'XAU-SWAP', mark_price: '4166.07', base_spread_bps: undefined, updated_at: undefined, sizes: [] });
-    const odd = { ...SAMPLE.listings[0], quotes: { updated_at: 'x', base: { bid: '10', ask: '9' }, size_1k: { bid: 'n/a', ask: '1' }, size_100k: { bid: '0', ask: '1' } } };
-    expect(quoteSpread(odd).sizes).toEqual([]);
+    const odd = {
+      ...SAMPLE.listings[0],
+      quotes: { updated_at: 'x', base: { bid: '10', ask: '9' }, size_1k: { bid: 'n/a', ask: '1' }, size_100k: { bid: '0', ask: '1' }, size_1m: { bid: 1, ask: 2 } as never },
+    };
+    expect(quoteSpread(odd).sizes).toEqual([]); // ask below bid, not a number, a zero bid, numbers instead of decimal strings
     expect(quoteSpreads(SAMPLE).map((s) => s.ticker)).toEqual(['BTC-PERP', 'XAU-SWAP']);
   });
 
@@ -540,6 +543,8 @@ describe('quote spreads (to estimate a bid and ask around a live mark)', () => {
     expect(estimateQuote('100', '0.0005')).toEqual({ bid: '99.95', ask: '100.05' });
     expect(estimateQuote('47552.21', '0.0000518974081929')).toEqual({ bid: '47549.7421635', ask: '47554.6778365' });
     expect(estimateQuote('0.04777', '0')).toEqual({ bid: '0.04777', ask: '0.04777' });
-    for (const [mark, half] of [['0', '0.001'], ['-1', '0.001'], ['100', '1'], ['100', '-0.1'], ['abc', '0.1']]) expect(() => estimateQuote(mark, half), `${mark} ${half}`).toThrow();
+    for (const [mark, half] of [['0', '0.001'], ['-1', '0.001'], ['100', '1'], ['100', '-0.1'], ['abc', '0.1'], ['0x10', '0.1'], ['1e2', '0.1'], [' 100', '0.1'], ['100', '5e-5']]) {
+      expect(() => estimateQuote(mark, half), `${mark} ${half}`).toThrow(/estimateQuote needs/);
+    }
   });
 });
