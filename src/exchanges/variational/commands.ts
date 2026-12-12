@@ -27,6 +27,7 @@ import {
   type VariationalEnv,
 } from './constants';
 import { VARIATIONAL_CREDENTIALS } from './credentials';
+import { normalizePriceSymbol, VariationalPriceStream } from './prices';
 import { findListing, fundingRow, listingRow, platformSummary, quoteRows, suggestTickers } from './stats';
 import type { ChildOrderSize, Page, PlatformStats, Side, StatsListing, TriggerBy } from './types';
 
@@ -238,6 +239,64 @@ function byDecimalDesc<T>(get: (x: T) => string | undefined) {
   return (a: T, b: T) => new Decimal(get(b) ?? 0).cmp(new Decimal(get(a) ?? 0));
 }
 
+function positiveInteger(name: string) {
+  return (v: string): number => {
+    const n = parseInteger(v, name);
+    if (n < 1) throw new InvalidArgumentError(`${name} must be at least 1`);
+    return n;
+  };
+}
+
+/**
+ * `stream prices`: one JSON object per line for every price until --count prices or --duration seconds (or Ctrl-C).
+ * A symbol the socket does not serve is said on stderr; when none is left the command fails. Exported for tests, which
+ * hand it a stream pointed at a local server.
+ */
+export async function streamPrices(
+  stream: VariationalPriceStream,
+  symbols: string[],
+  opts: { count?: number; duration?: number },
+  write: (line: string) => void = (line) => void process.stdout.write(line),
+): Promise<void> {
+  const wanted = symbols.map((s) => {
+    try {
+      return normalizePriceSymbol(s);
+    } catch (err) {
+      throw new ActionableError((err as Error).message, '2oolkit variational market listings');
+    }
+  });
+  const left = new Set(wanted);
+  let printed = 0;
+  await new Promise<void>((resolve, reject) => {
+    let timer: NodeJS.Timeout | undefined;
+    const finish = (err?: Error) => {
+      if (timer) clearTimeout(timer);
+      process.removeListener('SIGINT', interrupted);
+      stream.close();
+      if (err) reject(err);
+      else resolve();
+    };
+    const interrupted = () => finish();
+    stream.on('price', (p) => {
+      if (printed === opts.count) return; // frames of the same tick after the last one asked for
+      write(`${JSON.stringify({ symbol: p.symbol, mark_price: p.markPrice, index_price: p.indexPrice, timestamp: p.timestamp ?? null, received_at: new Date(p.receivedAt).toISOString(), key: p.key })}\n`);
+      if (++printed === opts.count) finish();
+    });
+    stream.on('rejected', (r) => {
+      console.error(`${r.symbol}: not streamed (${r.reason})`);
+      left.delete(r.symbol);
+      if (left.size === 0) finish(new ActionableError('the price socket serves none of the symbols asked for', '2oolkit variational market listings'));
+    });
+    stream.on('state', (state, info) => {
+      if (state === 'reconnecting') console.error(`price socket: connection ended${info.reason ? ` (${info.reason})` : ''}, reconnecting in ${Math.ceil((info.delayMs ?? 0) / 1000)} s`);
+    });
+    stream.on('error', (err) => console.error(err.message));
+    process.once('SIGINT', interrupted);
+    if (opts.duration !== undefined) timer = setTimeout(() => finish(), opts.duration * 1000);
+    stream.subscribe(wanted);
+  });
+}
+
 // ─── Registration ────────────────────────────────────────────────────────
 
 export function registerVariationalCommands(cmd: Command): void {
@@ -306,6 +365,23 @@ export function registerVariationalCommands(cmd: Command): void {
 
   readCommand(market, 'ticker <symbol>', 'Latest mark and index price of one instrument (signed)')
     .action(run(async (symbol: string) => signedClient(cmd).getTicker(symbol)));
+
+  // ── stream ──
+  const streams = cmd
+    .command('stream')
+    .description("Prices from the Omni web app's price socket, one JSON object per line (public, no key; not part of the Omni API, may change)");
+
+  streams
+    .command('prices <symbols...>')
+    .description('Mark and index price of each symbol about once a second, e.g. BTC-PERP NVDA-PERP XAU-SWAP (mainnet only)')
+    .option('--count <n>', 'exit after n prices', positiveInteger('count'))
+    .option('--duration <sec>', 'exit after n seconds', positiveInteger('duration'))
+    .action(
+      run(async (symbols: string[], opts) => {
+        if (envOf(cmd) !== 'mainnet') throw new ActionableError('the price socket has mainnet prices only', 'run it with --env mainnet');
+        await streamPrices(new VariationalPriceStream(), symbols, opts);
+      }),
+    );
 
   // ── account ──
   const account = cmd.command('account').description('Account summary (API key, read scope)');

@@ -1,3 +1,4 @@
+import Decimal from 'decimal.js';
 import { createHash } from 'crypto';
 import nacl from 'tweetnacl';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -5,7 +6,7 @@ import { ExchangeError } from '../../../core/errors';
 import { buildPlaceOrderBody, priceMeetsPrecision, requestTarget, VariationalClient } from '../client';
 import { orderParamsFromFlags, parseClientOrderId, parseOmniDecimal, parseSlippage, type OrderFlags } from '../commands';
 import { canonicalString, derivePublicKey, parseSeed, privateKeyFromSeed, signCanonical } from '../signing';
-import { findListing, fundingRow, listingRow, platformSummary, quoteRows, suggestTickers } from '../stats';
+import { estimateQuote, findListing, fundingRow, listingRow, platformSummary, quoteRows, quoteSpread, quoteSpreads, suggestTickers } from '../stats';
 import type { PlatformStats } from '../types';
 
 // Official offline vector: https://docs.variational.io/api-specification/authentication
@@ -503,5 +504,42 @@ describe('stats helpers', () => {
     expect(quoteRows(SAMPLE.listings[1])).toEqual([]);
     expect(platformSummary(SAMPLE)).toMatchObject({ num_markets: 574, listings_count: 2 });
     expect(platformSummary(SAMPLE)).not.toHaveProperty('listings');
+  });
+});
+
+describe('quote spreads (to estimate a bid and ask around a live mark)', () => {
+  it('gives each published size its spread over its own mid, to 12 significant digits (checked with Python decimal)', () => {
+    const btc = quoteSpread(SAMPLE.listings[0]);
+    expect(btc).toEqual({
+      ticker: 'BTC-PERP',
+      mark_price: '81949.0209200006',
+      base_spread_bps: '1.2568789577187207946037940000',
+      updated_at: '2026-10-16T02:51:10.363561208Z',
+      sizes: [
+        { size: 'base', bid: '81918.72', ask: '81929.02', spread_bps: '1.25726482404', half_spread: '0.0000628632412019' },
+        { size: 'size_1k', bid: '81918.72', ask: '81929.02', spread_bps: '1.25726482404', half_spread: '0.0000628632412019' },
+        { size: 'size_100k', bid: '81913.39', ask: '81937.02', spread_bps: '2.88433822045', half_spread: '0.000144216911023' },
+        { size: 'size_1m', bid: '81906.19', ask: '81947.81', spread_bps: '5.08013231291', half_spread: '0.000254006615646' },
+      ],
+    });
+    // the published base_spread_bps is the same width over the payload's mark price (docs: "in basis points of the mark price")
+    const q = SAMPLE.listings[0].quotes!.base!;
+    expect(new Decimal(q.ask).minus(q.bid).div(SAMPLE.listings[0].mark_price).times(10_000).toSignificantDigits(20).toString()).toBe(
+      new Decimal(SAMPLE.listings[0].base_spread_bps!).toSignificantDigits(20).toString(),
+    );
+  });
+
+  it('a listing without quotes (a closed swap) has no sizes; a quote that cannot be one is left out', () => {
+    expect(quoteSpread(SAMPLE.listings[1])).toEqual({ ticker: 'XAU-SWAP', mark_price: '4166.07', base_spread_bps: undefined, updated_at: undefined, sizes: [] });
+    const odd = { ...SAMPLE.listings[0], quotes: { updated_at: 'x', base: { bid: '10', ask: '9' }, size_1k: { bid: 'n/a', ask: '1' }, size_100k: { bid: '0', ask: '1' } } };
+    expect(quoteSpread(odd).sizes).toEqual([]);
+    expect(quoteSpreads(SAMPLE).map((s) => s.ticker)).toEqual(['BTC-PERP', 'XAU-SWAP']);
+  });
+
+  it('estimates bid and ask as mark × (1 ∓ half spread), in decimals', () => {
+    expect(estimateQuote('100', '0.0005')).toEqual({ bid: '99.95', ask: '100.05' });
+    expect(estimateQuote('47552.21', '0.0000518974081929')).toEqual({ bid: '47549.7421635', ask: '47554.6778365' });
+    expect(estimateQuote('0.04777', '0')).toEqual({ bid: '0.04777', ask: '0.04777' });
+    for (const [mark, half] of [['0', '0.001'], ['-1', '0.001'], ['100', '1'], ['100', '-0.1'], ['abc', '0.1']]) expect(() => estimateQuote(mark, half), `${mark} ${half}`).toThrow();
   });
 });

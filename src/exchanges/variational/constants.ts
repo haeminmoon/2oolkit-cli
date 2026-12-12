@@ -16,6 +16,12 @@ export const VARIATIONAL_API_URLS: Record<VariationalEnv, string> = {
 /** Legacy public read API (no auth). Production only; slated for deprecation in favour of the Omni API. */
 export const VARIATIONAL_STATS_URL = 'https://omni-client-api.prod.ap-northeast-1.variational.io';
 
+/**
+ * Price socket of the Omni web app (no auth). Not part of the Omni API, which has no WebSocket yet; see prices.ts.
+ * Production only.
+ */
+export const VARIATIONAL_PRICES_URL = 'wss://omni-ws-server.prod.ap-northeast-1.variational.io/prices';
+
 /** First line of the string to sign. */
 export const SIGNING_SCHEME = 'variational-omni-api/v1';
 

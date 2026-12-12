@@ -8,15 +8,18 @@ TP/SL, slippage, leverage, risk/rate limits). The API Specification pages embed 
 "Variational Omni API" v1.0.0. Merging every embedded block gives **16 operations**. Three need the `trade` scope
 (`POST /v1/orders`, `DELETE /v1/orders`, `DELETE /v1/orders/batch`); the other 13 need `read`. The Legacy API adds
 **2 public GETs**. The docs have no changelog page. The live `GET /v1/openapi.json` cannot be fetched without a
-registered key.
+registered key. Re-read on 2026-12-10 and 2026-12-12: every page the same as on 2026-12-05, so no new endpoint
+(leverage, funding, quotes and the rest are still absent).
 
-Inventory: **18 documented operations**, all implemented. 22 CLI commands (3 writes + `raw`).
+Inventory: **18 documented operations**, all implemented. 23 CLI commands (3 writes + `raw`, and `stream prices`
+on the web app's price socket, which is not part of the Omni API).
 
 | Surface | Auth | Status |
 |---|---|---|
-| **Omni API** `/v1`: `https://api.omni.variational.io` (mainnet), `https://api.omni.testnet.variational.io` (testnet) | Ed25519-signed request on **every** route, market data included. Keys are created in the Omni web app with scope `read` or `read`+`trade`, and are bound to one deployment | Early access. Testnet is open. Mainnet answers `403 ip_not_allowed` ("not on the beta allowlist"), probed 2026-12-04/05 |
+| **Omni API** `/v1`: `https://api.omni.variational.io` (mainnet), `https://api.omni.testnet.variational.io` (testnet) | Ed25519-signed request on **every** route, market data included. Keys are created in the Omni web app with scope `read` or `read`+`trade`, and are bound to one deployment | Early access. Testnet is open. Mainnet is allowlisted by IP address: from an address not on the list it answers `403 ip_not_allowed` ("not on the beta allowlist"; probed 2026-12-04/05 and again 2026-12-12), from an address on it an unsigned request gets the usual `401 missing_credentials` (production observation 2026-12-12). The docs still say "Mainnet (rolling out soon)" |
 | **Legacy public read API** `https://omni-client-api.prod.ap-northeast-1.variational.io` | none | Live. Slated for deprecation in favour of the Omni API. Limit: 10 req / 10 s per IP and 1000/min globally |
-| WebSocket | n/a | Not offered yet. The docs say "a websocket API will be released after early access" |
+| WebSocket (Omni API) | n/a | Not offered yet. The docs say "a websocket API will be released after early access" |
+| **Price socket of the Omni web app** `wss://omni-ws-server.prod.ap-northeast-1.variational.io/prices` | none | **Not the Omni API**: the market-data channel the web app itself uses, undocumented, may change or go at any time. Mark and index prices only. Used until the official WebSocket exists (see "Not in the official docs") |
 
 ## Endpoint → client → CLI
 
@@ -56,6 +59,14 @@ route is deployed on testnet (unknown routes answer `404 not_found`). **live** =
 | `GET /metadata/v2/stats` | `getStats()` | `market stats [--full]`, `market listings [--contract-type] [--sort] [--limit]`, `market listing <ticker>`, `market funding [ticker]`, `market quotes <ticker>`: views over one payload (helpers in `stats.ts`) | live test + CLI smoke; unit tests on the doc's sample |
 | `GET /metadata/stats` (legacy v1, "not recommended") | `getStatsV1()` | `market stats --v1` | live test |
 
+### Price socket of the web app (not the Omni API)
+
+| Feature | Client | CLI | Verified |
+|---|---|---|---|
+| `{"action":"subscribe"\|"unsubscribe","instruments":[…]}` → `instrument_price:<key>` frames (`pricing.price` = mark, `pricing.underlying_price` = index, `pricing.timestamp`), heartbeats, refusal texts | `VariationalPriceStream`: `subscribe` / `unsubscribe` (symbols as the Omni API names them, or instruments in full), events `price` / `state` / `rejected` / `heartbeat` / `error`, `last(symbol)`, `prices()`, `subscriptions()`, `connect()`, `close()` | `stream prices <symbols...> [--count] [--duration]` (NDJSON; mainnet only) | offline: a local socket that plays the live rules (`prices.test.ts`: discovery, refusals, reconnect and resubscribe, silence, unsubscribe, 500 a message, throwing listeners, close, the command); `ws-robustness.test.ts`; live test (BTC-PERP, NVDA-PERP, XAU-SWAP); probes 2026-12-12 |
+| Symbol ↔ instrument ↔ channel key | `variationalNormalizeSymbol`, `variationalPriceCandidates`, `variationalPriceKey`, `variationalPriceInstrumentFromKey`, `variationalSymbolOfInstrument`, `variationalCheckPriceInstrument` | n/a | unit, against keys the live socket echoed |
+| Bid/ask estimate from the legacy stats quotes | `variationalQuoteSpread(listing)`, `variationalQuoteSpreads(stats)`, `variationalEstimateQuote(mark, halfSpread)` | n/a (`market quotes` shows the quotes) | unit on the doc's sample, values checked with Python `decimal` |
+
 ### Escape hatch and transport
 
 | Feature | Client | CLI | Verified |
@@ -74,7 +85,13 @@ route is deployed on testnet (unknown routes answer `404 not_found`). **live** =
 | Error code `ip_not_allowed` (`403`, "This address is not on the beta allowlist.", no `request_id`) on mainnet | live probe 2026-12-04 and again 2026-12-05 (P6) | Mapped like any `ErrorBody`, typed in `ErrorCode`, and the CLI explains the allowlist and suggests `--env testnet` |
 | Routing comes before authentication: unknown routes answer `404 {"error_code":"not_found","error_message":"No such endpoint."}` with no `request_id`. Unsupported methods (`PUT /v1/orders`, `PATCH /v1/status`) also answer **404 `not_found`**, though the docs say `405 method_not_allowed` | live probe 2026-12-05 | Lets the live test show that every documented GET route is deployed. Nothing in the code depends on 404 versus 405 |
 | No undocumented `/v1` routes among `/v1/leverage`, `/v1/positions/{s}/leverage`, `/v1/funding`, `/v1/transfers`, `/v1/trades`, `/v1/orderbook/{s}`, `/v1/quotes`, `/v1/candles`, `/v1/fees`, `/v1/api-keys`: all `404 not_found` | live probe 2026-12-05 (unsigned) | Supports "nothing missing": the deployment's surface matches the spec as far as probed |
-| `X-RateLimit-*` headers also come on unauthenticated refusals (`limit 60`) | live probe 2026-12-05 | `rateLimit` is updated from error responses too |
+| `X-RateLimit-*` headers also came on unauthenticated refusals (`limit 60`), with a `request_id` in the body. On 2026-12-12 the same refusals carried neither | live probes 2026-12-05 and 2026-12-12 | `rateLimit` is updated from any response that has the headers and left as it was otherwise |
+| **The price socket** `wss://omni-ws-server.prod.ap-northeast-1.variational.io/prices`: the web app's market-data channel, not the Omni API. No key, login, cookie or `Origin` header needed. It can change at any time; it is replaced by the official WebSocket once Variational releases one | web app bundle (omni-v3.22.2) and live probes 2026-12-12 (about 40 short connections, no key) | The Omni API's prices are signed REST reads that spend a 60-per-minute weight budget, and the legacy stats are 40-80 s behind; a program that trades needs a price every second or two |
+| Subscribe: `{"action":"subscribe","instruments":[{"underlying","instrument_type","settlement_asset":"USDC",…}]}`; unsubscribe the same with `"unsubscribe"`. A crypto perpetual is `perpetual_future` with `funding_interval_s: 3600` **whatever its funding interval** (BTC-PERP pays every 28 800 s), key `P-BTC-USDC-3600`. A perpetual on a stock, ETF, commodity, index or currency is `perpetual_rwa_future` with `kind` = `equity` \| `etf` \| `commodity` \| `index` \| `fx`, no interval, key `P-RWA/{EQY\|ETF\|CMD\|IDX\|FX}-NVDA-USDC`. A swap is `swap` with `kind` and `funding_interval_s: 0`, its underlying the product code (`XAU-SWAP` → `XAUS`, `USOIL-SWAP` → `USOILP`; the legacy v1 tickers), key `C-CMD-XAUS-USDC-0` | web app bundle; every shape confirmed live | The web app sends 3600 for every crypto perpetual too. The class of an RWA perpetual cannot be told from its name (US500-PERP is an ETF, GPRO-PERP an index), so the stream offers every shape of a symbol in one request and keeps the one that streams: on 2026-12-12 each of the 600 listings was served by exactly one shape (422 crypto, 128 equity, 22 ETF, 8 commodity, 1 index perpetuals; 19 swaps) |
+| Refusals are plain text. `unsupported instrument: <key>` refuses that instrument only (the connection stays). `invalid instrument in request` (a crypto perpetual with another interval), `unexpected request format` (an unknown `kind`) and `too many instruments, max 500 per request` refuse the whole request and **close the connection with every subscription on it**. After the last unsubscribe, or a request that leaves nothing subscribed: `no subscriptions open, closing connection`. An unsubscribe of something not subscribed is ignored; the same instrument twice streams once; the underlying is case-sensitive (`P-btc-USDC-3600` is unsupported); a connection without subscriptions stays open | live probes 2026-12-12 | The stream builds only shapes the socket accepts (`variationalCheckPriceInstrument` throws for the rest), sends at most 500 instruments a message, and drops a symbol whose request closed the connection before it streamed, so a reconnect does not repeat it |
+| About one frame a second per instrument (also for a closed market, with its last price and that price's time) and a heartbeat about every 5 s. One connection carried all 581 perpetuals at once. Frames arrived about 0.5 s after their `pricing.timestamp` | live probes 2026-12-12 (against a clock checked with `sntp`) | `receivedAt` says the feed is alive, `timestamp` how old the price is |
+| The web app renews the connection after 10 s without a message and reconnects with a growing delay (reconnecting-websocket, up to 60 s). Its other channels on the host: `/events` and `/portfolio` (logged in), `/market_status` | web app bundle | Default `silenceMs` 10 000; reconnect from 1 s, doubling to 30 s. The other channels are not used |
+| Legacy stats quotes were 40-80 s old when fetched (2026-12-12); the docs allow caching up to 600 s. A quote's mid was within ±3.2 bp of the socket's mark at the quote's `updated_at`, on both sides (10 perpetuals) | live probe 2026-12-12 | Basis of `variationalQuoteSpread`: a bid and ask estimated as mark × (1 ∓ half spread) |
 | A 64-byte `seed‖publicKey` secret (NaCl format) is accepted and reduced to the seed. A configured `apiKey` is checked against the derived key | convenience | Catches a pasted key pair or a mismatched key before the server answers `unknown_key` |
 | CLI: `--trigger-by` is **required** for limit orders. TP/SL (standalone and attached) default to `mark` | TP/SL page: trigger price is "mark price (default)". The order-types page: web-app limit orders fill "once OLP's quoted price crosses the set limit price" | The API requires `trigger_by`. For a limit order the choice changes behaviour (a mark-triggered limit whose quote is on the wrong side of the limit can be rejected with `price_check_failed`), so the CLI does not guess |
 | CLI: attached TP/SL inherit the parent's `--max-slippage` unless `--tp-max-slippage` / `--sl-max-slippage` are given | TP/SL page: "all of the bundled orders will have the same slippage limit applied" | Matches the web app |
@@ -119,9 +136,15 @@ route is deployed on testnet (unknown routes answer `404 not_found`). **live** =
   Keep the same filters with `cursor`. `limit` is 1–500 (default 100). Other lists return everything. To follow new
   fills, poll with `start` 10 s before the newest `created_at` and dedupe on `trade_id`. The CLI prints cursors to
   stderr in table mode and returns the whole page with `--json`.
-- **Rate limits**: 60 weight per sliding minute per user, most routes 1–5 weight. `429 rate_limited` carries
-  `retry_after_ms` and a `Retry-After` header (seconds). The web app's 429 strike system can ban order placement
-  from 15 s up to 24 h. Legacy stats: 10 req / 10 s per IP.
+- **Rate limits**: 60 weight per sliding minute per user, most routes 1–5 weight. The specification gives no weight
+  per endpoint (re-read 2026-12-12), so a program budgets from the headers: `client.rateLimit` holds
+  `X-RateLimit-Limit`, `-Remaining` and `-Reset` (Unix seconds, when the full budget is back) of the latest response.
+  `429 rate_limited` carries `retry_after_ms` and a `Retry-After` header (seconds). The web app's 429 strike system
+  can ban order placement from 15 s up to 24 h. Legacy stats: 10 req / 10 s per IP. The price socket costs no weight.
+- **Prices**: `/v1/tickers` has the mark and index price only, and so does the price socket (`markPrice` =
+  `pricing.price`, `indexPrice` = `pricing.underlying_price`). Neither has a bid or ask: the legacy stats `quotes`
+  (indicative, at four sizes) are the only published ones. `base_spread_bps` is the smallest quote's width in basis
+  points of the payload's mark price.
 - **Margin**: `Position.margin_mode` (`cross` / `isolated`, swaps are isolated) and `leverage` are read-only. The
   account summary splits `cross` and per-market `isolated` balances. Omni charges no trading fee (spec `Fill`).
 - **Funding** (legacy stats): perpetuals pay per interval (`interval_rate`, positive = longs pay). Swaps pay once per
@@ -131,7 +154,9 @@ route is deployed on testnet (unknown routes answer `404 not_found`). **live** =
 
 | Item | Tag | Notes |
 |---|---|---|
-| `stream` (WebSocket) | *not in the API* | Ships "after early access" per the overview page |
+| Omni API WebSocket | *not in the API* | Ships "after early access" per the overview page. Until then mark and index prices come from the web app's price socket (`stream prices`, `VariationalPriceStream`) |
+| Price socket: DEX-token perpetuals (`dex_token_details`, key `P-{network}_{address}-…`) | *not verifiable* | In the web app's code, but no listing used it on 2026-12-12 (all 600 were served without it). Not built |
+| The web app's other sockets: `/events`, `/portfolio` (need a login), `/market_status` | *out of scope* | Not part of the API; nothing here needs them |
 | Set leverage, margin mode, isolated collateral | *not in the API* | Changed only in the web app. Read-only in the API: `margin_mode` and `leverage` of `Position` (`/v1/positions`) |
 | Arbitrary-size indicative quote, quote-then-execute, portfolio, referrals, supported assets, funding history | *not in the API* | Offered only in the web app. Official equivalents are implemented: `POST /v1/orders`, `/v1/account`, `/v1/positions`, and stats `quotes` / `funding` |
 | Stop-limit placement | *not in the API* | "Can be placed only through the web app". They are listed by order reads (`OrderType` includes `stop_limit`) |
@@ -145,12 +170,13 @@ route is deployed on testnet (unknown routes answer `404 not_found`). **live** =
 
 ## Verification
 
-- **Unit/offline**: 56 tests (`variational.test.ts` 43 cover signing vectors, transport, error mapping, order
-  builder, flag mapping and stats helpers; `cli.test.ts` 13 cover commander flags → exact request plus dry runs).
-  `npx tsc --noEmit` is clean for this folder.
-- **Live (`LIVE=1`)**: 4 tests. v2 stats, v1 stats, the testnet error envelope with `status` and rate-limit headers,
-  and route existence for all 13 documented GET routes (unsigned, `401 missing_credentials`) plus an unknown route
-  (`404 not_found`). All pass.
+- **Unit/offline**: 78 tests (`variational.test.ts` 46 cover signing vectors, transport, error mapping, order
+  builder, flag mapping, stats helpers and quote spreads; `cli.test.ts` 13 cover commander flags → exact request plus
+  dry runs; `prices.test.ts` 19 cover the price socket against a local server that plays its live rules, and the
+  `stream prices` command). The price stream is also in `ws-robustness.test.ts`. `npx tsc --noEmit` is clean.
+- **Live (`LIVE=1`)**: 5 tests. v2 stats, v1 stats, the testnet error envelope, route existence for all 13
+  documented GET routes (unsigned, `401 missing_credentials`) plus an unknown route (`404 not_found`), and the price
+  socket streaming BTC-PERP, NVDA-PERP and XAU-SWAP under the keys they resolve to. All pass (2026-12-12).
 - **Dry-run sweep** (`SWEEP_ONLY=variational`, offline and `LIVE=1`): 4/4 write commands reached their preview
   (`order create`, `order cancel`, `order cancel-all`, `raw`) with **0 requests** sent and no skips. `raw` is a
   `withWrite` command, so the sweep covers it.

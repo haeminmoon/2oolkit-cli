@@ -65,4 +65,4 @@ export { PacificaClient, PacificaWsClient } from './exchanges/pacifica';
 export { QfexClient, QfexTradeSession, QfexMarketStream } from './exchanges/qfex';
 export { TossClient, TossStream } from './exchanges/toss';
 export { UpbitClient } from './exchanges/upbit';
-export { VariationalClient } from './exchanges/variational';
+export { VariationalClient, VariationalPriceStream } from './exchanges/variational';

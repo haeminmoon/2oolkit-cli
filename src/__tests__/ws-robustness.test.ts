@@ -18,6 +18,7 @@ import { LighterWsClient } from '../exchanges/lighter/ws';
 import { OkxWebSocket } from '../exchanges/okx';
 import { PacificaWsClient } from '../exchanges/pacifica';
 import { QfexTradeSession } from '../exchanges/qfex/trade';
+import { VariationalPriceStream } from '../exchanges/variational';
 
 type FrameHandler = { feed: (text: string) => void; on: (ev: 'error', fn: (e: Error) => void) => unknown };
 
@@ -25,6 +26,7 @@ const clients: Array<{ name: string; make: () => FrameHandler }> = [
   { name: 'okx', make: () => { const c = new OkxWebSocket({ url: 'ws://127.0.0.1:1' }); return { feed: (t) => c.onFrame(t), on: (e, f) => c.on(e, f) }; } },
   { name: 'backpack', make: () => { const c = new BackpackWebSocket(); return { feed: (t) => (c as unknown as { handleFrame(t: string): void }).handleFrame(t), on: (e, f) => c.on(e, f) }; } },
   { name: 'pacifica', make: () => { const c = new PacificaWsClient(); return { feed: (t) => (c as unknown as { handleText(t: string): void }).handleText(t), on: (e, f) => c.on(e, f) }; } },
+  { name: 'variational-prices', make: () => { const c = new VariationalPriceStream(); return { feed: (t) => (c as unknown as { handle(t: string): void }).handle(t), on: (e, f) => c.on(e, f) }; } },
 ];
 
 describe('WebSocket clients survive malformed frames', () => {
@@ -156,6 +158,7 @@ describe('a client that was closed handles no further frame', () => {
         (() => { const c = new OkxWebSocket({ url }); return { name: 'okx', client: c, socket: () => (c as unknown as { ws?: EventEmitter }).ws, method: 'onFrame' }; })(),
         (() => { const c = new ArcusWsClient({ url }); return { name: 'arcus', client: c, socket: () => (c as unknown as { ws?: EventEmitter }).ws, method: 'handle' }; })(),
         (() => { const c = new HyperliquidWsClient({ url, reconnect: false }); return { name: 'hyperliquid', client: c, socket: () => (c as unknown as { ws?: EventEmitter }).ws, method: 'handleRaw' }; })(),
+        (() => { const c = new VariationalPriceStream({ url }); return { name: 'variational-prices', client: c, socket: () => (c as unknown as { ws?: EventEmitter }).ws, method: 'handle' }; })(),
       ];
       for (const { name, client, socket, method } of made) {
         await client.connect();

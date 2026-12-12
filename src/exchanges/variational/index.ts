@@ -14,7 +14,36 @@ export type {
   SignedRequestOptions as VariationalRequestOptions,
 } from './client';
 import { KEY_HELP } from './key-help';
-export { VARIATIONAL_API_URLS, VARIATIONAL_STATS_URL, type VariationalEnv } from './constants';
+export { VARIATIONAL_API_URLS, VARIATIONAL_PRICES_URL, VARIATIONAL_STATS_URL, type VariationalEnv } from './constants';
+export {
+  VariationalPriceStream,
+  VARIATIONAL_ASSET_CLASSES,
+  VARIATIONAL_PRICE_MAX_PER_MESSAGE,
+  VARIATIONAL_PRICE_PERP_INTERVAL,
+  checkPriceInstrument as variationalCheckPriceInstrument,
+  normalizePriceSymbol as variationalNormalizeSymbol,
+  priceCandidates as variationalPriceCandidates,
+  priceInstrumentFromKey as variationalPriceInstrumentFromKey,
+  priceKey as variationalPriceKey,
+  priceSymbolOf as variationalSymbolOfInstrument,
+} from './prices';
+export type {
+  VariationalAssetClass,
+  VariationalPrice,
+  VariationalPriceInstrument,
+  VariationalPriceRejection,
+  VariationalPriceStateInfo,
+  VariationalPriceStreamOptions,
+  VariationalPriceStreamState,
+  VariationalPriceTarget,
+} from './prices';
+export {
+  estimateQuote as variationalEstimateQuote,
+  findListing as variationalFindListing,
+  quoteSpread as variationalQuoteSpread,
+  quoteSpreads as variationalQuoteSpreads,
+} from './stats';
+export type { QuoteSpread as VariationalQuoteSpread, QuoteSpreadSize as VariationalQuoteSpreadSize, QuoteSize as VariationalQuoteSize } from './stats';
 export { canonicalString as variationalCanonicalString, derivePublicKey as variationalPublicKey } from './signing';
 export type * as VariationalTypes from './types';
 

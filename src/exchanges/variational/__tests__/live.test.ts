@@ -34,8 +34,10 @@ describe.skipIf(!process.env.LIVE)('variational live (public)', () => {
     expect(err).toBeInstanceOf(ExchangeError);
     expect((err as ExchangeError).code).toBe('missing_credentials');
     expect((err as ExchangeError).status).toBe(401);
-    expect((err as ExchangeError).data).toHaveProperty('request_id');
-    expect(testnet.rateLimit.limit).toBeGreaterThan(0);
+    expect((err as ExchangeError).data).toMatchObject({ error_code: 'missing_credentials', error_message: expect.any(String) });
+    // On 2026-12-05 this refusal also carried a request_id and X-RateLimit-* headers; on 2026-12-12 it carried neither
+    // (the spec makes both optional). A refusal without them leaves `rateLimit` as it was.
+    expect(testnet.rateLimit.limit === undefined || testnet.rateLimit.limit > 0).toBe(true);
   });
 
   // Routing happens before authentication: an unknown route is `404 not_found`, a deployed one `401 missing_credentials`.

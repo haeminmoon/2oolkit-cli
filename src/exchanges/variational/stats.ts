@@ -1,3 +1,4 @@
+import Decimal from 'decimal.js';
 import type { PerpetualFunding, PlatformStats, StatsListing, SwapFunding } from './types';
 
 /**
@@ -117,6 +118,79 @@ export function quoteRows(l: StatsListing): Array<{ size: string; bid: string; a
     const v = q[size];
     return v ? [{ size, bid: v.bid, ask: v.ask, updated_at: q.updated_at }] : [];
   });
+}
+
+export type QuoteSize = (typeof QUOTE_SIZES)[number];
+
+/** One published quote size, with its spread as a fraction of its own mid. */
+export interface QuoteSpreadSize {
+  size: QuoteSize;
+  bid: string;
+  ask: string;
+  /** (ask − bid) / mid × 10 000. */
+  spread_bps: string;
+  /** (ask − bid) / (ask + bid): half the spread over the mid. bid ≈ mark × (1 − half_spread), ask ≈ mark × (1 + half_spread). */
+  half_spread: string;
+}
+
+export interface QuoteSpread {
+  ticker: string;
+  /** The payload's mark price (priced at another moment than the quotes). */
+  mark_price: string;
+  /** As published: the smallest quote's spread in basis points of `mark_price`. */
+  base_spread_bps?: string;
+  /** When the quotes were fetched. They may be cached for up to 600 s (docs); 40-80 s old was seen on 2026-12-12. */
+  updated_at?: string;
+  /** The sizes that are published (none while a swap market is closed). */
+  sizes: QuoteSpreadSize[];
+}
+
+/**
+ * The spread of each published quote of a listing, for estimating a bid and ask around a live mark price (the price
+ * socket has no bid or ask): `estimateQuote(mark, spread.sizes[0].half_spread)`. Measured on 2026-12-12, the mid of a
+ * quote was within ±3.2 bp of the socket's mark at the quote's `updated_at`, on both sides. The quotes are indicative;
+ * a market order fills at the firm quote the OLP makes then.
+ */
+export function quoteSpread(l: StatsListing): QuoteSpread {
+  const q = l.quotes;
+  const sizes: QuoteSpreadSize[] = [];
+  for (const size of QUOTE_SIZES) {
+    const v = q?.[size];
+    const row = v ? spreadOf(size, v.bid, v.ask) : undefined;
+    if (row) sizes.push(row);
+  }
+  return { ticker: l.ticker, mark_price: l.mark_price, base_spread_bps: l.base_spread_bps, updated_at: q?.updated_at, sizes };
+}
+
+/** quoteSpread of every listing. */
+export function quoteSpreads(stats: PlatformStats): QuoteSpread[] {
+  return stats.listings.map(quoteSpread);
+}
+
+/** bid = mark × (1 − halfSpread), ask = mark × (1 + halfSpread), as decimal strings. */
+export function estimateQuote(markPrice: string, halfSpread: string): { bid: string; ask: string } {
+  const mark = new Decimal(markPrice);
+  const h = new Decimal(halfSpread);
+  if (!mark.isFinite() || mark.lte(0) || !h.isFinite() || h.lt(0) || h.gte(1)) throw new Error(`estimateQuote needs a positive mark price and 0 <= halfSpread < 1, got ${markPrice}, ${halfSpread}`);
+  return { bid: plain(mark.times(new Decimal(1).minus(h))), ask: plain(mark.times(new Decimal(1).plus(h))) };
+}
+
+function spreadOf(size: QuoteSize, bid: string, ask: string): QuoteSpreadSize | undefined {
+  let b: Decimal, a: Decimal;
+  try {
+    b = new Decimal(bid);
+    a = new Decimal(ask);
+  } catch {
+    return undefined; // not a number: nothing to measure
+  }
+  if (!b.isFinite() || !a.isFinite() || b.lte(0) || a.lt(b)) return undefined;
+  const width = a.minus(b);
+  return { size, bid, ask, spread_bps: plain(width.times(20_000).div(a.plus(b))), half_spread: plain(width.div(a.plus(b))) };
+}
+
+/** 12 significant digits, never in exponent notation. */
+function plain(d: Decimal): string {
+  return d.toSignificantDigits(12).toFixed();
 }
 
 export function isoFromSeconds(s: number | null | undefined): string | null {
