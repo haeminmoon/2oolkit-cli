@@ -38,11 +38,13 @@ import { VARIATIONAL_PRICES_URL } from './constants';
  * the shapes it does not serve, one by one, and streams the one it does. That shape is kept and is the only one
  * subscribed again after a reconnect. A symbol whose every shape was refused is dropped with a `rejected` event.
  *
- * Every subscribe message ends with an instrument no listing can be (`ack<n>`, in small letters): the socket answers it
- * "unsupported instrument" at once, which tells that the message was read. So when the socket refuses a request as a
- * whole, the refused message is the first one without that answer, never a guess: a symbol alone in it is dropped
- * with a `rejected` event; several are sent again one per message on the next connection, which tells which one it
- * was. The stream does not offer a dropped symbol again.
+ * Every subscribe message ends with an instrument no listing is (`ACKPROBE<n>`): the socket answers it "unsupported
+ * instrument" at once, as it answers any shape it does not serve, which tells that the message was read. So when the
+ * socket refuses a request as a whole, the refused message is the first one without that answer, not a guess: a symbol
+ * alone in it is dropped with a `rejected` event; several are sent again one per message on the next connection, which
+ * tells which one it was. Should the socket ever refuse a message of shapes that streamed before, the probe is the
+ * suspect: the stream goes on without probes, and then picks the refused message as best it can. A refused request
+ * ends the connection. The stream does not offer a dropped symbol again.
  */
 
 export const VARIATIONAL_ASSET_CLASSES = ['equity', 'etf', 'commodity', 'index', 'fx'] as const;
@@ -81,11 +83,15 @@ const rwa = (underlying: string, kind: VariationalAssetClass): VariationalPriceI
 const swap = (underlying: string, kind: VariationalAssetClass): VariationalPriceInstrument =>
   Object.freeze({ underlying, instrument_type: 'swap', settlement_asset: 'USDC', kind, funding_interval_s: 0 } as const);
 
+/** The underlying of the probe that ends every subscribe message (see VariationalPriceStream). */
+const PROBE = /^ACKPROBE\d+$/;
+
 /** `btc` → `BTC-PERP`, `xau-swap` → `XAU-SWAP`. Throws for anything that cannot be an Omni symbol. */
 export function normalizePriceSymbol(symbol: string): string {
   const s = String(symbol).trim().toUpperCase();
   const full = /-(PERP|SWAP)$/.test(s) ? s : `${s}-PERP`;
   if (!SYMBOL.test(full)) throw new Error(`a Variational symbol looks like BTC-PERP, NVDA-PERP or XAU-SWAP, got "${symbol}"`);
+  if (PROBE.test(full.slice(0, full.lastIndexOf('-')))) throw new Error(`${full} is the name of the stream's own probe, not a listing`);
   return full;
 }
 
@@ -145,6 +151,7 @@ export function checkPriceInstrument(input: VariationalPriceInstrument): Variati
     case 'perpetual_future':
     case 'perpetual_rwa_future':
       if (!PERP_UNDERLYING.test(underlying)) throw new Error(`instrument underlying must be 1-32 capitals, digits or "_", got ${JSON.stringify(underlying)}`);
+      if (PROBE.test(underlying)) throw new Error(`${underlying} is the name of the stream's own probe, not a listing`);
       if (i.instrument_type === 'perpetual_rwa_future') {
         if (!classOk) throw new Error(`instrument kind must be one of ${VARIATIONAL_ASSET_CLASSES.join(', ')}`);
         return rwa(underlying, kind);
@@ -260,8 +267,12 @@ interface Entry {
 interface Sent {
   /** The symbols whose shapes it carried. */
   symbols: string[];
-  /** The keys it carried, its `ack<n>` included. */
+  /** The keys it carried, its probe's included. */
   keys: string[];
+  /** Its probe's key: then only the probe's answer counts (a frame may belong to an earlier subscribe of the same shape). */
+  probe?: string;
+  /** It carried only shapes that streamed before. */
+  known: boolean;
 }
 
 /** What one connection did. */
@@ -280,9 +291,12 @@ interface Connection {
 
 const newConnection = (): Connection => ({ opened: false, delivered: false, sent: new Set(), byKey: new Map(), confirmed: new Set() });
 
-/** The instrument that ends every subscribe message: small letters, so no listing; the socket answers it at once. */
-const ackInstrument = (n: number): VariationalPriceInstrument =>
-  ({ underlying: `ack${n}`, instrument_type: 'perpetual_future', settlement_asset: 'USDC', funding_interval_s: 3600 }) as const;
+/**
+ * The instrument that ends every subscribe message: shaped like a crypto perpetual, named as no listing is, so the
+ * socket answers it as it answers any shape it does not serve (live probe 2026-12-12).
+ */
+const probeInstrument = (n: number): VariationalPriceInstrument =>
+  ({ underlying: `ACKPROBE${n}`, instrument_type: 'perpetual_future', settlement_asset: 'USDC', funding_interval_s: 3600 }) as const;
 
 type StreamEvent = 'price' | 'state' | 'rejected' | 'heartbeat';
 
@@ -323,7 +337,9 @@ export class VariationalPriceStream extends EventEmitter {
   private readonly reconnect: boolean;
   /** Lowered when the socket says it takes fewer instruments a message. */
   private maxPerMessage = VARIATIONAL_PRICE_MAX_PER_MESSAGE;
-  private ackSeq = 0;
+  private probeSeq = 0;
+  /** Whether subscribe messages end with a probe; off for good once a probe is suspected of a refusal. */
+  private probing = true;
   /** Symbols sent one per message: they were in a refused request with others, and which one it was is not known yet. */
   private readonly solo = new Set<string>();
 
@@ -597,34 +613,41 @@ export class VariationalPriceStream extends EventEmitter {
   }
 
   /**
-   * The socket refused a whole request and closes the connection. It reads messages in order, answers each `ack<n>`
-   * at once and nothing of a request it refuses, and its answers arrive in order: so the refused message is the first
-   * one that has no answer yet. A symbol alone in it is dropped, so that a reconnect does not send it again; several
-   * are sent one per message on the next connection. Messages after it were not read: they go out again.
+   * The socket refused a whole request and closes the connection. It reads messages in order, answers a probe at once
+   * and nothing of a request it refuses, and its answers arrive in order: so with probes the refused message is the
+   * first one that has no answer yet. A symbol alone in it is dropped, so that a reconnect does not send it again;
+   * several are sent one per message on the next connection. Messages after it were not read: they go out again.
+   * Without probes the refused message is a guess: the first unanswered one that offered new symbols, else the first.
    */
   private requestRefused(text: string): void {
     this.conn.endReason = text;
-    const culprit: Sent | undefined = this.conn.sent.values().next().value;
-    if (!culprit) return; // every message was answered: the refusal is not about one of them
+    const unanswered = [...this.conn.sent];
+    const culprit = unanswered[0]?.probe ? unanswered[0] : (unanswered.find((m) => !m.known) ?? unanswered[0]);
+    if (culprit) this.blame(culprit, text);
+    // The socket ends the connection after a refusal; ending it here too makes the next step the same if it ever does not.
+    const ws = this.ws;
+    if (ws?.readyState === WebSocket.OPEN) ws.close();
+  }
+
+  private blame(culprit: Sent, text: string): void {
     this.conn.sent.delete(culprit);
+    if (culprit.probe && culprit.known) {
+      // Shapes that streamed before, refused together with a probe: the probe is the suspect. Go on without probes.
+      this.probing = false;
+      return;
+    }
     const suspects = culprit.symbols.filter((s) => this.entries.has(s) && !this.conn.confirmed.has(s));
     if (suspects.length > 1) {
       for (const s of suspects) this.solo.add(s);
       return;
     }
-    const gone: VariationalPriceInstrument[] = [];
-    for (const symbol of suspects) {
-      const e = this.entries.get(symbol)!;
-      gone.push(...(e.resolved ? [e.resolved.instrument] : e.candidates.values()));
-      this.reject(e, text);
-    }
-    this.send('unsubscribe', gone); // should the connection stay open, nothing of it is left subscribed
+    for (const symbol of suspects) this.reject(this.entries.get(symbol)!, text);
   }
 
-  /** An answer for one of a message's keys: the socket read that message. */
+  /** An answer for one of a message's keys: the socket read that message. With a probe, only the probe's answer counts. */
   private answered(key: string): void {
     const m = this.conn.byKey.get(key);
-    if (!m) return;
+    if (!m || (m.probe && key !== m.probe)) return;
     this.conn.sent.delete(m);
     for (const k of m.keys) if (this.conn.byKey.get(k) === m) this.conn.byKey.delete(k);
   }
@@ -696,31 +719,32 @@ export class VariationalPriceStream extends EventEmitter {
   private sendSubscribe(entries: Entry[]): void {
     const shapes = (e: Entry): [string, VariationalPriceInstrument[]] => [e.symbol, e.resolved ? [e.resolved.instrument] : [...e.candidates.values()]];
     const together = entries.filter((e) => !this.solo.has(e.symbol));
-    this.sendOffers(together.filter((e) => e.resolved).map(shapes));
-    this.sendOffers(together.filter((e) => !e.resolved).map(shapes));
-    for (const e of entries) if (this.solo.has(e.symbol)) this.sendOffers([shapes(e)]);
+    this.sendOffers(together.filter((e) => e.resolved).map(shapes), true);
+    this.sendOffers(together.filter((e) => !e.resolved).map(shapes), false);
+    for (const e of entries) if (this.solo.has(e.symbol)) this.sendOffers([shapes(e)], !!e.resolved);
   }
 
-  private sendOffers(items: Array<[string, VariationalPriceInstrument[]]>): void {
+  private sendOffers(items: Array<[string, VariationalPriceInstrument[]]>, known: boolean): void {
     const ws = this.ws;
     if (!ws || ws.readyState !== WebSocket.OPEN || items.length === 0) return;
-    const withAck = this.maxPerMessage >= 2;
-    const room = withAck ? this.maxPerMessage - 1 : this.maxPerMessage;
+    const probing = this.probing && this.maxPerMessage >= 2;
+    const room = probing ? this.maxPerMessage - 1 : this.maxPerMessage;
     let batch: VariationalPriceInstrument[] = [];
-    let sent: Sent = { symbols: [], keys: [] };
-    const carry = (instrument: VariationalPriceInstrument) => {
+    let sent: Sent = { symbols: [], keys: [], known };
+    const carry = (instrument: VariationalPriceInstrument): string => {
       batch.push(instrument);
       const key = priceKey(instrument);
       sent.keys.push(key);
       this.conn.byKey.set(key, sent);
+      return key;
     };
     const flush = () => {
       if (!batch.length) return;
-      if (withAck) carry(ackInstrument(++this.ackSeq));
+      if (probing) sent.probe = carry(probeInstrument(++this.probeSeq));
       ws.send(JSON.stringify({ action: 'subscribe', instruments: batch }));
       this.conn.sent.add(sent);
       batch = [];
-      sent = { symbols: [], keys: [] };
+      sent = { symbols: [], keys: [], known };
     };
     for (const [symbol, instruments] of items) {
       for (const instrument of instruments) {

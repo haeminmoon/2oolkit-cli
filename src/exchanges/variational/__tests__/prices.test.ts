@@ -51,8 +51,10 @@ class FakePriceSocket {
   private readonly subs = new Map<ServerSocket, Set<string>>();
   private readonly ending = new Set<ServerSocket>();
   private held: Array<[ServerSocket, string]> = [];
-  /** An underlying whose subscription is refused with a text that closes the connection (a change on Variational's side). */
-  refuseUnderlying?: string;
+  /** Instruments whose request is refused as a whole (a change on Variational's side). */
+  refuse?: (instrument: any) => boolean;
+  /** Whether a refused request ends the connection (it does on the live socket). */
+  closeOnRefusal = true;
   maxPerRequest = 500;
   /** Hold the "unsupported instrument" texts back until release(). */
   holdRefusals = false;
@@ -92,6 +94,10 @@ class FakePriceSocket {
     this.received.push({ socket: n, action: msg.action, instruments: msg.instruments, read });
     if (!read) return;
     const end = (why: string) => {
+      if (!this.closeOnRefusal && why !== 'no subscriptions open, closing connection') {
+        socket.send(why); // refused, the connection stays
+        return;
+      }
       this.ending.add(socket);
       socket.send(why);
       socket.close();
@@ -102,7 +108,7 @@ class FakePriceSocket {
     const keys = msg.instruments.map(keyOf);
     const refusal = keys.find((k: ReturnType<typeof keyOf>) => typeof k !== 'string') as { refuse: string } | undefined;
     if (refusal) return end(refusal.refuse);
-    if (msg.action === 'subscribe' && msg.instruments.some((i: any) => i.underlying === this.refuseUnderlying)) return end('invalid instrument in request');
+    if (msg.action === 'subscribe' && this.refuse && msg.instruments.some((i: any) => this.refuse!(i))) return end('invalid instrument in request');
     const subs = this.subs.get(socket)!;
     for (const key of keys as string[]) {
       if (msg.action === 'unsubscribe') subs.delete(key);
@@ -148,9 +154,9 @@ class FakePriceSocket {
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
-/** The instruments of a message without the `ack<n>` that ends every subscribe. */
+/** The instruments of a message without the probe that ends every subscribe. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const real = (instruments: any[]) => instruments.filter((i) => !/^ack\d+$/.test(i.underlying));
+const real = (instruments: any[]) => instruments.filter((i) => !/^ACKPROBE\d+$/.test(i.underlying));
 
 async function until(cond: () => boolean, ms = 4000): Promise<void> {
   const end = Date.now() + ms;
@@ -254,7 +260,7 @@ describe('VariationalPriceStream against a local price socket', () => {
     expect(fake.received).toHaveLength(1);
     expect(fake.received[0].action).toBe('subscribe');
     expect(real(fake.received[0].instruments)).toHaveLength(6 + 6 + 10 + 6);
-    expect(fake.received[0].instruments.at(-1)).toEqual({ underlying: 'ack1', instrument_type: 'perpetual_future', settlement_asset: 'USDC', funding_interval_s: 3600 });
+    expect(fake.received[0].instruments.at(-1)).toEqual({ underlying: 'ACKPROBE1', instrument_type: 'perpetual_future', settlement_asset: 'USDC', funding_interval_s: 3600 });
     expect(seen.rejected[0]).toEqual({ symbol: 'NOPE-PERP', reason: expect.stringContaining('none of the shapes'), keys: priceCandidates('NOPE-PERP').map(priceKey) });
 
     fake.tick();
@@ -381,7 +387,7 @@ describe('VariationalPriceStream against a local price socket', () => {
     await until(() => fake.subscribed('P-RWA/EQY-NVDA-USDC'));
     fake.tick();
     await until(() => seen.prices.length === 2);
-    fake.refuseUnderlying = 'BAD';
+    fake.refuse = (i) => i.underlying === 'BAD';
     let opens = 0;
     stream.on('state', (s) => {
       // right after a reconnect, before any frame: the subscribe again of BTC and NVDA has no answer yet
@@ -412,7 +418,7 @@ describe('VariationalPriceStream against a local price socket', () => {
     stream.subscribe(Array.from({ length: 90 }, (_, n) => `S${n}-PERP`));
     await until(() => seen.rejected.length === 90 && stream!.state === 'idle');
     expect(fake.received.slice(0, 2).map((r) => [r.socket, r.instruments.length])).toEqual([
-      [0, 500], // 499 shapes and the ack
+      [0, 500], // 499 shapes and the probe
       [0, 42],
     ]);
     // the first message left the connection with nothing, so the second was not read: its symbols went out again
@@ -430,7 +436,7 @@ describe('VariationalPriceStream against a local price socket', () => {
     stream.subscribe('BTC-PERP');
     await until(() => fake.subscribed('P-BTC-USDC-3600'));
     expect(subscribedOn(0).map((r) => r.instruments.length)).toEqual([7]);
-    expect(subscribedOn(1).map((r) => r.instruments.length)).toEqual([4, 4]); // three shapes and the ack each
+    expect(subscribedOn(1).map((r) => r.instruments.length)).toEqual([4, 4]); // three shapes and the probe each
     expect(seen.rejected).toEqual([]);
     expect(seen.states[2][1].reason).toBe('too many instruments, max 4 per request');
   });
@@ -600,9 +606,9 @@ describe('VariationalPriceStream against a local price socket', () => {
   it('the refused message is the first without an answer: a symbol given in full before it is not blamed', async () => {
     stream = new VariationalPriceStream({ url: fake.url, minReconnectDelayMs: 100 });
     const seen = watch(stream);
-    fake.refuseUnderlying = 'BAD';
+    fake.refuse = (i) => i.underlying === 'BAD';
     stream.subscribe({ underlying: 'BTC', instrument_type: 'perpetual_future', settlement_asset: 'USDC', funding_interval_s: 3600 });
-    await until(() => fake.subscribed('P-BTC-USDC-3600')); // subscribed, no frame yet: only its ack says it was read
+    await until(() => fake.subscribed('P-BTC-USDC-3600')); // subscribed, no frame yet: only its probe says it was read
     stream.subscribe('BAD-PERP');
     await until(() => seen.rejected.length === 1);
     expect(seen.rejected[0]).toMatchObject({ symbol: 'BAD-PERP', reason: 'invalid instrument in request' });
@@ -615,7 +621,7 @@ describe('VariationalPriceStream against a local price socket', () => {
   it('several symbols in a refused message go alone on the next connection, and only the one at fault is dropped', async () => {
     stream = new VariationalPriceStream({ url: fake.url, minReconnectDelayMs: 100 });
     const seen = watch(stream);
-    fake.refuseUnderlying = 'BAD';
+    fake.refuse = (i) => i.underlying === 'BAD';
     stream.subscribe(['ETH-PERP', 'BAD-PERP', 'NVDA-PERP']); // one message
     await until(() => seen.rejected.length === 1);
     expect(seen.rejected[0]).toMatchObject({ symbol: 'BAD-PERP', reason: 'invalid instrument in request' });
@@ -640,7 +646,7 @@ describe('VariationalPriceStream against a local price socket', () => {
     await until(() => fake.subscribed('P-RWA/EQY-NVDA-USDC'));
     fake.tick();
     await until(() => seen.prices.length === 2);
-    fake.refuseUnderlying = 'BTC';
+    fake.refuse = (i) => i.underlying === 'BTC';
     fake.dropAll();
     await until(() => seen.rejected.length === 1);
     expect(seen.rejected[0]).toMatchObject({ symbol: 'BTC-PERP', reason: 'invalid instrument in request' });
@@ -653,15 +659,14 @@ describe('VariationalPriceStream against a local price socket', () => {
   it('a symbol re-offered with the one shape still open is not blamed for the refused message after it', async () => {
     stream = new VariationalPriceStream({ url: fake.url, minReconnectDelayMs: 100 });
     const seen = watch(stream);
+    const entries = (stream as unknown as { entries: Map<string, { candidates: Map<string, unknown> }> }).entries;
     stream.subscribe('BTC-PERP');
     await until(() => fake.subscribed('P-BTC-USDC-3600'));
     fake.tick();
     await until(() => seen.prices.length === 1);
-    fake.holdRefusals = true; // NVDA's other shapes are not refused before the drop
     stream.subscribe('NVDA-PERP');
-    await until(() => fake.subscribed('P-RWA/EQY-NVDA-USDC'));
-    fake.holdRefusals = false;
-    fake.refuseUnderlying = 'BAD';
+    await until(() => entries.get('NVDA-PERP')?.candidates.size === 1); // five shapes refused, no frame yet
+    fake.refuse = (i) => i.underlying === 'BAD';
     let opens = 0;
     stream.on('state', (s) => {
       if (s === 'open' && ++opens === 1) stream!.subscribe('BAD-PERP');
@@ -669,11 +674,67 @@ describe('VariationalPriceStream against a local price socket', () => {
     fake.dropAll();
     await until(() => seen.rejected.length === 1);
     expect(seen.rejected[0].symbol).toBe('BAD-PERP');
-    await until(() => fake.subscribed('P-RWA/EQY-NVDA-USDC') && fake.subscribed('P-BTC-USDC-3600'));
+    expect(subscribedOn(1).map((r) => real(r.instruments).map(priceKey))).toEqual([['P-BTC-USDC-3600'], ['P-RWA/EQY-NVDA-USDC'], priceCandidates('BAD').map(priceKey)]);
+    await until(() => fake.sockets.length === 3 && fake.subscribed('P-RWA/EQY-NVDA-USDC') && fake.subscribed('P-BTC-USDC-3600'));
     expect(stream.subscriptions().map((s) => s.symbol)).toEqual(['BTC-PERP', 'NVDA-PERP']);
   });
 
-  it('every subscribe message ends with its own ack, and nothing else is in small letters', async () => {
+  it('a frame of an earlier subscribe of the same shape does not count as an answer to the new message', async () => {
+    stream = new VariationalPriceStream({ url: fake.url, minReconnectDelayMs: 100 });
+    const seen = watch(stream);
+    stream.subscribe(['BTC-PERP', 'NVDA-PERP']); // NVDA keeps the connection when BTC goes
+    await until(() => fake.subscribed('P-RWA/EQY-NVDA-USDC'));
+    fake.tick();
+    await until(() => seen.prices.length === 2);
+    fake.refuse = (i) => i.underlying === 'BAD';
+    stream.unsubscribe('BTC-PERP');
+    stream.subscribe(['BTC-PERP', 'BAD-PERP']);
+    stream.subscribe('ETH-PERP');
+    expect(fake.sockets).toHaveLength(1);
+    // a BTC frame of the first subscribe, still on its way when the new messages left
+    (stream as unknown as { handle(t: string): void }).handle(JSON.stringify({ channel: 'instrument_price:P-BTC-USDC-3600', pricing: { price: '100.5', underlying_price: '100.6' } }));
+    await until(() => seen.rejected.length === 1);
+    expect(seen.rejected[0].symbol).toBe('BAD-PERP');
+    await until(() => fake.subscribed('P-ETH-USDC-3600') && fake.subscribed('P-BTC-USDC-3600'));
+    expect(stream.subscriptions().map((s) => s.symbol).sort()).toEqual(['BTC-PERP', 'ETH-PERP', 'NVDA-PERP']);
+    expect(seen.rejected).toHaveLength(1);
+  });
+
+  it('should the socket start refusing the probe, the stream goes on without it and keeps its symbols', async () => {
+    stream = new VariationalPriceStream({ url: fake.url, minReconnectDelayMs: 100 });
+    const seen = watch(stream);
+    stream.subscribe(['BTC-PERP', 'NVDA-PERP']);
+    await until(() => fake.subscribed('P-RWA/EQY-NVDA-USDC'));
+    fake.tick();
+    await until(() => seen.prices.length === 2);
+    fake.refuse = (i) => /^ACKPROBE/.test(i.underlying);
+    fake.dropAll();
+    await until(() => fake.sockets.length === 3 && fake.subscribed('P-BTC-USDC-3600') && fake.subscribed('P-RWA/EQY-NVDA-USDC'));
+    expect(subscribedOn(1).map((r) => r.instruments.length)).toEqual([3]); // two shapes and the probe: refused
+    expect(subscribedOn(2).map((r) => r.instruments.length)).toEqual([2]); // no probe any more
+    stream.subscribe('ETH-PERP');
+    await until(() => fake.subscribed('P-ETH-USDC-3600'));
+    expect(subscribedOn(2).at(-1)!.instruments.map(priceKey)).toEqual(priceCandidates('ETH').map(priceKey));
+    fake.tick();
+    await until(() => seen.prices.length === 5);
+    expect(seen.rejected).toEqual([]);
+  });
+
+  it('a refused request ends the connection from this side too, should the socket ever keep it', async () => {
+    fake.closeOnRefusal = false;
+    stream = new VariationalPriceStream({ url: fake.url, minReconnectDelayMs: 100 });
+    const seen = watch(stream);
+    fake.refuse = (i) => i.underlying === 'BAD';
+    stream.subscribe(['ETH-PERP', 'BAD-PERP']);
+    await until(() => seen.rejected.length === 1);
+    expect(seen.rejected[0].symbol).toBe('BAD-PERP');
+    await until(() => fake.subscribed('P-ETH-USDC-3600'));
+    fake.tick();
+    await until(() => seen.prices.length === 1);
+    expect(fake.sockets.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('every subscribe message ends with its own probe; no symbol or instrument may take its name', async () => {
     stream = new VariationalPriceStream({ url: fake.url });
     watch(stream);
     stream.subscribe('BTC-PERP');
@@ -681,8 +742,10 @@ describe('VariationalPriceStream against a local price socket', () => {
     stream.subscribe(['NVDA-PERP', 'XAU-SWAP']);
     await until(() => fake.subscribed('P-RWA/EQY-NVDA-USDC') && fake.subscribed('C-CMD-XAUS-USDC-0'));
     const subs = fake.received.filter((r) => r.action === 'subscribe');
-    expect(subs.map((r) => r.instruments.at(-1).underlying)).toEqual(['ack1', 'ack2']);
-    expect(subs.flatMap((r) => r.instruments.slice(0, -1)).every((i: { underlying: string }) => i.underlying === i.underlying.toUpperCase())).toBe(true);
+    expect(subs.map((r) => r.instruments.at(-1).underlying)).toEqual(['ACKPROBE1', 'ACKPROBE2']);
+    expect(subs.flatMap((r) => r.instruments.slice(0, -1)).some((i: { underlying: string }) => /^ACKPROBE/.test(i.underlying))).toBe(false);
+    expect(() => stream!.subscribe('ackprobe7')).toThrow(/probe/);
+    expect(() => stream!.subscribe({ underlying: 'ACKPROBE7', instrument_type: 'perpetual_future', settlement_asset: 'USDC', funding_interval_s: 3600 })).toThrow(/probe/);
   });
 
   it('a wait longer than a timer can hold is cut to the longest one, never fired at once', async () => {
