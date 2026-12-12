@@ -732,17 +732,36 @@ describe('VariationalPriceStream against a local price socket', () => {
     fake.dropAll();
     await until(() => seen.rejected.length === 1);
     expect(seen.rejected[0]).toMatchObject({ symbol: 'BTC-PERP', reason: 'invalid instrument in request' });
-    // the probe alone first: answered; what went out after it was not read, the socket ending the connection
-    expect(subscribedOn(2).map((r) => [r.read, r.instruments.map((i: { underlying: string }) => i.underlying)])).toEqual([
-      [true, ['ACKPROBE3']],
-      [false, ['NVDA', 'ACKPROBE4']],
-      [false, ['BTC', 'ACKPROBE5']],
+    // the probe alone first, answered; then each symbol alone on the next connection
+    expect(subscribedOn(2).map((r) => [r.read, r.instruments.map((i: { underlying: string }) => i.underlying)])).toEqual([[true, ['ACKPROBE3']]]);
+    expect(subscribedOn(3).map((r) => r.instruments.map((i: { underlying: string }) => i.underlying))).toEqual([
+      ['NVDA', 'ACKPROBE4'],
+      ['BTC', 'ACKPROBE5'],
     ]);
     await until(() => fake.subscribed('P-RWA/EQY-NVDA-USDC'));
     fake.tick();
     await until(() => seen.prices.length === 3);
     expect(stream.subscriptions().map((s) => s.symbol)).toEqual(['NVDA-PERP']);
     expect(seen.rejected).toHaveLength(1);
+  });
+
+  it('the trust a probe check gives covers the symbols it sent alone, not what comes after them', async () => {
+    stream = new VariationalPriceStream({ url: fake.url, minReconnectDelayMs: 100, maxReconnectDelayMs: 200 });
+    const seen = watch(stream);
+    stream.subscribe(['NVDA-PERP', 'BTC-PERP']);
+    await until(() => fake.subscribed('P-BTC-USDC-3600') && fake.subscribed('P-RWA/EQY-NVDA-USDC'));
+    fake.tick();
+    await until(() => seen.prices.length === 2);
+    fake.refuse = (i) => i.underlying === 'BTC';
+    fake.dropAll();
+    await until(() => seen.rejected.length === 1 && fake.subscribed('P-RWA/EQY-NVDA-USDC'));
+    // NVDA went alone and was read, no frame yet: now the socket starts refusing the probe
+    fake.refuse = (i) => /^ACKPROBE/.test(i.underlying);
+    fake.dropAll();
+    await until(() => fake.subscribed('P-RWA/EQY-NVDA-USDC') && subscribedOn(fake.sockets.length - 1).some((r) => r.instruments.length === 1 && r.instruments[0].underlying === 'NVDA'));
+    fake.tick();
+    await until(() => seen.prices.length === 3);
+    expect(seen.rejected.map((r) => r.symbol)).toEqual(['BTC-PERP']);
   });
 
   it('a refused request ends the connection from this side too, should the socket ever keep it', async () => {

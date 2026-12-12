@@ -276,6 +276,8 @@ interface Sent {
   known: boolean;
   /** It carried the probe alone, to learn whether the socket still answers it. */
   check?: boolean;
+  /** A symbol sent alone right after the socket answered the probe alone: a refusal of it is the symbol's. */
+  trusted?: boolean;
 }
 
 /** What one connection did. */
@@ -346,8 +348,8 @@ export class VariationalPriceStream extends EventEmitter {
   private probing = true;
   /** Symbols of a refused message of shapes that streamed before: the next connection asks the probe alone first. */
   private probeCheck?: string[];
-  /** The probe was just answered alone: until the symbols sent alone are settled, a refusal is theirs, not the probe's. */
-  private probeTrusted = false;
+  /** The probe was just answered alone: the symbols sent alone next are trusted with it (their refusal is theirs). */
+  private trustSolos = false;
   /** Symbols sent one per message: they were in a refused request with others, and which one it was is not known yet. */
   private readonly solo = new Set<string>();
 
@@ -647,7 +649,7 @@ export class VariationalPriceStream extends EventEmitter {
       return;
     }
     const suspects = culprit.symbols.filter((s) => this.entries.has(s) && !this.conn.confirmed.has(s));
-    if (culprit.probe && culprit.known && suspects.length && !this.probeTrusted) {
+    if (culprit.probe && culprit.known && suspects.length && !culprit.trusted) {
       // Shapes that streamed before, refused with the probe: either may be at fault. Ask the probe alone first.
       this.probeCheck = suspects;
       return;
@@ -666,12 +668,13 @@ export class VariationalPriceStream extends EventEmitter {
     this.conn.sent.delete(m);
     for (const k of m.keys) if (this.conn.byKey.get(k) === m) this.conn.byKey.delete(k);
     if (m.check && this.probeCheck) {
-      // The socket still answers the probe: one of those shapes was refused. Each goes alone, which tells which one.
+      // The socket still answers the probe: one of those shapes was refused. Each goes alone on the next connection,
+      // which tells which one. This one is done (the socket ends a connection with nothing subscribed anyway).
       for (const s of this.probeCheck) if (this.entries.has(s)) this.solo.add(s);
       this.probeCheck = undefined;
-      this.probeTrusted = this.solo.size > 0;
-      // With nothing subscribed the socket ends this connection; should it not, the subscriptions go out here.
-      this.sendSubscribe([...this.entries.values()].filter((e) => !this.conn.offered.has(e.symbol)));
+      this.trustSolos = true;
+      const ws = this.ws;
+      if (ws?.readyState === WebSocket.OPEN) ws.close();
     }
   }
 
@@ -722,7 +725,7 @@ export class VariationalPriceStream extends EventEmitter {
       this.send('unsubscribe', others.map(([, i]) => i));
     } else if (e.resolved.key !== key) return;
     this.conn.confirmed.add(e.symbol);
-    this.settleSolo(e.symbol);
+    this.solo.delete(e.symbol);
     if (!this.conn.delivered) {
       this.conn.delivered = true;
       this.attempt = 0; // a connection that delivers prices resets the backoff
@@ -756,16 +759,19 @@ export class VariationalPriceStream extends EventEmitter {
     const together = entries.filter((e) => !this.solo.has(e.symbol));
     this.sendOffers(together.filter((e) => e.resolved).map(shapes), true);
     this.sendOffers(together.filter((e) => !e.resolved).map(shapes), false);
-    for (const e of entries) if (this.solo.has(e.symbol)) this.sendOffers([shapes(e)], !!e.resolved);
+    let alone = false;
+    for (const e of entries) if (this.solo.has(e.symbol)) alone = this.sendOffers([shapes(e)], !!e.resolved, this.trustSolos) || alone;
+    if (alone) this.trustSolos = false;
   }
 
-  private sendOffers(items: Array<[string, VariationalPriceInstrument[]]>, known: boolean): void {
+  /** Subscribe messages for these symbols, each ending with a probe; false when nothing could be sent. */
+  private sendOffers(items: Array<[string, VariationalPriceInstrument[]]>, known: boolean, trusted = false): boolean {
     const ws = this.ws;
-    if (!ws || ws.readyState !== WebSocket.OPEN || items.length === 0) return;
+    if (!ws || ws.readyState !== WebSocket.OPEN || items.length === 0) return false;
     const probing = this.probing && this.maxPerMessage >= 2;
     const room = probing ? this.maxPerMessage - 1 : this.maxPerMessage;
     let batch: VariationalPriceInstrument[] = [];
-    let sent: Sent = { symbols: [], keys: [], known };
+    let sent: Sent = { symbols: [], keys: [], known, trusted };
     const carry = (instrument: VariationalPriceInstrument): string => {
       batch.push(instrument);
       const key = priceKey(instrument);
@@ -779,7 +785,7 @@ export class VariationalPriceStream extends EventEmitter {
       ws.send(JSON.stringify({ action: 'subscribe', instruments: batch }));
       this.conn.sent.add(sent);
       batch = [];
-      sent = { symbols: [], keys: [], known };
+      sent = { symbols: [], keys: [], known, trusted };
     };
     for (const [symbol, instruments] of items) {
       this.conn.offered.add(symbol);
@@ -790,6 +796,7 @@ export class VariationalPriceStream extends EventEmitter {
       }
     }
     flush();
+    return true;
   }
 
   private send(action: 'subscribe' | 'unsubscribe', instruments: VariationalPriceInstrument[]): void {
@@ -800,14 +807,9 @@ export class VariationalPriceStream extends EventEmitter {
     }
   }
 
-  /** A symbol sent alone streamed or went: once none is left, a refusal may be the probe's again. */
-  private settleSolo(symbol: string): void {
-    if (this.solo.delete(symbol) && this.solo.size === 0) this.probeTrusted = false;
-  }
-
   private forget(e: Entry): void {
     this.entries.delete(e.symbol);
-    this.settleSolo(e.symbol);
+    this.solo.delete(e.symbol);
     for (const key of e.offered) if (this.owners.get(key) === e.symbol) this.owners.delete(key);
     this.latest.delete(e.symbol);
   }
