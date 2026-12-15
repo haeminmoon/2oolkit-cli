@@ -86,15 +86,35 @@ describe('pacifica CLI → payload mapping', () => {
     expect(resolveBuilder({}, 'SOL-USDC')).toEqual({ builderCode: null }); // spot: builder codes are rejected there
     process.env.PACIFICA_BUILDER_FEE_RATE = '0.0003';
     expect(resolveBuilder({}, 'BTC')).toEqual({ builderCode: 'MINE', feeRate: '0.0003' });
-    // a rate that is not a number is refused where it is read, not sent
-    process.env.PACIFICA_BUILDER_FEE_RATE = 'abc';
-    expect(() => resolveBuilder({}, 'BTC')).toThrow(/builderFeeRate setting is not a fee rate/);
+    // A rate setting that cannot be read stops the order it would go into, and only that: an order with a rate of
+    // its own, an order on spot (no code there) and an order without a code never look at it.
+    for (const bad of ['abc', '1bp', '1e-4', '.0001', '-0.0001', '1', '5', '0.01%']) {
+      process.env.PACIFICA_BUILDER_FEE_RATE = bad;
+      expect(() => resolveBuilder({}, 'BTC'), bad).toThrow(/builderFeeRate setting is not a fee rate/);
+      expect(resolveBuilder({ feeRate: '0.0002' }, 'BTC'), bad).toEqual({ builderCode: 'MINE', feeRate: '0.0002' });
+      expect(resolveBuilder({}, 'SOL-USDC'), bad).toEqual({ builderCode: null });
+      expect(resolveBuilder({ builderCode: false }, 'BTC'), bad).toEqual({ builderCode: null });
+    }
+    // the hint says where the value is: here it comes from the environment, so `config set` would not change it
+    const fromEnv = (() => {
+      try {
+        resolveBuilder({}, 'BTC');
+      } catch (e) {
+        return e as ActionableError;
+      }
+    })();
+    expect(fromEnv?.hint).toContain('environment variable PACIFICA_BUILDER_FEE_RATE');
+    process.env.PACIFICA_BUILDER_FEE_RATE = '0';
+    expect(resolveBuilder({}, 'BTC')).toEqual({ builderCode: 'MINE', feeRate: '0' });
     delete process.env.PACIFICA_BUILDER_FEE_RATE;
     // what an account wrote to switch a code off, when one was attached by default, still means "none"
     for (const off of ['none', 'NONE', ' none ', 'off', 'false', '0', '-']) {
       process.env.PACIFICA_BUILDER_CODE = off;
       expect(resolveBuilder({}, 'BTC'), off).toEqual({ builderCode: null });
     }
+    // and without a code a rate setting is not looked at, whatever it holds
+    process.env.PACIFICA_BUILDER_FEE_RATE = 'abc';
+    expect(resolveBuilder({}, 'BTC')).toEqual({ builderCode: null });
   });
 
   it('position close flips the side and is reduce-only', () => {
@@ -224,6 +244,13 @@ describe('pacifica CLI → payload mapping', () => {
     process.env.PACIFICA_BUILDER_MAX_FEE_RATE = '0.0002';
     const stored = await withBuilderHint(() => Promise.reject(builderErr), [{ code: 'MYCODE' }], 'ACC').catch((x) => x);
     expect(stored.hint).toMatch(/^2oolkit pacifica account builder-approve {3}\(or add --no-builder-code;/);
+    delete process.env.PACIFICA_BUILDER_CODE;
+    delete process.env.PACIFICA_BUILDER_MAX_FEE_RATE;
+    // a stored ceiling that cannot be read is no ceiling: the hint asks for the rate rather than print a command that stops
+    process.env.PACIFICA_BUILDER_CODE = 'MYCODE';
+    process.env.PACIFICA_BUILDER_MAX_FEE_RATE = '1bp';
+    const unreadable = await withBuilderHint(() => Promise.reject(builderErr), [{ code: 'MYCODE' }], 'ACC').catch((x) => x);
+    expect(unreadable.hint).toMatch(/^2oolkit pacifica account builder-approve --max-fee-rate <rate> /);
     delete process.env.PACIFICA_BUILDER_CODE;
     delete process.env.PACIFICA_BUILDER_MAX_FEE_RATE;
     // an order that carried no code is not told to approve one, whatever the exchange's message says
@@ -374,7 +401,6 @@ describe('pacifica CLI dry runs', () => {
     const none = await run('account', 'builder-approve', '--json');
     expect(none.exitCode).toBe(1);
     expect(none.out).toMatch(/no builder code: pass --code/);
-    expect((await run('account', 'builder-approve', '--code', 'none', '--max-fee-rate', '0.0002', '--json')).out).toMatch(/no builder code: pass --code/);
     // a code without a ceiling: the highest rate is the person's own number, never a built-in one;
     // what is offered instead is the command, complete but for that number
     const noRate = await run('account', 'builder-approve', '--code', 'MYCODE');
@@ -383,28 +409,36 @@ describe('pacifica CLI dry runs', () => {
     expect(noRate.out).toContain('Try: 2oolkit pacifica account builder-approve --code MYCODE --max-fee-rate <rate>');
     const ok = JSON.parse((await run('account', 'builder-approve', '--code', 'MYCODE', '--max-fee-rate', '0.0002', '--json')).out);
     expect(ok).toMatchObject({ dryRun: true, action: 'account.builder-approve', request: { type: 'approve_builder_code', data: { builder_code: 'MYCODE', max_fee_rate: '0.0002' } } });
-    expect(ok.note).toBeUndefined();
+    // the preview says the ceiling in percent too: a rate typed in the wrong unit is seen before it is signed
+    expect(ok.note).toBe('max fee rate 0.0002 = 0.02% of an order’s notional');
 
     // the settings of an account that uses a code stand in for both options, and the preview says where the rate is from
     process.env.PACIFICA_BUILDER_CODE = 'MYCODE';
     process.env.PACIFICA_BUILDER_MAX_FEE_RATE = '0.0003';
     const fromSettings = JSON.parse((await run('account', 'builder-approve', '--json')).out);
     expect(fromSettings.request.data).toEqual({ builder_code: 'MYCODE', max_fee_rate: '0.0003' });
-    expect(fromSettings.note).toContain('max fee rate 0.0003: the builderMaxFeeRate setting');
-    expect(fromSettings.note).toContain('orders carry builder code MYCODE (the builderCode setting)');
+    expect(fromSettings.note).toBe(
+      'one-time: orders carry builder code MYCODE (the builderCode setting) and are rejected until it is approved; max fee rate 0.0003 = 0.03% of an order’s notional (the builderMaxFeeRate setting)',
+    );
     // the stored ceiling is the account's own code's: another code is approved only at a rate given with the command
     const other = await run('account', 'builder-approve', '--code', 'OTHER', '--json');
     expect(other.exitCode).toBe(1);
     expect(other.out).toContain('no fee rate to approve for builder code OTHER');
-    expect(JSON.parse((await run('account', 'builder-approve', '--code', 'OTHER', '--max-fee-rate', '0.0001', '--json')).out).request.data).toEqual({
-      builder_code: 'OTHER',
-      max_fee_rate: '0.0001',
+    expect(JSON.parse((await run('account', 'builder-approve', '--code', 'OTHER', '--max-fee-rate', '0.0001', '--json')).out)).toMatchObject({
+      request: { data: { builder_code: 'OTHER', max_fee_rate: '0.0001' } },
+      note: 'max fee rate 0.0001 = 0.01% of an order’s notional',
     });
-    // a stored ceiling that is no number is refused before anything is previewed
-    process.env.PACIFICA_BUILDER_MAX_FEE_RATE = 'abc';
-    const bad = await run('account', 'builder-approve', '--json');
-    expect(bad.exitCode).toBe(1);
-    expect(JSON.parse(bad.out).message).toBe('pacifica: the builderMaxFeeRate setting is not a fee rate: "abc"');
+    // A stored ceiling that is no rate is refused before anything is previewed — when it would be used. Given with
+    // the command, the rate is the command's and the setting is not looked at.
+    for (const bad of ['abc', '1bp', '1e-4', '-0.001', '1', '5']) {
+      process.env.PACIFICA_BUILDER_MAX_FEE_RATE = bad;
+      const refused = await run('account', 'builder-approve', '--json');
+      expect(refused.exitCode, bad).toBe(1);
+      expect(JSON.parse(refused.out).message, bad).toBe(`pacifica: the builderMaxFeeRate setting is not a fee rate: "${bad}"`);
+      expect(JSON.parse(refused.out).hint, bad).toContain('environment variable PACIFICA_BUILDER_MAX_FEE_RATE');
+      const given = JSON.parse((await run('account', 'builder-approve', '--max-fee-rate', '0.0002', '--json')).out);
+      expect(given.request.data, bad).toEqual({ builder_code: 'MYCODE', max_fee_rate: '0.0002' });
+    }
     delete process.env.PACIFICA_BUILDER_MAX_FEE_RATE;
 
     const revoke = await run('account', 'builder-revoke', '--json');
@@ -414,6 +448,57 @@ describe('pacifica CLI dry runs', () => {
     expect(noCode.exitCode).toBe(1);
     expect(noCode.out).toMatch(/no builder code: pass --code/);
     expect(noCode.out).toContain('account builder-approvals lists the codes the account has approved');
+  });
+
+  it('builder-approve refuses a ceiling that is no fraction below 1: negative, 100% or more, another notation', async () => {
+    for (const bad of ['-1', '-0.0001', '1', '5', '1e-4', '.0001', '0.01%', 'abc']) {
+      // commander refuses the option itself; nothing is previewed
+      await expect(run('account', 'builder-approve', '--code', 'MYCODE', '--max-fee-rate', bad, '--json'), bad).rejects.toThrow(/max-fee-rate must be a fee rate as a fraction below 1/);
+    }
+    for (const fine of ['0', '0.0001', '0.000100000000', '0.9999']) {
+      const { out } = await run('account', 'builder-approve', '--code', 'MYCODE', '--max-fee-rate', fine, '--json');
+      expect(JSON.parse(out).request.data.max_fee_rate, fine).toBe(fine);
+    }
+    // the same bound on an order's own rate
+    await expect(run('order', 'create', '-s', 'BTC', '--side', 'buy', '-t', 'market', '-q', '0.001', '--builder-code', 'MYCODE', '--fee-rate', '5', '--json')).rejects.toThrow(
+      /fee-rate must be a fee rate as a fraction below 1/,
+    );
+  });
+
+  it('builder-approve / builder-revoke: a typed --code that names nothing is an error, never the account’s own code', async () => {
+    process.env.PACIFICA_BUILDER_CODE = 'MYCODE';
+    process.env.PACIFICA_BUILDER_MAX_FEE_RATE = '0.0002';
+    for (const word of ['none', 'off', 'FALSE', '0', '-']) {
+      for (const command of ['builder-approve', 'builder-revoke']) {
+        // `--code=…` so that "-" is the option's value
+        const r = await run('account', command, `--code=${word}`, '--json');
+        expect(r.exitCode, `${command} ${word}`).toBe(1);
+        expect(JSON.parse(r.out), `${command} ${word}`).toMatchObject({ message: `--code ${word}: not a builder code` });
+        expect(r.out, `${command} ${word}`).not.toContain('dryRun');
+      }
+    }
+    // without the option it is the account's own code, as before
+    expect(JSON.parse((await run('account', 'builder-revoke', '--json')).out).request.data).toEqual({ builder_code: 'MYCODE' });
+  });
+
+  it('a rate setting that cannot be read stands in the way of nothing but the order or approval it would go into', async () => {
+    process.env.PACIFICA_BUILDER_CODE = 'MYCODE';
+    process.env.PACIFICA_BUILDER_FEE_RATE = '1bp';
+    process.env.PACIFICA_BUILDER_MAX_FEE_RATE = '1bp';
+    // previews that have nothing to do with a builder code
+    const cancel = JSON.parse((await run('order', 'cancel', '-s', 'BTC', '--order-id', '42', '--json')).out);
+    expect(cancel).toMatchObject({ dryRun: true, request: { type: 'cancel_order', data: { symbol: 'BTC', order_id: 42 } } });
+    expect(JSON.parse((await run('order', 'cancel-all', '--json')).out)).toMatchObject({ dryRun: true, request: { type: 'cancel_all_orders' } });
+    expect(JSON.parse((await run('account', 'whoami', '--json')).out)).toMatchObject({ builderCode: 'MYCODE', builderFeeRate: '1bp' });
+    // an order with a rate of its own, and one without the code, go through
+    const own = JSON.parse((await run('order', 'create', '-s', 'BTC', '--side', 'buy', '-t', 'market', '-q', '0.001', '--fee-rate', '0.0002', '--json')).out);
+    expect(own.request.data).toMatchObject({ builder_code: 'MYCODE', fee_rate: '0.0002' });
+    const plain = JSON.parse((await run('order', 'create', '-s', 'BTC', '--side', 'buy', '-t', 'market', '-q', '0.001', '--no-builder-code', '--json')).out);
+    expect(plain.request.data).not.toHaveProperty('builder_code');
+    // the order that would carry the unreadable rate is the one that stops
+    const stopped = await run('order', 'create', '-s', 'BTC', '--side', 'buy', '-t', 'market', '-q', '0.001', '--json');
+    expect(stopped.exitCode).toBe(1);
+    expect(JSON.parse(stopped.out).message).toBe('pacifica: the builderFeeRate setting is not a fee rate: "1bp"');
   });
 
   it('whoami names no builder code unless the account has one', async () => {
@@ -502,6 +587,67 @@ describe('pacifica CLI dry runs', () => {
     expect(posts[0].body.builder_code).toBe('MYCODE');
     expect(lines.join('\n')).toContain('Error: [pacifica] 400 Account X has not approved builder code MYCODE');
     expect(lines.join('\n')).toContain('Try: 2oolkit pacifica account builder-approve --max-fee-rate <rate>   (or add --no-builder-code; to stop attaching it:');
+  });
+
+  /** Run a command with `--yes` against a server that answers every POST with `reply`; made-up key. */
+  async function send(args: string[], reply: { status: number; body: unknown }) {
+    process.env.PACIFICA_WALLET_PRIVATE_KEY = SECRET;
+    const program = new Command('2oolkit').exitOverride();
+    exchange.register(program.command('pacifica'));
+    const lines: string[] = [];
+    const log = vi.spyOn(console, 'log').mockImplementation((...a: unknown[]) => void lines.push(a.join(' ')));
+    const err = vi.spyOn(console, 'error').mockImplementation((...a: unknown[]) => void lines.push(a.join(' ')));
+    const posts: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const gets: string[] = [];
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
+      if (init.method === 'POST') {
+        posts.push({ url, body: JSON.parse(init.body as string) });
+        return new Response(JSON.stringify(reply.body), { status: reply.status });
+      }
+      gets.push(url);
+      return new Response(JSON.stringify({ success: true, data: [] }));
+    });
+    const prev = process.exitCode;
+    process.exitCode = undefined;
+    try {
+      await program.parseAsync(['node', '2oolkit', 'pacifica', ...args, '--yes']);
+    } finally {
+      log.mockRestore();
+      err.mockRestore();
+      vi.unstubAllGlobals();
+    }
+    const exitCode = process.exitCode as number | undefined;
+    process.exitCode = prev;
+    return { posts, gets, out: lines.join('\n'), exitCode };
+  }
+
+  it('a cancel is sent whatever the fee-rate settings hold', async () => {
+    process.env.PACIFICA_BUILDER_CODE = 'MYCODE';
+    process.env.PACIFICA_BUILDER_FEE_RATE = '1e-4';
+    process.env.PACIFICA_BUILDER_MAX_FEE_RATE = 'abc';
+    const r = await send(['order', 'cancel', '-s', 'BTC', '--order-id', '42'], { status: 200, body: { success: true, data: null, error: null, code: null } });
+    expect(r.exitCode).toBeUndefined();
+    expect(r.posts).toHaveLength(1);
+    expect(r.posts[0].url).toBe('https://api.pacifica.fi/api/v1/orders/cancel');
+    expect(r.posts[0].body).toMatchObject({ symbol: 'BTC', order_id: 42 });
+    expect(r.posts[0].body).not.toHaveProperty('builder_code');
+  });
+
+  it('a rejected approval or revocation is not answered with "approve the code": that hint is for orders', async () => {
+    const rejected = { status: 400, body: { success: false, data: null, error: 'Account X has not approved builder code MYCODE', code: 400, error_id: 'unspecified' } };
+    for (const args of [
+      ['account', 'builder-revoke', '--code', 'MYCODE'],
+      ['account', 'builder-approve', '--code', 'MYCODE', '--max-fee-rate', '0.0002'],
+    ]) {
+      const r = await send(args, rejected);
+      expect(r.exitCode, args[1]).toBe(1);
+      expect(r.posts, args[1]).toHaveLength(1);
+      expect(r.out, args[1]).toContain('Account X has not approved builder code MYCODE');
+      expect(r.out, args[1]).not.toContain('builder-approve --');
+      expect(r.out, args[1]).not.toContain('Try: 2oolkit pacifica account builder-approve');
+      // and no approvals are read to explain a rejection that is not an order's
+      expect(r.gets, args[1]).toEqual([]);
+    }
   });
 
   it('raw POST is a dry run', async () => {

@@ -5,6 +5,7 @@ import { BATCH_ACTION_TYPES, isSpotSymbol, STRATEGY_TYPES, type PacificaBatchAct
 import * as R from '../requests';
 import { PacificaWsClient } from '../ws';
 import {
+  ABOUT_A_BUILDER_CODE,
   accountRead,
   addBuilderOptions,
   addLegOptions,
@@ -75,7 +76,8 @@ export function orderCreateSpec(o: CliOrderOpts): R.PacificaRequestSpec {
  */
 export async function sendSpec(spec: R.PacificaRequestSpec, ws?: boolean): Promise<unknown> {
   const client = signingClient();
-  const uses = builderUses([spec.data]);
+  // a rejected approval, revocation or owner's rate change is not an order that needs its code approved
+  const uses = ABOUT_A_BUILDER_CODE.has(spec.type) ? [] : builderUses([spec.data]);
   if (!ws) return withBuilderHint(() => client.execute(spec), uses, client.account);
   const s = settings();
   const socket = new PacificaWsClient({ env: s.env, apiKey: s.apiKey, client, reconnect: false });

@@ -2,6 +2,7 @@ import { Argument, Command } from 'commander';
 import { action, confirmWrite, oneOf, readCommand, writeCommand } from '../../../core/cli';
 import { namedCode } from '../../../core/codes';
 import { ActionableError } from '../../../core/errors';
+import Decimal from 'decimal.js';
 import { PORTFOLIO_TIME_RANGES, PRIVACY_MODES } from '../constants';
 import * as R from '../requests';
 import { publicKeyFromSecret } from '../signing';
@@ -9,13 +10,14 @@ import {
   accountRead,
   addProofOptions,
   configuredClient,
-  dec,
   ID,
   mainKeyClient,
   paged,
   parseBool,
   parseUuid,
   proofFromOpts,
+  rate,
+  rateSetting,
   readAccount,
   settings,
   signingClient,
@@ -31,6 +33,17 @@ export function autoLendValue(v: string): boolean | null {
   if (v === 'enabled') return false;
   if (v === 'disabled') return true;
   throw new ActionableError(`state must be one of: ${AUTO_LEND_STATES.join(', ')}`);
+}
+
+/**
+ * `--code` of an approval or a revocation, as typed: a code, or an error. A word that means none names nothing —
+ * and must not quietly stand for the account's own code, which is what leaving the option out means.
+ */
+function codeOption(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  const code = namedCode(value);
+  if (!code) throw new ActionableError(`--code ${value}: not a builder code`, 'name the code itself, or leave --code out for the account’s own (the builderCode setting)');
+  return code;
 }
 
 export function registerAccountCommands(cmd: Command): void {
@@ -167,17 +180,20 @@ export function registerAccountCommands(cmd: Command): void {
 
   writeCommand(account, 'builder-approve', 'Approve a builder code (required before orders carry it)')
     .option('--code <code>', 'builder code (default: the builderCode setting)')
-    .option('--max-fee-rate <rate>', 'highest fee rate you accept, as a fraction, e.g. 0.0001 = 1 bp (default: the builderMaxFeeRate setting)', dec('max-fee-rate'))
+    .option(
+      '--max-fee-rate <rate>',
+      'highest fee rate you accept, as a fraction below 1, e.g. 0.0001 = 1 bp (default, for the account’s own code only: the builderMaxFeeRate setting)',
+      rate('max-fee-rate'),
+    )
     .action(
       action(async (o) => {
         const s = settings();
-        const code = namedCode(o.code) ?? s.builderCode;
+        const code = codeOption(o.code) ?? s.builderCode;
         if (!code) throw new ActionableError('no builder code: pass --code or set builderCode');
         const own = code === s.builderCode;
         // Nothing is approved on a guess: the ceiling is the person's own number. The stored one belongs to the
         // account's own code; for any other code the rate comes with the command.
-        const stored = own ? s.builderMaxFeeRate : undefined;
-        const maxFeeRate = o.maxFeeRate ?? stored;
+        const maxFeeRate: string | undefined = o.maxFeeRate ?? (own ? rateSetting(s, 'builderMaxFeeRate') : undefined);
         if (!maxFeeRate) {
           throw new ActionableError(
             `no fee rate to approve for builder code ${code}`,
@@ -185,13 +201,9 @@ export function registerAccountCommands(cmd: Command): void {
           );
         }
         const spec = R.approveBuilderCodeRequest({ builderCode: code, maxFeeRate });
-        const note =
-          [
-            own ? `one-time: orders carry builder code ${code} (the builderCode setting) and are rejected until it is approved` : '',
-            o.maxFeeRate === undefined ? `max fee rate ${maxFeeRate}: the builderMaxFeeRate setting` : '',
-          ]
-            .filter(Boolean)
-            .join('; ') || undefined;
+        // the ceiling in the unit people think in: a rate typed as 5 for "5 bp" would be 500%
+        const ceiling = `max fee rate ${maxFeeRate} = ${new Decimal(maxFeeRate).mul(100).toFixed()}% of an order’s notional${o.maxFeeRate === undefined ? ' (the builderMaxFeeRate setting)' : ''}`;
+        const note = own ? `one-time: orders carry builder code ${code} (the builderCode setting) and are rejected until it is approved; ${ceiling}` : ceiling;
         if (!confirmWrite(o, { exchange: ID, action: 'account.builder-approve', request: spec, note })) return;
         return sendSpec(spec);
       }),
@@ -201,7 +213,7 @@ export function registerAccountCommands(cmd: Command): void {
     .option('--code <code>', 'builder code (default: the builderCode setting)')
     .action(
       action(async (o) => {
-        const code = namedCode(o.code) ?? settings().builderCode;
+        const code = codeOption(o.code) ?? settings().builderCode;
         if (!code) throw new ActionableError('no builder code: pass --code', `2oolkit ${ID} account builder-approvals lists the codes the account has approved`);
         const spec = R.revokeBuilderCodeRequest(code);
         if (!confirmWrite(o, { exchange: ID, action: 'account.builder-revoke', request: spec })) return;

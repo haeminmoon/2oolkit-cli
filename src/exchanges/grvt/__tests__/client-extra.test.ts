@@ -286,6 +286,7 @@ describe('grvt CLI (offline)', () => {
     const err: string[] = [];
     const log = vi.spyOn(console, 'log').mockImplementation((m: unknown) => void out.push(String(m)));
     const e = vi.spyOn(console, 'error').mockImplementation((m: unknown) => void err.push(String(m)));
+    const home = process.env.TOOLKIT_HOME;
     process.env.TOOLKIT_HOME = '/nonexistent-grvt-test-home';
     try {
       await program().parseAsync(['grvt', ...argv], { from: 'user' });
@@ -294,7 +295,9 @@ describe('grvt CLI (offline)', () => {
     } finally {
       log.mockRestore();
       e.mockRestore();
-      delete process.env.TOOLKIT_HOME;
+      // put back, not deleted: without it a later test would read the real home folder
+      if (home === undefined) delete process.env.TOOLKIT_HOME;
+      else process.env.TOOLKIT_HOME = home;
       process.exitCode = 0;
     }
     return { out, err };

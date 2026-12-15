@@ -65,4 +65,11 @@ describe('qfex signing', () => {
     expect(full.params.account_id).toBe('acc');
     expect(full.params.builder_code).toBe('bc');
   });
+
+  it('a word that means none is no builder code in the auth message, whoever passed it', () => {
+    for (const word of [undefined, null, '', 'none', 'NONE', ' off ', 'false', '0', '-']) {
+      expect(qfexWsAuthMessage('k', 's', { builderCode: word }).params, JSON.stringify(word)).not.toHaveProperty('builder_code');
+    }
+    expect(qfexWsAuthMessage('k', 's', { builderCode: ' bc ' }).params.builder_code).toBe('bc');
+  });
 });

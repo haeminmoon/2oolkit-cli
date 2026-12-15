@@ -1,5 +1,6 @@
 import { InvalidArgumentError, type Command } from 'commander';
 import { action, confirmWrite, oneOf, parseDecimal, parseInteger, parseJson, parseList, parseTime, readCommand, writeCommand } from '../../../core/cli';
+import { namedCode } from '../../../core/codes';
 import { ActionableError } from '../../../core/errors';
 import {
   buildBracketOrders,
@@ -289,6 +290,11 @@ export function chaseOrderFromFlags(opts: Record<string, unknown>, ctx: { subAcc
   }
   const clientId = str('clientId') ?? generateClientOrderId();
   if (!isUint64(clientId) || clientId === '0') throw new ActionableError('--client-id must be a non-zero uint64');
+  // the builder setting, held to what an order holds it to: an address, or none
+  const builder = namedCode(ctx.builder);
+  if (builder && !/^0x[0-9a-fA-F]{40}$/.test(builder)) {
+    throw new ActionableError(`builder must be an address, got "${builder}"`, `2oolkit config set ${ID} builder   (or: 2oolkit config unset ${ID} builder)`);
+  }
   return {
     sub_account_id: ctx.subAccountId,
     type: 'CHASE',
@@ -298,7 +304,7 @@ export function chaseOrderFromFlags(opts: Record<string, unknown>, ctx: { subAcc
     metadata: {
       client_order_id: clientId,
       expiry: opts.expiry !== undefined ? toNanos(opts.expiry as number) : undefined,
-      broker: ctx.broker || undefined,
+      broker: namedCode(ctx.broker),
       chase: opts.maxDistance
         ? {
             chase_price_mode: 'BEST_BID_ASK',
@@ -318,7 +324,7 @@ export function chaseOrderFromFlags(opts: Record<string, unknown>, ctx: { subAcc
           }
         : undefined,
     },
-    ...(ctx.builder ? { builder: ctx.builder.toLowerCase(), builder_fee: ctx.builderFee ?? '0' } : {}),
+    ...(builder ? { builder: builder.toLowerCase(), builder_fee: ctx.builderFee ?? '0' } : {}),
   };
 }
 

@@ -15,6 +15,7 @@ import {
   type PacificaTif,
   type PacificaTriggerPriceType,
 } from './constants';
+import { namedCode } from '../../core/codes';
 import { stripUndefined } from './signing';
 
 export interface PacificaRequestSpec {
@@ -176,12 +177,17 @@ export function stopLegData(leg: PacificaStopLeg): Record<string, unknown> {
   });
 }
 
+/**
+ * `builder_code` / `fee_rate` of an order payload. Every order goes through here, so this is where a word that means
+ * none (`none`, `off`, …: `namedCode`) is kept from going out as a code, whoever passed it.
+ */
 function builderFields(p: PacificaBuilderParams): Record<string, unknown> {
-  if (p.feeRate !== undefined && !p.builderCode) throw new Error('fee_rate requires a builder_code');
-  if (p.builderCode && !/^[A-Za-z0-9]{3,16}$/.test(p.builderCode)) {
-    throw new Error(`builder_code must be 3-16 alphanumeric characters, got "${p.builderCode}"`);
+  const code = namedCode(p.builderCode);
+  if (p.feeRate !== undefined && !code) throw new Error('fee_rate requires a builder_code');
+  if (code && !/^[A-Za-z0-9]{3,16}$/.test(code)) {
+    throw new Error(`builder_code must be 3-16 alphanumeric characters, got "${code}"`);
   }
-  return p.builderCode ? stripUndefined({ builder_code: p.builderCode, fee_rate: p.feeRate }) : {};
+  return code ? stripUndefined({ builder_code: code, fee_rate: p.feeRate }) : {};
 }
 
 function orderRef(p: PacificaOrderRef, opts: { exclusive?: boolean } = {}): Record<string, unknown> {

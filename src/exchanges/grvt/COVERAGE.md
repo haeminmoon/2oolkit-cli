@@ -169,9 +169,10 @@ that only query (`bridge/withdrawal-quote`, `referral/daily_data`) are reads; ev
   a backslash, `;`, an escape or dot segments is refused, and `isReadRoute` never calls such a path a read. A gateway
   route is one name after the version (`/full/v1/<route>`). What is classified as a read is exactly what is sent.
 - **`metadata.broker`** is left out unless the account names a tag: the `broker` setting (env `GRVT_BROKER`) or
-  `--broker` on one order. `none`, `off`, `false`, `0` and `-` (any case) count as no tag, there and in the library
-  option (`namedCode` in `core/codes.ts`): an account may still hold one from when a tag was attached by default (up to
-  0.1.16) and it switched that off. The docs and `contract.json` define `BrokerTag`
+  `--broker` on one order. `none`, `off`, `false`, `0` and `-` (any case) count as no tag, whoever passed them:
+  `namedCode` in `core/codes.ts` is applied where an order and a chase order get the field. An account may still hold
+  such a word from when a tag was attached by default (up to 0.1.16) and it switched that off. The `builder` setting
+  reads the same words as no builder, and a chase order refuses a builder that is no address, as an order does. The docs and `contract.json` define `BrokerTag`
   as an enum: `UNSPECIFIED`(0), `COIN_ROUTES`(1), `ALERTATRON`(2), `ORIGAMI`(3). Live probe 2026-12-05 on public
   endpoints: the gateway decodes unknown enum names to the zero value (`funding` `agg_type:"BOGUS"` → default
   aggregation; `instruments` `kind:["NOT_A_KIND"]` → `[]`; `kline` `type:"NOT_A_TYPE"` → 1003 because 0 is invalid
@@ -259,9 +260,9 @@ that only query (`bridge/withdrawal-quote`, `referral/daily_data`) are reads; ev
 
 ## Verification
 
-- **Unit (offline)**: 102 tests — `signing.test.ts` 44 (all 19 official signing cases incl. vault + wallet login and the
+- **Unit (offline)**: 103 tests — `signing.test.ts` 44 (all 19 official signing cases incl. vault + wallet login and the
   bulk two-element case, over-precision rejection, 15 official `order_checks` cases, manual AuthorizeBuilder /
-  AddAccountSignerWithBuilder digests), `builders.test.ts` 28, `client.test.ts` 16, `client-extra.test.ts` 14
+  AddAccountSignerWithBuilder digests), `builders.test.ts` 29, `client.test.ts` 16, `client-extra.test.ts` 14
   (contract field types incl. list filters, trade limit, rate limits, edge errors, wallet login, key sub account,
   pre-send checks, bulk shapes, vault signing, deposit/bridge/builder edge calls, CLI previews).
 - **Live (`LIVE=1`, public only)**: 13 tests — instrument metadata/hash table, currencies, ticker/mini/book/trades,

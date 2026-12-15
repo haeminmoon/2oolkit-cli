@@ -1,7 +1,7 @@
 import { Command, InvalidArgumentError } from 'commander';
 import { oneOf, parseDecimal, parseInteger, parseTime, readCommand, readInputFile, secretOption } from '../../../core/cli';
 import { namedCode } from '../../../core/codes';
-import { missingCredentials, resolveCredentials } from '../../../core/config';
+import { credentialSource, missingCredentials, resolveCredentials } from '../../../core/config';
 import { ActionableError, ExchangeError } from '../../../core/errors';
 import { isJson, type OutputOptions } from '../../../core/output';
 import Decimal from 'decimal.js';
@@ -29,22 +29,41 @@ export interface PacificaSettings {
   env: PacificaEnv;
   /** Undefined unless the account names one (`none` and its like count as unset). */
   builderCode?: string;
+  /** As the setting holds it. Read it through `rateSetting`, which checks it at the moment it is used. */
   builderFeeRate?: string;
+  /** As the setting holds it. Read it through `rateSetting`, which checks it at the moment it is used. */
   builderMaxFeeRate?: string;
   solanaRpcUrl?: string;
 }
 
-/** A fee rate from a setting: a fraction such as 0.0001, checked here as an option is checked where it is typed. */
-function rateSetting(value: string | undefined, key: string): string | undefined {
-  const v = value?.trim();
-  if (!v) return undefined;
-  try {
-    const rate = parseDecimal(v, key);
-    if (Number(rate) < 0) throw new Error('negative');
-    return rate;
-  } catch {
-    throw new ActionableError(`${ID}: the ${key} setting is not a fee rate: "${v}"`, `a fraction such as 0.0001 (1 bp): 2oolkit config set ${ID} ${key}   (or: 2oolkit config unset ${ID} ${key})`);
-  }
+/** A fee rate is a fraction of an order's notional (0.0001 = 1 bp): a plain decimal from 0 up to, not including, 1. */
+export function isFeeRate(value: string): boolean {
+  return /^\d+(\.\d+)?$/.test(value) && new Decimal(value).lt(1);
+}
+
+/** Option parser for a fee rate (`--fee-rate`, `--max-fee-rate`). */
+export const rate = (name: string) => (v: string) => {
+  const r = v.trim();
+  if (!isFeeRate(r)) throw new InvalidArgumentError(`${name} must be a fee rate as a fraction below 1 (0.0001 = 1 bp), got "${v}"`);
+  return r;
+};
+
+/**
+ * A fee-rate setting at the moment it is used, held to what the option that stands for it is held to. It is not
+ * checked when the settings are read: a rate that cannot be read stops the order or the approval it would go into,
+ * never a cancel or a market read beside it.
+ */
+export function rateSetting(s: PacificaSettings, key: 'builderFeeRate' | 'builderMaxFeeRate'): string | undefined {
+  const v = s[key];
+  if (v === undefined) return undefined;
+  if (isFeeRate(v)) return v;
+  const spec = PACIFICA_CREDENTIALS.find((c) => c.key === key)!;
+  throw new ActionableError(
+    `${ID}: the ${key} setting is not a fee rate: "${v}"`,
+    credentialSource(ID, spec) === 'env'
+      ? `it comes from the environment variable ${spec.env}: a fraction below 1 goes there (0.0001 = 1 bp), or nothing`
+      : `a fraction below 1 (0.0001 = 1 bp): 2oolkit config set ${ID} ${key}   (or: 2oolkit config unset ${ID} ${key})`,
+  );
 }
 
 export function settings(): PacificaSettings {
@@ -62,8 +81,8 @@ export function settings(): PacificaSettings {
     apiKey: c.apiKey,
     env,
     builderCode: namedCode(c.builderCode),
-    builderFeeRate: rateSetting(c.builderFeeRate, 'builderFeeRate'),
-    builderMaxFeeRate: rateSetting(c.builderMaxFeeRate, 'builderMaxFeeRate'),
+    builderFeeRate: c.builderFeeRate?.trim() || undefined,
+    builderMaxFeeRate: c.builderMaxFeeRate?.trim() || undefined,
     solanaRpcUrl: c.solanaRpcUrl,
   };
 }
@@ -284,14 +303,14 @@ export function resolveBuilder(
     if (o.feeRate) throw new ActionableError('--fee-rate needs a builder code (--builder-code <code>)');
     return { builderCode: null };
   }
-  return { builderCode: s.builderCode, feeRate: o.feeRate ?? s.builderFeeRate };
+  return { builderCode: s.builderCode, feeRate: o.feeRate ?? rateSetting(s, 'builderFeeRate') };
 }
 
 export function addBuilderOptions(cmd: Command): Command {
   return cmd
     .option('--builder-code <code>', 'builder code for this order (default: the builderCode setting, when one is set; otherwise none)')
     .option('--no-builder-code', 'send without a builder code')
-    .option('--fee-rate <rate>', 'builder fee rate for this order (≤ your approved max)', dec('fee-rate'));
+    .option('--fee-rate <rate>', 'builder fee rate for this order, as a fraction (≤ your approved max)', rate('fee-rate'));
 }
 
 /** A builder code (and optional per-order fee rate) carried by a signed request. */
@@ -300,7 +319,10 @@ export interface BuilderUse {
   feeRate?: string;
 }
 
-/** `builder_code` / `fee_rate` of signed payloads (one spec, or every batch action). */
+/** Operation types whose `builder_code` is what the request is about (an approval, the owner's rate), not a code an order carries. */
+export const ABOUT_A_BUILDER_CODE: ReadonlySet<string> = new Set(['approve_builder_code', 'revoke_builder_code', 'update_builder_code_fee_rate']);
+
+/** `builder_code` / `fee_rate` of signed order payloads (one spec, or every batch action). */
 export function builderUses(datas: Array<Record<string, unknown>>): BuilderUse[] {
   const out: BuilderUse[] = [];
   for (const d of datas) {
@@ -336,7 +358,9 @@ function builderHint(use: BuilderUse | undefined, feeTooHigh = false): string {
   const s = settings();
   const own = !use || use.code === s.builderCode;
   const code = own ? '' : ` --code ${use.code}`;
-  const rate = feeTooHigh && use?.feeRate ? ` --max-fee-rate ${use.feeRate}` : own && s.builderMaxFeeRate ? '' : ' --max-fee-rate <rate>';
+  // a stored ceiling that cannot be read is no ceiling: the command would stop at it
+  const stored = own && s.builderMaxFeeRate !== undefined && isFeeRate(s.builderMaxFeeRate);
+  const rate = feeTooHigh && use?.feeRate ? ` --max-fee-rate ${use.feeRate}` : stored ? '' : ' --max-fee-rate <rate>';
   const without = own ? `or add --no-builder-code; to stop attaching it: 2oolkit config unset ${ID} builderCode` : 'or leave --builder-code out';
   return `2oolkit ${ID} account builder-approve${code}${rate}   (${without})`;
 }

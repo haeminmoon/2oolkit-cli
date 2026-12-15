@@ -48,6 +48,18 @@ describe('pacifica order builders', () => {
     });
   });
 
+  it('a word that means none is no builder code on any order payload, whoever passed it', () => {
+    const order = { symbol: 'BTC', side: 'bid' as const, amount: '1' };
+    for (const word of ['none', 'NONE', ' none ', 'off', 'false', '0', '-', '']) {
+      expect(R.marketOrderRequest({ ...order, builderCode: word }).data, word).not.toHaveProperty('builder_code');
+      expect(R.limitOrderRequest({ ...order, price: '1', builderCode: word }).data, word).not.toHaveProperty('builder_code');
+      // a rate has nothing to go with then: refused rather than sent alone
+      expect(() => R.marketOrderRequest({ ...order, builderCode: word, feeRate: '0.0001' }), word).toThrow(/fee_rate requires a builder_code/);
+    }
+    // a code that is named goes out as it is, without the spaces around it
+    expect(R.marketOrderRequest({ ...order, builderCode: ' MYCODE ', feeRate: '0.0001' }).data).toMatchObject({ builder_code: 'MYCODE', fee_rate: '0.0001' });
+  });
+
   it('validates inputs', () => {
     expect(() => R.marketOrderRequest({ symbol: 'ETH', side: 'buy' as never, amount: '1' })).toThrow(/bid or ask/);
     expect(() => R.marketOrderRequest({ symbol: 'ETH', side: 'bid', amount: '1', feeRate: '0.1' })).toThrow(/builder_code/);

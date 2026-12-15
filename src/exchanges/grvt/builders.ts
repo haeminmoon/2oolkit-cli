@@ -1,4 +1,5 @@
 import Decimal from 'decimal.js';
+import { namedCode } from '../../core/codes';
 import {
   CANDLE_INTERVALS,
   DEFAULT_ORDER_TTL_MS,
@@ -192,7 +193,8 @@ export function buildGrvtOrder(input: GrvtOrderInput, ctx: OrderContext = {}): G
       },
     };
   }
-  const broker = input.broker ?? ctx.broker;
+  // the order's own tag wins over the client's, also when it says none; a word that means none is no tag (`namedCode`)
+  const broker = namedCode(input.broker ?? ctx.broker);
   if (broker) metadata.broker = broker;
   if (input.slippageBps !== undefined) metadata.slippage_bps = input.slippageBps;
   if (input.metadata) Object.assign(metadata, input.metadata);
@@ -218,7 +220,7 @@ export function buildGrvtOrder(input: GrvtOrderInput, ctx: OrderContext = {}): G
     },
     metadata,
   };
-  const builder = input.builder ?? ctx.builder;
+  const builder = namedCode(input.builder ?? ctx.builder);
   if (builder) {
     if (!/^0x[0-9a-fA-F]{40}$/.test(builder)) throw new Error(`builder must be an address, got "${builder}"`);
     order.builder = builder.toLowerCase();

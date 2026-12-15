@@ -1,4 +1,5 @@
 import { createHmac, randomBytes } from 'crypto';
+import { namedCode } from '../../core/codes';
 
 /**
  * QFEX auth (REST, funding service and trade WebSocket share one scheme):
@@ -48,7 +49,7 @@ export function qfexRestHeaders(
 export function qfexWsAuthMessage(
   apiKey: string,
   secretKey: string,
-  opts: { accountId?: string; builderCode?: string; nowMs?: number; nonce?: string } = {},
+  opts: { accountId?: string; builderCode?: string | null; nowMs?: number; nonce?: string } = {},
 ): { type: 'auth'; params: Record<string, unknown> } {
   if (!apiKey) throw new Error('QFEX API (public) key is required to authenticate');
   const { nonce, unixTs, signature } = signQfexAuth(secretKey, opts);
@@ -56,6 +57,8 @@ export function qfexWsAuthMessage(
     hmac: { public_key: apiKey, nonce, unix_ts: unixTs, signature },
   };
   if (opts.accountId) params.account_id = opts.accountId;
-  if (opts.builderCode) params.builder_code = opts.builderCode;
+  // every session signs in through here: a word that means none (`namedCode`) never goes out as a code
+  const builderCode = namedCode(opts.builderCode);
+  if (builderCode) params.builder_code = builderCode;
   return { type: 'auth', params };
 }

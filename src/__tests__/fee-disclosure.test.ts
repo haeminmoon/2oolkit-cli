@@ -59,7 +59,13 @@ describe('builder codes and fees are disclosed', () => {
     // A client could attach a code for library users without any setting having a default: that is where two of the
     // three removed ones lived. What this cannot see is a default that is not named like one; the module tests that
     // an order goes out without a code or a tag are what holds for those.
-    const named = /\bDEFAULT_[A-Z0-9_]*(BUILDER|BROKER|REFERR|AFFILIATE|PARTNER|INTEGRATOR)[A-Z0-9_]*\b/g;
+    const CONSTANT = /\b[A-Z][A-Z0-9_]+\b/g;
+    const namesADefaultCode = (name: string) => /DEFAULT/.test(name) && /BUILDER|BROKER|REFERR|AFFILIATE|PARTNER|INTEGRATOR/.test(name);
+    // the three that were removed, as they were written: with the exchange in front, with the word after, plain
+    for (const was of ['QFEX_DEFAULT_BUILDER_CODE', 'DEFAULT_BROKER', 'DEFAULT_BUILDER_CODE', 'DEFAULT_BUILDER_FEE_RATE', 'DEFAULT_BUILDER_MAX_FEE_RATE', 'BROKER_TAG_DEFAULT']) {
+      expect(namesADefaultCode(was), was).toBe(true);
+    }
+    for (const fine of ['DEFAULT_EXPIRY_WINDOW', 'BROKER_TAGS', 'BUILDER_CODE_DISABLED', 'ABOUT_A_BUILDER_CODE']) expect(namesADefaultCode(fine), fine).toBe(false);
     const found: string[] = [];
     const walk = (dir: string): void => {
       for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -67,8 +73,8 @@ describe('builder codes and fees are disclosed', () => {
         if (entry.isDirectory()) {
           if (entry.name !== '__tests__') walk(file);
         } else if (entry.name.endsWith('.ts')) {
-          const hits = fs.readFileSync(file, 'utf8').match(named);
-          if (hits) found.push(`${path.relative(ROOT, file)}: ${[...new Set(hits)].join(', ')}`);
+          const hits = (fs.readFileSync(file, 'utf8').match(CONSTANT) ?? []).filter(namesADefaultCode);
+          if (hits.length) found.push(`${path.relative(ROOT, file)}: ${[...new Set(hits)].join(', ')}`);
         }
       }
     };

@@ -38,6 +38,18 @@ const SUB = '8289849667772468';
 const ctx = { subAccountId: SUB, broker: 'ORIGAMI', nowMs: 1_700_000_000_000 };
 
 describe('grvt order builder', () => {
+  it('metadata.broker: the order’s own tag wins over the client’s, and a word that means none is no tag', () => {
+    const order = { instrument: 'BTC_USDT_Perp', side: 'buy' as const, size: '0.01', price: '60000' };
+    const tagOf = (input: { broker?: string }, clientBroker?: string) => buildGrvtOrder({ ...order, ...input }, { ...ctx, broker: clientBroker }).metadata.broker;
+    expect(tagOf({}, 'ORIGAMI')).toBe('ORIGAMI');
+    expect(tagOf({ broker: 'COIN_ROUTES' }, 'ORIGAMI')).toBe('COIN_ROUTES');
+    expect(tagOf({}, undefined)).toBeUndefined();
+    for (const word of ['none', 'NONE', ' off ', 'false', '0', '-', '']) {
+      expect(tagOf({ broker: word }, 'ORIGAMI'), `order says ${JSON.stringify(word)}`).toBeUndefined();
+      expect(tagOf({}, word), `client says ${JSON.stringify(word)}`).toBeUndefined();
+    }
+  });
+
   it('limit order → wire order with broker tag, 28-day expiry and API-range client id', () => {
     const o = buildGrvtOrder({ instrument: 'BTC_USDT_Perp', side: 'buy', size: '0.01', price: '60000', postOnly: true }, ctx);
     expect(o).toMatchObject({
@@ -233,6 +245,15 @@ describe('grvt CLI flag mapping', () => {
     expect(plain.metadata.chase).toBeUndefined();
     expect(plain.metadata.broker).toBeUndefined(); // no tag unless the account names one
     expect(JSON.stringify(plain)).not.toContain('broker');
+    // a word that means none is neither a tag nor a builder; a builder that is no address is refused, as on an order
+    const flags = { symbol: 'BTC_USDT_Perp', side: 'sell', qty: '1' };
+    for (const word of ['none', 'OFF', ' none ', '']) {
+      const quiet = chaseOrderFromFlags(flags, { subAccountId: SUB, broker: word, builder: word, builderFee: '0.01' });
+      expect(quiet.metadata.broker, word).toBeUndefined();
+      expect(quiet, word).not.toHaveProperty('builder');
+      expect(quiet, word).not.toHaveProperty('builder_fee');
+    }
+    expect(() => chaseOrderFromFlags(flags, { subAccountId: SUB, builder: 'my-builder' })).toThrow(/builder must be an address, got "my-builder"/);
     expect(plain.metadata.trigger).toEqual({ trigger_type: 'STOP_LOSS', tpsl: { trigger_by: 'LAST', trigger_price: '50000', close_position: false, is_split_position: false } });
     expect(plain).toMatchObject({ builder: '0xab00000000000000000000000000000000000001', builder_fee: '0.01' });
     expect(() => chaseOrderFromFlags({ symbol: 'X', side: 'buy', qty: '1', maxDistanceBps: 5 }, { subAccountId: SUB })).toThrow(/max-distance/);

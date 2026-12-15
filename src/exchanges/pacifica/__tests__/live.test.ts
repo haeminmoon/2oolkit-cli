@@ -23,8 +23,11 @@ describe.skipIf(!process.env.LIVE)('pacifica live (public)', () => {
     const candles = (await c.getCandles({ symbol: 'BTC', interval: '1h', startTime: end - 5 * 3_600_000 })) as Array<{ t: number }>;
     expect(candles.length).toBeGreaterThan(0);
     const many = await c.getCandlesPaginated({ symbol: 'ETH', interval: '1m', startTime: end - 5000 * 60_000, endTime: end, maxBars: 4500 });
-    expect(many.length).toBeGreaterThan(4000);
-    expect(many[1].t - many[0].t).toBe(60_000);
+    // A minute without a trade has no trade candle (live probe 2026-12-15: 4,372 of 5,000 minutes), so the bars are
+    // on the minute and in order, not evenly spaced. That a second window was read shows in the time they span.
+    expect(many.length).toBeGreaterThan(2000);
+    expect(many[many.length - 1].t - many[0].t).toBeGreaterThan(3999 * 60_000);
+    expect(many.every((bar, i) => i === 0 || (bar.t > many[i - 1].t && (bar.t - many[i - 1].t) % 60_000 === 0))).toBe(true);
     const funding = (await c.getFundingRateHistory({ symbol: 'BTC', limit: 2 })) as { data: unknown[]; next_cursor: string; has_more: boolean };
     expect(funding.data).toHaveLength(2);
     expect(funding.next_cursor).toBeTruthy();
