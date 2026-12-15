@@ -33,11 +33,6 @@ export function resolvePacificaEnv(input: string | undefined): PacificaEnv {
 /** Signature expiry default (the API default is 30 000 ms when omitted). */
 export const DEFAULT_EXPIRY_WINDOW = 30_000;
 
-/**
- * Values of the `builderCode` setting that mean "no builder code". No code is attached unless the setting names one;
- * these stay readable because an account may still hold one of them from when a code was attached by default.
- */
-export const BUILDER_CODE_DISABLED = ['none', 'off', 'false', '0', '-'];
 
 /** Default market-order slippage (percent). */
 export const DEFAULT_SLIPPAGE_PERCENT = '0.5';

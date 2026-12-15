@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import type { Command } from 'commander';
+import { namedCode } from '../../../core/codes';
 import { parseInteger, parseList, parseTime } from '../../../core/cli';
 import { getConfigDir, missingCredentials, requireCredentials, resolveCredentials, type ResolvedCredentials } from '../../../core/config';
 import { ActionableError } from '../../../core/errors';
@@ -48,10 +49,9 @@ export function settings(): ResolvedCredentials {
   return resolveCredentials(ID, GRVT_CREDENTIALS);
 }
 
-/** `none` / `off` / `-` disable the broker tag. */
+/** The broker tag a setting or `--broker` names, or `''` for none (unset, or a word that means none). */
 export function normalizeBroker(v: string | undefined): string {
-  if (!v) return '';
-  return ['none', 'off', '-', 'false'].includes(v.toLowerCase()) ? '' : v;
+  return namedCode(v) ?? '';
 }
 
 export function loginMethod(s: ResolvedCredentials): 'api_key' | 'wallet' {

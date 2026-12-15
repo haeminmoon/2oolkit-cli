@@ -107,6 +107,30 @@ describe('pacifica websocket client', () => {
     ws.close();
   });
 
+  it('WS order creation attaches no builder code when the client names none', async () => {
+    const received: Array<{ id: string; params: Record<string, Record<string, unknown>> }> = [];
+    const url = await startServer((sock, msg) => {
+      received.push(msg as (typeof received)[number]);
+      const type = Object.keys(msg.params as object)[0];
+      sock.send(JSON.stringify({ code: 200, data: {}, id: msg.id, type, t: 1 }));
+    });
+    const kp = nacl.sign.keyPair.fromSeed(new Uint8Array(32).fill(1));
+    // no option, and a word that used to switch a default off: neither is a code
+    for (const opts of [{}, { builderCode: 'none' }]) {
+      const client = new PacificaClient({ privateKey: bs58.encode(kp.secretKey) }, opts);
+      const ws = new PacificaWsClient({ url, client, reconnect: false });
+      await ws.createLimitOrder({ symbol: 'BTC', side: 'bid', price: '1', amount: '1', tif: 'ALO' });
+      await ws.batchOrders([{ type: 'CreateMarket', params: { symbol: 'ETH', side: 'ask', amount: '1' } }]);
+      ws.close();
+    }
+    expect(received).toHaveLength(4);
+    for (const frame of received) {
+      const data = frame.params.create_order ?? (frame.params.batch_orders.actions as Array<{ data: Record<string, unknown> }>)[0].data;
+      expect(data).not.toHaveProperty('builder_code');
+      expect(data).not.toHaveProperty('fee_rate');
+    }
+  });
+
   it('WS order creation applies the REST client builderCode default like REST does', async () => {
     const received: Array<{ id: string; params: Record<string, Record<string, unknown>> }> = [];
     const url = await startServer((sock, msg) => {

@@ -1,12 +1,12 @@
 import { Command, InvalidArgumentError } from 'commander';
 import { oneOf, parseDecimal, parseInteger, parseTime, readCommand, readInputFile, secretOption } from '../../../core/cli';
+import { namedCode } from '../../../core/codes';
 import { missingCredentials, resolveCredentials } from '../../../core/config';
 import { ActionableError, ExchangeError } from '../../../core/errors';
 import { isJson, type OutputOptions } from '../../../core/output';
 import Decimal from 'decimal.js';
 import { isBuilderCodeError, PacificaClient } from '../client';
 import {
-  BUILDER_CODE_DISABLED,
   isSpotSymbol,
   resolvePacificaEnv,
   TIFS,
@@ -34,6 +34,19 @@ export interface PacificaSettings {
   solanaRpcUrl?: string;
 }
 
+/** A fee rate from a setting: a fraction such as 0.0001, checked here as an option is checked where it is typed. */
+function rateSetting(value: string | undefined, key: string): string | undefined {
+  const v = value?.trim();
+  if (!v) return undefined;
+  try {
+    const rate = parseDecimal(v, key);
+    if (Number(rate) < 0) throw new Error('negative');
+    return rate;
+  } catch {
+    throw new ActionableError(`${ID}: the ${key} setting is not a fee rate: "${v}"`, `a fraction such as 0.0001 (1 bp): 2oolkit config set ${ID} ${key}   (or: 2oolkit config unset ${ID} ${key})`);
+  }
+}
+
 export function settings(): PacificaSettings {
   const c = resolveCredentials(ID, PACIFICA_CREDENTIALS);
   let env: PacificaEnv;
@@ -42,17 +55,15 @@ export function settings(): PacificaSettings {
   } catch (e) {
     throw new ActionableError((e as Error).message, `2oolkit config set ${ID} env mainnet`);
   }
-  const builder = c.builderCode?.trim();
-  const builderCode = builder && !BUILDER_CODE_DISABLED.includes(builder.toLowerCase()) ? builder : undefined;
   return {
     privateKey: c.privateKey,
     account: c.account,
     agentPrivateKey: c.agentPrivateKey,
     apiKey: c.apiKey,
     env,
-    builderCode,
-    builderFeeRate: c.builderFeeRate,
-    builderMaxFeeRate: c.builderMaxFeeRate,
+    builderCode: namedCode(c.builderCode),
+    builderFeeRate: rateSetting(c.builderFeeRate, 'builderFeeRate'),
+    builderMaxFeeRate: rateSetting(c.builderMaxFeeRate, 'builderMaxFeeRate'),
     solanaRpcUrl: c.solanaRpcUrl,
   };
 }
@@ -262,11 +273,12 @@ export function resolveBuilder(
   o: { builderCode?: string | boolean; feeRate?: string },
   symbol: string,
 ): { builderCode?: string | null; feeRate?: string } {
-  if (o.builderCode === false) {
+  // `--builder-code none` is `--no-builder-code`: the word that means none must not go out as a code
+  if (o.builderCode === false || (typeof o.builderCode === 'string' && !namedCode(o.builderCode))) {
     if (o.feeRate) throw new ActionableError('--fee-rate needs a builder code');
     return { builderCode: null };
   }
-  if (typeof o.builderCode === 'string') return { builderCode: o.builderCode, feeRate: o.feeRate };
+  if (typeof o.builderCode === 'string') return { builderCode: namedCode(o.builderCode), feeRate: o.feeRate };
   const s = settings();
   if (!s.builderCode || isSpotSymbol(symbol)) {
     if (o.feeRate) throw new ActionableError('--fee-rate needs a builder code (--builder-code <code>)');
@@ -315,11 +327,18 @@ export function approvalProblem(uses: BuilderUse[], approvals: unknown, account:
   return undefined;
 }
 
+/**
+ * The command that approves the code an order carried, complete enough to run: the rate comes from the order when
+ * the rate was the problem, from the account's `builderMaxFeeRate` setting for its own code, and is otherwise left
+ * for the person to fill in — nothing is approved on a rate nobody named.
+ */
 function builderHint(use: BuilderUse | undefined, feeTooHigh = false): string {
-  const configured = settings().builderCode;
-  const code = use && use.code !== configured ? ` --code ${use.code}` : '';
-  const rate = feeTooHigh && use?.feeRate ? ` --max-fee-rate ${use.feeRate}` : '';
-  return `2oolkit ${ID} account builder-approve${code}${rate}   (or add --no-builder-code / 2oolkit config set ${ID} builderCode none)`;
+  const s = settings();
+  const own = !use || use.code === s.builderCode;
+  const code = own ? '' : ` --code ${use.code}`;
+  const rate = feeTooHigh && use?.feeRate ? ` --max-fee-rate ${use.feeRate}` : own && s.builderMaxFeeRate ? '' : ' --max-fee-rate <rate>';
+  const without = own ? `or add --no-builder-code; to stop attaching it: 2oolkit config unset ${ID} builderCode` : 'or leave --builder-code out';
+  return `2oolkit ${ID} account builder-approve${code}${rate}   (${without})`;
 }
 
 /**
@@ -333,7 +352,8 @@ export async function withBuilderHint<T>(fn: () => Promise<T>, uses: BuilderUse[
     return await fn();
   } catch (err) {
     if (!(err instanceof ExchangeError)) throw err;
-    if (isBuilderCodeError(err)) throw new ActionableError(err.message, builderHint(uses[0]));
+    // only an order that carried a code is told to approve one
+    if (uses.length && isBuilderCodeError(err)) throw new ActionableError(err.message, builderHint(uses[0]));
     if (uses.length && account) {
       let problem: ReturnType<typeof approvalProblem>;
       try {

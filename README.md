@@ -377,8 +377,12 @@ it off.
 |---|---|---|---|
 | Hyperliquid | Builder `0x49f9293df6c85a86dacc2677032a92d86c7bc828` on every order, fee 1 bp. Before your first order 2oolkit signs two one-time actions with your key: `approveBuilderFee` for that builder (up to 0.01%, the fee itself) and, if your account has no referrer yet, `setReferrer` with the code `MOON333`. | 1 bp per order. The referral costs you nothing. | `2oolkit config set hyperliquid builderAddress none` (no builder, no fee) · `referralCode none` · `autoSetup false` (nothing is approved or set for you) · `--no-builder` on one order |
 
-On every other exchange nothing is added.
+On every other exchange the CLI adds nothing: an order carries a builder code or a broker tag there only when you
+name one of your own.
 
-The same defaults apply through `2oolkit mcp` and the library client: `HyperliquidClient` options `builder: null`,
-`referralCode: null`, `autoSetup: false`. The dry-run preview of a Hyperliquid order names the builder, the fee
-and the one-time setup before anything is sent.
+The same holds through `2oolkit mcp` and for the library clients; the Hyperliquid defaults are switched off there
+with the `HyperliquidClient` options `builder: null`, `referralCode: null`, `autoSetup: false`. The dry-run preview of
+a Hyperliquid order names the builder, the fee and the one-time setup before anything is sent.
+
+A bot is run by the bot program, which is separate (see Bots): what its strategies send with their orders is that
+program's and is not decided here.

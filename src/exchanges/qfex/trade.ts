@@ -34,6 +34,7 @@ import type {
   QfexWsError,
 } from './types';
 import { stringifyWire } from './wire';
+import { namedCode } from '../../core/codes';
 import { dropFurtherFrames, guarded, isObject } from '../../core/ws-guard';
 import { hideFromInspection } from '../../core/inspect';
 
@@ -68,7 +69,7 @@ export interface QfexTradeSessionOptions {
   url?: string;
   /** Subaccount UUID (auth `account_id`). Omit for the primary account. */
   accountId?: string;
-  /** Builder code UUID (auth `builder_code`), attributes every order on the connection. null/undefined → none. */
+  /** Builder code UUID (auth `builder_code`), attributes every order on the connection. Left out, null or a word that means none (`namedCode`) → none. */
   builderCode?: string | null;
   /** Channels subscribed after auth and re-subscribed after reconnects. Default none. */
   channels?: QfexTradeChannel[];
@@ -370,7 +371,7 @@ export class QfexTradeSession extends EventEmitter {
       this.state = 'authenticating';
       const auth = qfexWsAuthMessage(this.opts.apiKey, this.opts.secretKey, {
         accountId: this.opts.accountId,
-        builderCode: this.opts.builderCode ?? undefined,
+        builderCode: namedCode(this.opts.builderCode),
       });
       ws.send(JSON.stringify(auth));
       this.startWatchdog(ws);

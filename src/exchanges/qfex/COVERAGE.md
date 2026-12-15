@@ -164,8 +164,9 @@ Behaviour kept although the docs do not back it (source → why):
 - Stop-order replies are matched by symbol + side + stop type when they carry an empty `client_order_id` (the docs'
   stop-order example replies show `"client_order_id": ""`).
 - No builder code is sent unless the account names one (`builderCode` setting; library option `builderCode`). The
-  values `none`, `off` and `false` count as unset: an account may still hold one from when a code was attached by
-  default (up to 0.1.16) and it switched that off.
+  words `none`, `off`, `false`, `0` and `-` (any case) count as no code, in the setting and in the library options
+  (`namedCode` in `core/codes.ts`): an account may still hold one from when a code was attached by default (up to
+  0.1.16) and it switched that off.
 - Account-id typos rejected up front (must be a UUID) instead of silently trading the primary account (design choice).
 
 ## Exchange-specific semantics
@@ -220,7 +221,7 @@ Behaviour kept although the docs do not back it (source → why):
 
 ## Verification
 
-- Unit (offline, `npx vitest run src/exchanges/qfex`): **100 tests** in 5 files — signing fixed vectors (recomputed with
+- Unit (offline, `npx vitest run src/exchanges/qfex`): **103 tests** in 5 files — signing fixed vectors (recomputed with
   Python `hmac`), REST request building/headers/errors/retries for every client method incl. the builder, affiliate,
   USD-funding and CSV paths, order/stop/modify/TWAP builders, a local fake trade gateway (auth HMAC check, correlation,
   rejections, timeouts, reconnect, stop-order replies without client id, modify `previous_*` fields), CLI flag →

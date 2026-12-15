@@ -135,6 +135,14 @@ describe('pacifica REST transport', () => {
 
 describe('pacifica signed requests', () => {
   it('limit order: exact body, default builder code from options, verifiable signature', async () => {
+    // without the option nothing is attached; a word that means none is not a code either
+    for (const opts of [{}, { builderCode: 'none' }, { builderCode: ' Off ' }, { builderCode: '' }]) {
+      const before = calls.length;
+      await client(opts).createLimitOrder({ symbol: 'BTC', side: 'bid', price: '50000', amount: '0.1' });
+      expect(calls[before].body, JSON.stringify(opts)).not.toHaveProperty('builder_code');
+      expect(calls[before].body, JSON.stringify(opts)).not.toHaveProperty('fee_rate');
+    }
+    calls.length = 0;
     await client({ builderCode: 'MYCODE' }).createLimitOrder({ symbol: 'BTC', side: 'bid', price: '50000', amount: '0.1' });
     const c = calls[0];
     expect(c.method).toBe('POST');

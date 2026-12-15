@@ -231,6 +231,8 @@ describe('grvt CLI flag mapping', () => {
     });
     const plain = chaseOrderFromFlags({ symbol: 'BTC_USDT_Perp', side: 'sell', qty: '1', triggerType: 'sl', triggerPrice: '50000' }, { subAccountId: SUB, builder: '0xAB00000000000000000000000000000000000001', builderFee: '0.01' });
     expect(plain.metadata.chase).toBeUndefined();
+    expect(plain.metadata.broker).toBeUndefined(); // no tag unless the account names one
+    expect(JSON.stringify(plain)).not.toContain('broker');
     expect(plain.metadata.trigger).toEqual({ trigger_type: 'STOP_LOSS', tpsl: { trigger_by: 'LAST', trigger_price: '50000', close_position: false, is_split_position: false } });
     expect(plain).toMatchObject({ builder: '0xab00000000000000000000000000000000000001', builder_fee: '0.01' });
     expect(() => chaseOrderFromFlags({ symbol: 'X', side: 'buy', qty: '1', maxDistanceBps: 5 }, { subAccountId: SUB })).toThrow(/max-distance/);

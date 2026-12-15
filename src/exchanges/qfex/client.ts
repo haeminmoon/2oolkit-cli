@@ -1,4 +1,5 @@
 import Decimal from 'decimal.js';
+import { namedCode } from '../../core/codes';
 import { buildQuery, HttpError, request, type HttpMethod, type QueryParams } from '../../core/http';
 import { ExchangeError } from '../../core/errors';
 import {
@@ -69,7 +70,7 @@ export interface QfexClientOptions {
   endpoints?: Partial<QfexEndpoints>;
   /** Pin a REST contract (`api_version`, e.g. `2026-10-29`). Default: latest. */
   apiVersion?: string;
-  /** Builder code for trade-WS sessions. Left out (or `null`, '', `none`): none is sent. */
+  /** Builder code for trade-WS sessions. Left out (or `null`, '', `none`, `off`, `false`, `0`, `-`: see `namedCode`): none is sent. */
   builderCode?: string | null;
   timeoutMs?: number;
   /** Retries for idempotent GETs on 408/429/502/503/504 and network errors (default 2). POSTs are never retried. */
@@ -128,9 +129,7 @@ export class QfexClient {
       if (!QFEX_UUID_RE.test(accountId)) throw new QfexValidationError(`accountId must be a subaccount UUID, got "${accountId}"`);
       this.accountId = accountId.toLowerCase();
     }
-    // `none` and its like are what an account wrote to switch a code off when one was attached by default
-    const bc = opts.builderCode;
-    this.builderCode = bc && !['none', 'off', 'false'].includes(bc.toLowerCase()) ? bc : undefined;
+    this.builderCode = namedCode(opts.builderCode);
   }
 
   get hasCredentials(): boolean {

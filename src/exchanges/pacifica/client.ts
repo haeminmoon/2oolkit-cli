@@ -1,3 +1,4 @@
+import { namedCode } from '../../core/codes';
 import { buildQuery, compact, HttpError, requestRaw, type QueryParams } from '../../core/http';
 import { ExchangeError, MissingCredentialsError } from '../../core/errors';
 import {
@@ -64,7 +65,7 @@ export interface PacificaClientOptions {
   baseUrl?: string;
   /** Signature expiry window in ms (default 30 000). */
   expiryWindow?: number;
-  /** A builder code of the caller's own, attached to eligible order creations when a call doesn't set `builderCode`. None is attached without it. */
+  /** A builder code of the caller's own, attached to eligible order creations when a call doesn't set `builderCode`. None is attached without it (or with `none`, `off`, `false`, `0`, `-`: see `namedCode`). */
   builderCode?: string;
   /** Per-order builder fee rate sent with that code when a call names neither. */
   builderFeeRate?: string;
@@ -898,16 +899,18 @@ export class PacificaClient {
       if (a.type !== 'Create' && a.type !== 'CreateMarket' && a.type !== 'SetPositionTpsl') return a;
       if ('params' in a) return { ...a, params: this.applyBuilderDefault(a.params as R.PacificaBuilderParams & { symbol: string }) } as R.PacificaBatchActionInput;
       const d = a.data;
-      if ('builder_code' in d || !this.opts.builderCode || typeof d.symbol !== 'string' || isSpotSymbol(d.symbol)) return a;
-      const extra: Record<string, unknown> = { builder_code: this.opts.builderCode };
+      const code = namedCode(this.opts.builderCode);
+      if ('builder_code' in d || !code || typeof d.symbol !== 'string' || isSpotSymbol(d.symbol)) return a;
+      const extra: Record<string, unknown> = { builder_code: code };
       if (d.fee_rate === undefined && this.opts.builderFeeRate !== undefined) extra.fee_rate = this.opts.builderFeeRate;
       return { type: a.type, data: { ...d, ...extra } };
     });
   }
 
   private applyBuilderDefaultTo<T extends R.PacificaBuilderParams>(p: T, symbol: string): T {
-    if (p.builderCode !== undefined || !this.opts.builderCode || isSpotSymbol(symbol)) return p;
-    return { ...p, builderCode: this.opts.builderCode, feeRate: p.feeRate ?? this.opts.builderFeeRate };
+    const code = namedCode(this.opts.builderCode);
+    if (p.builderCode !== undefined || !code || isSpotSymbol(symbol)) return p;
+    return { ...p, builderCode: code, feeRate: p.feeRate ?? this.opts.builderFeeRate };
   }
 
   private acct(account?: string): string {

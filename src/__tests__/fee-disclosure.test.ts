@@ -45,12 +45,35 @@ describe('builder codes and fees are disclosed', () => {
   });
 
   it('no other exchange has a code, a tag or a fee of 2oolkit’s: the section names Hyperliquid alone', () => {
-    expect(section).toContain('On every other exchange nothing is added.');
+    expect(section).toContain('On every other exchange the CLI adds nothing');
     for (const ex of EXCHANGES.filter((e) => e.id !== 'hyperliquid')) {
-      expect(section, ex.id).not.toMatch(new RegExp(`\\b${ex.name}\\b`, 'i'));
+      // by its id or by any word of its name ("Toss", "Kiwoom")
+      const words = [ex.id, ...ex.name.split(/\s+/)].filter((w) => w.toLowerCase() !== 'securities');
+      expect(section, ex.id).not.toMatch(new RegExp(`\\b(${words.join('|')})\\b`, 'i'));
       // a setting that tunes a code (its fee, its approval ceiling) has no default either: nothing is approved on a guess
       for (const c of ex.credentials.filter((x) => ATTRIBUTION.test(x.key))) expect(c.default, `${ex.id}.${c.key}`).toBeUndefined();
     }
+  });
+
+  it('no default of that kind hides in the source of another exchange, where the settings would not show it', () => {
+    // A client could attach a code for library users without any setting having a default: that is where two of the
+    // three removed ones lived. What this cannot see is a default that is not named like one; the module tests that
+    // an order goes out without a code or a tag are what holds for those.
+    const named = /\bDEFAULT_[A-Z0-9_]*(BUILDER|BROKER|REFERR|AFFILIATE|PARTNER|INTEGRATOR)[A-Z0-9_]*\b/g;
+    const found: string[] = [];
+    const walk = (dir: string): void => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const file = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name !== '__tests__') walk(file);
+        } else if (entry.name.endsWith('.ts')) {
+          const hits = fs.readFileSync(file, 'utf8').match(named);
+          if (hits) found.push(`${path.relative(ROOT, file)}: ${[...new Set(hits)].join(', ')}`);
+        }
+      }
+    };
+    for (const ex of EXCHANGES.filter((e) => e.id !== 'hyperliquid')) walk(path.join(ROOT, 'src/exchanges', ex.id));
+    expect(found).toEqual([]);
   });
 
   it('a sign-up link that is 2oolkit’s partner link is explained in the README, not listed, and tagged on the page', () => {

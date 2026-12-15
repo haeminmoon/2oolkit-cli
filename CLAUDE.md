@@ -52,6 +52,7 @@ src/
 │   ├── inspect.ts         `hideFromInspection`: fields that hold keys are not listed when an object is printed
 │   ├── ws-guard.ts        `guarded` / `dropFurtherFrames` / `isObject`: what every WebSocket frame handler is wrapped in
 │   ├── keys.ts            `hexPrivateKey`: a key is checked before a signing library sees it (its errors would print the key)
+│   ├── codes.ts           `namedCode`: a builder code or broker tag that is named, or none (`none`, `off` … never go out as a code)
 │   ├── windows.ts         system programs by absolute path (PowerShell, tasklist, taskkill)
 │   ├── jwt.ts             HS256/384/512 JWT, sha512Hex, uuid
 │   └── types.ts           ExchangeModule (`environment`), CredentialSpec (`endpoint`), MarketKind
@@ -627,15 +628,18 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   of the profiles the user chose, and starts and stops it. What the runtime then does — its trading, its own HTTP
   port, its files — is that program's. Strategies that drive a browser session are not offered.
 - No puppeteer / browser automation.
-- Only Hyperliquid has a builder code and a referral code of 2oolkit's: they are defaults, each exposed as a non-secret
-  setting that turns it off; the builder fee is 1 bp, and the approval the CLI asks for is that fee, not more. No other
-  exchange gets a code, a tag or a fee from 2oolkit (owner's decision, 2026-12-15): where an exchange has a builder or
-  broker program, an order carries a code only when the account names its own (a setting without a default, or an
-  option on the order), and nothing is approved on a built-in rate. Everything the Hyperliquid defaults attach, what it
-  costs and how to turn it off is stated in the README section "Builder codes and fees" and in what the install scripts
-  print; `fee-disclosure.test.ts` fails when a default is not named there, and when any other exchange has one. Change a
-  default, the README section and that test together. The section sits at the end of the README (owner's decision,
-  2026-12-07); the install scripts link to its heading, so the heading keeps its name.
+- Only Hyperliquid has a builder code and a referral code of 2oolkit's: they are defaults, each exposed as a
+  non-secret setting that turns it off; the builder fee is 1 bp, and the approval the CLI asks for is that fee, not
+  more. No other exchange gets a code, a tag or a fee from 2oolkit (owner's decision, 2026-12-15): where an exchange
+  has a builder or broker program, an order carries a code only when the account names its own (a setting without a
+  default, or an option on the order), and nothing is approved on a built-in rate. A code is read through `namedCode`
+  (`core/codes.ts`) wherever it comes from, so that `none` and the other words an account wrote to switch an old
+  default off never go out as a code; each module has a test that an order leaves without a code or a tag. Everything
+  the Hyperliquid defaults attach, what it costs and how to turn it off is stated in the README section "Builder codes
+  and fees" and in what the install scripts print; `fee-disclosure.test.ts` fails when a default is not named there,
+  and when a setting of any other exchange has one or its source defines a constant named like one. Change a default,
+  the README section and that test together. The section sits at the end of the README (owner's decision, 2026-12-07);
+  the install scripts link to its heading, so the heading keeps its name.
 - Binance is built from the current official docs.
 - ethers is a devDependency bundled into `dist` (`tsup.config.ts` `noExternal`), so consumers never install it or its
   pinned `ws`; published types use the local EIP-712 types in `core/types.ts`. Bundled licenses: `THIRD_PARTY_NOTICES.md`

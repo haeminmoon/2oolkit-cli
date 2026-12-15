@@ -1,3 +1,4 @@
+import { namedCode } from '../../core/codes';
 import { HttpError, requestRaw, type HttpMethod } from '../../core/http';
 import { ExchangeError } from '../../core/errors';
 import {
@@ -115,7 +116,7 @@ export interface GrvtClientOptions {
    * from `apiSecret` (the wallet must be registered on the account).
    */
   loginMethod?: 'api_key' | 'wallet';
-  /** `metadata.broker` attached to orders. Left out or `""`: no tag is sent. */
+  /** `metadata.broker` attached to orders. Left out, `""` or a word that means none (`none`, `off`, …: see `namedCode`): no tag is sent. */
   broker?: string;
   /** Builder main account id attached to orders (orders are then signed as OrderWithBuilderFee). */
   builder?: string;
@@ -170,7 +171,7 @@ export class GrvtClient {
     hideFromInspection(this, 'creds', 'session', 'signerInstance'); // not listed by console.log / JSON.stringify
     const base = GRVT_ENVIRONMENTS[resolveGrvtEnv(opts.env)];
     this.env = { ...base, ...opts.urls, name: base.name };
-    this.broker = opts.broker ?? '';
+    this.broker = namedCode(opts.broker) ?? '';
   }
 
   get loginMethod(): 'api_key' | 'wallet' {

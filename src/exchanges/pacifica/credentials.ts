@@ -34,7 +34,7 @@ export const PACIFICA_CREDENTIALS: CredentialSpec[] = [
   {
     key: 'builderCode',
     env: 'PACIFICA_BUILDER_CODE',
-    description: 'Builder code to attach to perp orders, for an account that uses one (approve it first with `account builder-approve`). Unset: no code is attached',
+    description: 'Builder code to attach to perp orders, for an account that uses one (approve it first with `account builder-approve`). Unset (or `none`): no code is attached',
   },
   {
     key: 'builderFeeRate',

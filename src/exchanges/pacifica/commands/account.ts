@@ -1,5 +1,6 @@
 import { Argument, Command } from 'commander';
 import { action, confirmWrite, oneOf, readCommand, writeCommand } from '../../../core/cli';
+import { namedCode } from '../../../core/codes';
 import { ActionableError } from '../../../core/errors';
 import { PORTFOLIO_TIME_RANGES, PRIVACY_MODES } from '../constants';
 import * as R from '../requests';
@@ -47,8 +48,8 @@ export function registerAccountCommands(cmd: Command): void {
         agentWallet: agent ?? 'not set',
         signer: agent ? 'agent wallet' : derived ? 'wallet key' : 'none (read-only)',
         apiKey: s.apiKey ? 'set' : 'not set',
-        builderCode: s.builderCode ?? 'disabled',
-        builderFeeRate: s.builderFeeRate ?? '(code default)',
+        builderCode: s.builderCode ?? 'none',
+        ...(s.builderCode ? { builderFeeRate: s.builderFeeRate ?? '(the code’s own)' } : {}),
       };
     }),
   );
@@ -170,13 +171,27 @@ export function registerAccountCommands(cmd: Command): void {
     .action(
       action(async (o) => {
         const s = settings();
-        const code = o.code ?? s.builderCode;
+        const code = namedCode(o.code) ?? s.builderCode;
         if (!code) throw new ActionableError('no builder code: pass --code or set builderCode');
-        const maxFeeRate = o.maxFeeRate ?? s.builderMaxFeeRate;
-        // nothing is approved on a guess: the ceiling is the person's own number
-        if (!maxFeeRate) throw new ActionableError('no fee rate to approve: pass --max-fee-rate', `the highest rate you accept for builder code ${code}, as a fraction (0.0001 = 1 bp)`);
+        const own = code === s.builderCode;
+        // Nothing is approved on a guess: the ceiling is the person's own number. The stored one belongs to the
+        // account's own code; for any other code the rate comes with the command.
+        const stored = own ? s.builderMaxFeeRate : undefined;
+        const maxFeeRate = o.maxFeeRate ?? stored;
+        if (!maxFeeRate) {
+          throw new ActionableError(
+            `no fee rate to approve for builder code ${code}`,
+            `2oolkit ${ID} account builder-approve${own ? '' : ` --code ${code}`} --max-fee-rate <rate>   (the highest rate you accept, as a fraction: 0.0001 = 1 bp)`,
+          );
+        }
         const spec = R.approveBuilderCodeRequest({ builderCode: code, maxFeeRate });
-        const note = code === s.builderCode ? `one-time: orders carry builder code ${code} (the builderCode setting) and are rejected until it is approved` : undefined;
+        const note =
+          [
+            own ? `one-time: orders carry builder code ${code} (the builderCode setting) and are rejected until it is approved` : '',
+            o.maxFeeRate === undefined ? `max fee rate ${maxFeeRate}: the builderMaxFeeRate setting` : '',
+          ]
+            .filter(Boolean)
+            .join('; ') || undefined;
         if (!confirmWrite(o, { exchange: ID, action: 'account.builder-approve', request: spec, note })) return;
         return sendSpec(spec);
       }),
@@ -186,8 +201,8 @@ export function registerAccountCommands(cmd: Command): void {
     .option('--code <code>', 'builder code (default: the builderCode setting)')
     .action(
       action(async (o) => {
-        const code = o.code ?? settings().builderCode;
-        if (!code) throw new ActionableError('no builder code: pass --code');
+        const code = namedCode(o.code) ?? settings().builderCode;
+        if (!code) throw new ActionableError('no builder code: pass --code', `2oolkit ${ID} account builder-approvals lists the codes the account has approved`);
         const spec = R.revokeBuilderCodeRequest(code);
         if (!confirmWrite(o, { exchange: ID, action: 'account.builder-revoke', request: spec })) return;
         return sendSpec(spec);

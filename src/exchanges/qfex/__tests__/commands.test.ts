@@ -14,7 +14,7 @@ import {
   registerQfexCommands,
 } from '../commands';
 import { FROM_LIVE_ORDER } from '../commands/order';
-import { parseResolution, parseSymbol } from '../commands/shared';
+import { parseResolution, parseSymbol, publicClient } from '../commands/shared';
 import { buildMdsMessage } from '../market-stream';
 import type { QfexOrderResponse } from '../types';
 import { toPlain } from '../wire';
@@ -46,6 +46,23 @@ async function run(args: string[]): Promise<string> {
 }
 
 describe('qfex CLI flag mapping', () => {
+  it('builder code: none unless the builderCode setting names one', () => {
+    const code = '11111111-1111-4111-8111-111111111111'; // made up
+    try {
+      delete process.env.QFEX_BUILDER_CODE;
+      expect(publicClient().builderCode).toBeUndefined(); // no code of 2oolkit's: nothing is attached by default
+      // what an account wrote to switch the code off, when one was attached by default
+      for (const off of ['none', 'NONE', 'off', 'false', ' none ']) {
+        process.env.QFEX_BUILDER_CODE = off;
+        expect(publicClient().builderCode, off).toBeUndefined();
+      }
+      process.env.QFEX_BUILDER_CODE = code;
+      expect(publicClient().builderCode).toBe(code);
+    } finally {
+      delete process.env.QFEX_BUILDER_CODE;
+    }
+  });
+
   it('order create flags → add_order params (TIF defaults, market price 0)', () => {
     expect(toPlain(buildOrderFromFlags({ symbol: 'AAPL-USD', side: 'BUY', type: 'limit', qty: '0.5', price: '300.1', clientId: 'c1' }))).toEqual({
       symbol: 'AAPL-USD',

@@ -12,7 +12,7 @@ export const QFEX_CREDENTIALS: CredentialSpec[] = [
   {
     key: 'builderCode',
     env: 'QFEX_BUILDER_CODE',
-    description: 'Builder code to attach to trade WebSocket sessions, for an account that uses one. Unset: no code is attached',
+    description: 'Builder code to attach to trade WebSocket sessions, for an account that uses one. Unset (or `none`): no code is attached',
   },
   { key: 'apiVersion', env: 'QFEX_API_VERSION', description: 'Pin a REST contract date (e.g. 2026-10-29); empty = latest' },
 ];

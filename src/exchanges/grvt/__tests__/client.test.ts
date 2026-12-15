@@ -156,6 +156,20 @@ describe('grvt client requests', () => {
     expect(calls[1].body).toEqual({ instrument: 'BTC_USDT_Perp', depth: 50 });
   });
 
+  it('createOrder: metadata.broker is what the caller names, and absent for the words that mean none', async () => {
+    const calls = mockFetch({
+      '/auth/api_key/login': () => loginResponse(),
+      '/full/v1/instrument': () => json({ result: BTC }),
+      '/full/v1/create_order': (c) => json({ result: { ...(c.body as { order: GrvtOrder }).order, order_id: '0x01' } }),
+    });
+    for (const [broker, sent] of [[undefined, undefined], ['none', undefined], [' Off ', undefined], ['', undefined], ['ORIGAMI', 'ORIGAMI']] as const) {
+      const c = new GrvtClient({ apiKey: 'k', apiSecret: KEY, subAccountId: SUB }, { env: 'testnet', broker });
+      await c.createOrder({ instrument: 'BTC_USDT_Perp', side: 'buy', size: '0.01', price: '60000', postOnly: true });
+      const orders = calls.filter((x) => x.url.endsWith('/create_order'));
+      expect((orders[orders.length - 1].body as { order: GrvtOrder }).order.metadata.broker, JSON.stringify(broker)).toBe(sent);
+    }
+  });
+
   it('createOrder: fetches instrument metadata, signs EIP-712 (testnet chain 326) and posts { order }', async () => {
     const calls = mockFetch({
       '/auth/api_key/login': () => loginResponse(),
@@ -252,6 +266,7 @@ describe('grvt CLI', () => {
       throw new Error('network must not be used in a dry run');
     });
     vi.stubGlobal('fetch', fetchSpy);
+    const home = process.env.TOOLKIT_HOME;
     process.env.TOOLKIT_HOME = '/nonexistent-grvt-test-home';
     const logs: string[] = [];
     const log = vi.spyOn(console, 'log').mockImplementation((m: unknown) => void logs.push(String(m)));
@@ -265,7 +280,9 @@ describe('grvt CLI', () => {
       });
     } finally {
       log.mockRestore();
-      delete process.env.TOOLKIT_HOME;
+      // put back, not deleted: without it a later test would read the real home folder
+      if (home === undefined) delete process.env.TOOLKIT_HOME;
+      else process.env.TOOLKIT_HOME = home;
     }
     expect(fetchSpy).not.toHaveBeenCalled();
     const first = JSON.parse(logs[0]);
@@ -280,6 +297,7 @@ describe('grvt CLI', () => {
         throw new Error('network must not be used in a dry run');
       }),
     );
+    const home = process.env.TOOLKIT_HOME;
     process.env.TOOLKIT_HOME = '/nonexistent-grvt-test-home';
     const argv = ['grvt', 'order', 'create', '-s', 'BTC_USDT_Perp', '--side', 'buy', '-q', '0.01', '-p', '60000', '--sub-account', SUB, '--no-check', '--json'];
     const logs: string[] = [];
@@ -300,7 +318,9 @@ describe('grvt CLI', () => {
     } finally {
       log.mockRestore();
       vi.unstubAllGlobals();
-      delete process.env.TOOLKIT_HOME;
+      // put back, not deleted: without it a later test would read the real home folder
+      if (home === undefined) delete process.env.TOOLKIT_HOME;
+      else process.env.TOOLKIT_HOME = home;
       delete process.env.GRVT_BROKER;
     }
   });

@@ -21,7 +21,7 @@ export const GRVT_CREDENTIALS: CredentialSpec[] = [
   {
     key: 'broker',
     env: 'GRVT_BROKER',
-    description: 'metadata.broker tag to attach to orders, for an account that uses one (documented BrokerTags: COIN_ROUTES, ALERTATRON, ORIGAMI). Unset: no tag is attached',
+    description: 'metadata.broker tag to attach to orders, for an account that uses one (documented BrokerTags: COIN_ROUTES, ALERTATRON, ORIGAMI). Unset (or `none`): no tag is attached',
   },
   { key: 'builder', env: 'GRVT_BUILDER', description: 'Builder main account id attached to orders (optional)' },
   { key: 'builderFee', env: 'GRVT_BUILDER_FEE', description: 'Builder fee in percent, e.g. 0.001 (with builder)' },

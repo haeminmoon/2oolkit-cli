@@ -2,6 +2,7 @@ import { createHmac } from 'crypto';
 import type { AddressInfo } from 'net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
+import { QfexClient } from '../client';
 import { QfexAuthError, QfexDisconnectedError, QfexTimeoutError, QfexValidationError, QfexWsApiError } from '../errors';
 import { classifyTradeFrame, QfexTradeSession, type OrderOutcome, type QfexTradeSessionOptions } from '../trade';
 
@@ -215,6 +216,30 @@ describe('qfex trade session — connection', () => {
     expect(auth.params).toMatchObject({ account_id: SUB, builder_code: 'bc-uuid', hmac: { public_key: 'qfex_pub_test' } });
     expect(server.sent('subscribe')[0].params).toEqual({ channels: ['order_responses', 'fills'] });
     expect(server.sent('cancel_on_disconnect')).toHaveLength(0);
+  });
+
+  it('sends no builder code unless one is named: left out, null, or a word that means none', async () => {
+    for (const builderCode of [undefined, null, 'none', ' OFF ', '']) {
+      const before = server.sent('auth').length;
+      await session({ builderCode }).connect();
+      const auth = server.sent('auth')[before];
+      expect(auth.params, JSON.stringify(builderCode)).not.toHaveProperty('builder_code');
+      expect(auth.params).toMatchObject({ hmac: { public_key: 'qfex_pub_test' } });
+    }
+  });
+
+  it('a session made by a client carries the client\'s builder code, and none when the client has none', async () => {
+    const open = async (builderCode?: string) => {
+      const before = server.sent('auth').length;
+      const client = new QfexClient({ apiKey: 'qfex_pub_test', secretKey: SECRET }, { endpoints: { trade: server.url() }, builderCode });
+      const s = client.createTradeSession({ requestTimeoutMs: 2000 });
+      sessions.push(s);
+      await s.connect();
+      return server.sent('auth')[before].params as Record<string, unknown>;
+    };
+    expect(await open()).not.toHaveProperty('builder_code'); // nothing is attached by default
+    expect(await open('none')).not.toHaveProperty('builder_code');
+    expect((await open('bc-uuid')).builder_code).toBe('bc-uuid');
   });
 
   it('arms cancel-on-disconnect only when asked', async () => {
