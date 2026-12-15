@@ -94,16 +94,16 @@ describe('pacifica REST transport', () => {
   });
 
   it('live error shapes (testnet probes 2026-12-05): error_id "unspecified" falls back to the numeric code; builder rejections are recognised', async () => {
-    // P3: create_market_order with builder_code 2oolkit from an account that never approved it
+    // P3: create_market_order with a builder code from an account that never approved it
     nextResponse = {
       status: 400,
-      body: { success: false, data: null, error: 'Account G4Kt… has not approved builder code 2oolkit', code: 400, error_id: 'unspecified' },
+      body: { success: false, data: null, error: 'Account G4Kt… has not approved builder code MYCODE', code: 400, error_id: 'unspecified' },
     };
-    const e = await client().createMarketOrder({ symbol: 'BTC', side: 'bid', amount: '0.001', builderCode: '2oolkit' }).catch((x) => x);
+    const e = await client().createMarketOrder({ symbol: 'BTC', side: 'bid', amount: '0.001', builderCode: 'MYCODE' }).catch((x) => x);
     expect(e).toBeInstanceOf(ExchangeError);
     expect(e.code).toBe(400);
     expect(e.status).toBe(400);
-    expect(e.message).toBe('[pacifica] 400 Account G4Kt… has not approved builder code 2oolkit');
+    expect(e.message).toBe('[pacifica] 400 Account G4Kt… has not approved builder code MYCODE');
     expect(isBuilderCodeError(e)).toBe(true);
     // P1: unregistered account → not a builder problem
     nextResponse = {
@@ -135,7 +135,7 @@ describe('pacifica REST transport', () => {
 
 describe('pacifica signed requests', () => {
   it('limit order: exact body, default builder code from options, verifiable signature', async () => {
-    await client({ builderCode: '2oolkit' }).createLimitOrder({ symbol: 'BTC', side: 'bid', price: '50000', amount: '0.1' });
+    await client({ builderCode: 'MYCODE' }).createLimitOrder({ symbol: 'BTC', side: 'bid', price: '50000', amount: '0.1' });
     const c = calls[0];
     expect(c.method).toBe('POST');
     expect(c.url).toBe('https://api.pacifica.fi/api/v1/orders/create');
@@ -151,13 +151,13 @@ describe('pacifica signed requests', () => {
       side: 'bid',
       tif: 'GTC',
       reduce_only: false,
-      builder_code: '2oolkit',
+      builder_code: 'MYCODE',
     });
     checkSignature(c.body!, 'create_order', MAIN_PUB);
   });
 
   it('default builder code is skipped for spot symbols and when the call passes null', async () => {
-    const c = client({ builderCode: '2oolkit' });
+    const c = client({ builderCode: 'MYCODE' });
     await c.createMarketOrder({ symbol: 'SOL-USDC', side: 'bid', amount: '1' });
     await c.createMarketOrder({ symbol: 'BTC', side: 'bid', amount: '1', builderCode: null });
     expect(calls[0].body!.builder_code).toBeUndefined();
@@ -242,21 +242,21 @@ describe('pacifica signed requests', () => {
   });
 
   it('print order: /game/deposit body, signature, default builder code', async () => {
-    await client({ builderCode: '2oolkit' }).createPrintOrder({ game: 'BTC_24H', depositAmount: '100', direction: 'short', strikePrice: '150000', leverage: '2' });
+    await client({ builderCode: 'MYCODE' }).createPrintOrder({ game: 'BTC_24H', depositAmount: '100', direction: 'short', strikePrice: '150000', leverage: '2' });
     expect(calls[0].url).toBe('https://api.pacifica.fi/api/v1/game/deposit');
-    expect(calls[0].body).toMatchObject({ game: 'BTC_24H', deposit_amount: '100', direction: 1, strike_price: '150000', leverage: '2', builder_code: '2oolkit' });
+    expect(calls[0].body).toMatchObject({ game: 'BTC_24H', deposit_amount: '100', direction: 1, strike_price: '150000', leverage: '2', builder_code: 'MYCODE' });
     checkSignature(calls[0].body!, 'deposit_to_game', MAIN_PUB);
   });
 
   it('batch: the default builder code is added to native Create/CreateMarket/SetPositionTpsl data, not to cancels or spot', async () => {
-    await client({ builderCode: '2oolkit', builderFeeRate: '0.0001' }).batchOrders([
+    await client({ builderCode: 'MYCODE', builderFeeRate: '0.0001' }).batchOrders([
       { type: 'Create', data: { symbol: 'BTC', price: '1', amount: '1', side: 'bid', tif: 'ALO', reduce_only: false } },
       { type: 'CreateMarket', data: { symbol: 'SOL-USDC', amount: '1', side: 'bid', slippage_percent: '0.5', reduce_only: false } },
       { type: 'Cancel', data: { symbol: 'BTC', order_id: 1 } },
       { type: 'SetPositionTpsl', data: { symbol: 'ETH', side: 'ask', take_profit: { stop_price: '5000' }, builder_code: 'OTHER' } },
     ]);
     const actions = calls[0].body!.actions as Array<{ type: string; data: Record<string, unknown> }>;
-    expect(actions[0].data).toMatchObject({ builder_code: '2oolkit', fee_rate: '0.0001' });
+    expect(actions[0].data).toMatchObject({ builder_code: 'MYCODE', fee_rate: '0.0001' });
     expect(actions[1].data.builder_code).toBeUndefined();
     expect(actions[2].data.builder_code).toBeUndefined();
     expect(actions[3].data.builder_code).toBe('OTHER');
@@ -264,8 +264,8 @@ describe('pacifica signed requests', () => {
   });
 
   it('trade history: account is optional with a builder code (docs), required otherwise', async () => {
-    await new PacificaClient().getTradeHistory({ builderCode: '2oolkit', limit: 2 });
-    expect(calls[0].url).toBe('https://api.pacifica.fi/api/v1/trades/history?builder_code=2oolkit&limit=2');
+    await new PacificaClient().getTradeHistory({ builderCode: 'MYCODE', limit: 2 });
+    expect(calls[0].url).toBe('https://api.pacifica.fi/api/v1/trades/history?builder_code=MYCODE&limit=2');
     await expect(new PacificaClient().getTradeHistory({})).rejects.toThrow(/account address/);
   });
 

@@ -627,13 +627,15 @@ Each `src/exchanges/<id>/` is self-contained. Suggested files (split further whe
   of the profiles the user chose, and starts and stops it. What the runtime then does — its trading, its own HTTP
   port, its files — is that program's. Strategies that drive a browser session are not offered.
 - No puppeteer / browser automation.
-- Builder/referral codes have defaults, each exposed as a non-secret setting that turns it off. Where the exchange
-  charges a builder fee (Hyperliquid, Pacifica) the default is 1 bp, and the approval the CLI asks for is that fee, not
-  more. Everything a default attaches, what it costs and how to turn it off is stated in the README section "Builder
-  codes and fees" and in what the install scripts print; `fee-disclosure.test.ts` fails when a default is not named there.
-  Change a default, the README section and that test together. The section sits at the end of the README, with the
-  Hyperliquid row as its table and the other defaults in one paragraph (owner's decision, 2026-12-07); the install
-  scripts link to its heading, so the heading keeps its name.
+- Only Hyperliquid has a builder code and a referral code of 2oolkit's: they are defaults, each exposed as a non-secret
+  setting that turns it off; the builder fee is 1 bp, and the approval the CLI asks for is that fee, not more. No other
+  exchange gets a code, a tag or a fee from 2oolkit (owner's decision, 2026-12-15): where an exchange has a builder or
+  broker program, an order carries a code only when the account names its own (a setting without a default, or an
+  option on the order), and nothing is approved on a built-in rate. Everything the Hyperliquid defaults attach, what it
+  costs and how to turn it off is stated in the README section "Builder codes and fees" and in what the install scripts
+  print; `fee-disclosure.test.ts` fails when a default is not named there, and when any other exchange has one. Change a
+  default, the README section and that test together. The section sits at the end of the README (owner's decision,
+  2026-12-07); the install scripts link to its heading, so the heading keeps its name.
 - Binance is built from the current official docs.
 - ethers is a devDependency bundled into `dist` (`tsup.config.ts` `noExternal`), so consumers never install it or its
   pinned `ws`; published types use the local EIP-712 types in `core/types.ts`. Bundled licenses: `THIRD_PARTY_NOTICES.md`

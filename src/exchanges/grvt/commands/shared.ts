@@ -189,7 +189,7 @@ export function withOrderFlags(cmd: Command, required = true): Command {
     .option('--close-position', 'trigger closes the whole position')
     .option('--slippage-bps <bps>', 'max slippage from mark for IOC limit orders (800 = 8%)', int('slippage-bps'))
     .option('--rfq-id <id>', 'accept an RFQ (stable-funding perps; IOC or FOK limit order on the RFQ instrument)')
-    .option('--broker <tag>', 'metadata.broker (default: broker setting; none to omit)')
+    .option('--broker <tag>', 'metadata.broker (default: the broker setting, when one is set; none to omit)')
     .option('--builder <address>', 'builder main account id (default: builder setting)')
     .option('--builder-fee <percent>', 'builder fee in percent, e.g. 0.001')
     .option('--expiration <time>', 'signature expiry (GTT orders expire with it; default now + 28 days; max 30 days, TP/SL 180)', (v) =>

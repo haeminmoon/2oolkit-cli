@@ -168,15 +168,14 @@ that only query (`bridge/withdrawal-quote`, `referral/daily_data`) are reads; ev
 - **`raw` takes plain routes only** (letters, digits, `_`, `-`, `/`, an optional plain query): a path with a fragment,
   a backslash, `;`, an escape or dot segments is refused, and `isReadRoute` never calls such a path a read. A gateway
   route is one name after the version (`/full/v1/<route>`). What is classified as a read is exactly what is sent.
-- **`metadata.broker = "2OOLKIT"`** on every order and algo order (2oolkit default). Kept as the non-secret setting
-  `broker` (env `GRVT_BROKER`, `none` to omit), per the project policy on builder/referral codes (README "Builder codes
-  and fees"). The docs and
-  `contract.json` define `BrokerTag` as an enum: `UNSPECIFIED`(0), `COIN_ROUTES`(1), `ALERTATRON`(2), `ORIGAMI`(3) —
-  `2OOLKIT` is not a documented value. Live probe 2026-12-05 on public endpoints: the gateway decodes unknown enum
-  names to the zero value (`funding` `agg_type:"BOGUS"` → default aggregation; `instruments` `kind:["NOT_A_KIND"]` →
-  `[]`; `kline` `type:"NOT_A_TYPE"` → 1003 because 0 is invalid there). Whether the order routes decode
-  `metadata.broker` the same way is not verifiable without keys; `broker none` omits the field, and a documented tag
-  can be set instead if GRVT rejects it.
+- **`metadata.broker`** is left out unless the account names a tag: the `broker` setting (env `GRVT_BROKER`) or
+  `--broker` on one order. `none`, `off`, `-` and `false` count as unset: an account may still hold one from when a
+  tag was attached by default (up to 0.1.16) and it switched that off. The docs and `contract.json` define `BrokerTag`
+  as an enum: `UNSPECIFIED`(0), `COIN_ROUTES`(1), `ALERTATRON`(2), `ORIGAMI`(3). Live probe 2026-12-05 on public
+  endpoints: the gateway decodes unknown enum names to the zero value (`funding` `agg_type:"BOGUS"` → default
+  aggregation; `instruments` `kind:["NOT_A_KIND"]` → `[]`; `kline` `type:"NOT_A_TYPE"` → 1003 because 0 is invalid
+  there). Whether the order routes decode an undocumented `metadata.broker` the same way is not verifiable without
+  keys.
 - **Order signature lifetime 28 days** (2oolkit default). The docs
   allow up to 30 days (TP/SL up to 180) and say the SDKs use 24 h; GTT orders are cancelled when their signature
   expires, so resting orders need the longer lifetime. Other signatures use 24 h (SDK default). An order that

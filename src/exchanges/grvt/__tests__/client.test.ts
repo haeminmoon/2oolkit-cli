@@ -167,7 +167,7 @@ describe('grvt client requests', () => {
     expect(res.order_id).toBe('0x01');
 
     const posted = (calls.find((c) => c.url.endsWith('/create_order'))!.body as { order: GrvtOrder }).order;
-    expect(posted.metadata.broker).toBe('2OOLKIT');
+    expect(posted.metadata).not.toHaveProperty('broker'); // no tag unless the account names one
     expect(posted.signature).toMatchObject({ signer: new Wallet(KEY).address.toLowerCase(), chain_id: '326', v: expect.any(Number) });
     expect(posted.signature!.r).toMatch(/^0x[0-9a-f]{64}$/);
     const typed = orderTypedData(posted, { BTC_USDT_Perp: BTC });
@@ -271,5 +271,37 @@ describe('grvt CLI', () => {
     const first = JSON.parse(logs[0]);
     expect(first).toMatchObject({ dryRun: true, action: 'order.create', request: { order: { sub_account_id: SUB, legs: [{ limit_price: '60000' }] } } });
     expect(JSON.parse(logs[1])).toMatchObject({ dryRun: true, action: 'wallet.withdraw', request: { currency: 'USDT', num_tokens: '30' } });
+  });
+
+  it('metadata.broker: none by default; the broker setting or --broker names one; `none` still means none', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new Error('network must not be used in a dry run');
+      }),
+    );
+    process.env.TOOLKIT_HOME = '/nonexistent-grvt-test-home';
+    const argv = ['grvt', 'order', 'create', '-s', 'BTC_USDT_Perp', '--side', 'buy', '-q', '0.01', '-p', '60000', '--sub-account', SUB, '--no-check', '--json'];
+    const logs: string[] = [];
+    const log = vi.spyOn(console, 'log').mockImplementation((m: unknown) => void logs.push(String(m)));
+    const brokerOf = async (...extra: string[]): Promise<unknown> => {
+      logs.length = 0;
+      await program().parseAsync([...argv, ...extra], { from: 'user' });
+      return JSON.parse(logs[0]).request.order.metadata.broker;
+    };
+    try {
+      expect(await brokerOf()).toBeUndefined(); // no tag of 2oolkit's: an order carries one only when the account names it
+      expect(await brokerOf('--broker', 'ORIGAMI')).toBe('ORIGAMI');
+      process.env.GRVT_BROKER = 'COIN_ROUTES';
+      expect(await brokerOf()).toBe('COIN_ROUTES');
+      expect(await brokerOf('--broker', 'none')).toBeUndefined();
+      process.env.GRVT_BROKER = 'none'; // what an account wrote to switch the tag off, when one was attached by default
+      expect(await brokerOf()).toBeUndefined();
+    } finally {
+      log.mockRestore();
+      vi.unstubAllGlobals();
+      delete process.env.TOOLKIT_HOME;
+      delete process.env.GRVT_BROKER;
+    }
   });
 });

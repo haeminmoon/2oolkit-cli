@@ -47,15 +47,17 @@ describe.skipIf(!process.env.LIVE)('pacifica live (public)', () => {
   });
 
   it('builder code: trades by code without an account (docs: account optional), approvals row shape', async () => {
-    const page = (await c.getTradeHistory({ builderCode: '2oolkit', limit: 1 })) as { data: Array<{ symbol: string }>; has_more: boolean };
+    // a code nobody owns: each of these endpoints answers with an empty page for it (live probe 2026-12-15)
+    const code = 'NOSUCHCODE1';
+    const page = (await c.getTradeHistory({ builderCode: code, limit: 1 })) as { data: Array<{ symbol: string }>; has_more: boolean };
     expect(Array.isArray(page.data)).toBe(true);
     expect(page).toHaveProperty('has_more');
     const vaults = (await c.listVaults()) as { lakes: Array<{ address: string }> };
     expect(Array.isArray(await c.getBuilderCodeApprovals(vaults.lakes[0].address))).toBe(true);
-    const bt = (await c.getBuilderTrades({ builderCode: '2oolkit', limit: 1 })) as { data: Array<{ builder_fee: string }>; has_more: boolean };
+    const bt = (await c.getBuilderTrades({ builderCode: code, limit: 1 })) as { data: Array<{ builder_fee: string }>; has_more: boolean };
     expect(bt.data.length).toBeLessThanOrEqual(1);
     expect(bt).toHaveProperty('has_more');
-    expect(await c.getBuilderCodeLeaderboard('2oolkit')).toBeTruthy();
+    expect(await c.getBuilderCodeLeaderboard(code)).toBeTruthy();
     expect(Array.isArray(await c.getBuilderOverview(vaults.lakes[0].address))).toBe(true);
   });
 

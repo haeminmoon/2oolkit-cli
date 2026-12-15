@@ -24,7 +24,7 @@ reaches its dry-run preview in the sweep · **keys**: needs credentials, never s
 | HMAC-SHA256 hex of `${nonce}:${unix_ts}` (method/path/query/body not signed), headers `x-qfex-public-key`, `x-qfex-hmac-signature`, `x-qfex-nonce` (hex ≤ 100), `x-qfex-timestamp` (s, ±5 min) | `signing.ts` `qfexSignature`, `signQfexAuth`, `qfexRestHeaders` | unit — fixed vectors recomputed with Python `hmac` (no numeric example is published) |
 | `x-qfex-requested-account-id` (optional subaccount UUID) | `accountId` credential, UUID-validated; omitted for funding, withdrawable balance, subaccount list/create/transfer and builder endpoints (primary-account operations) | unit |
 | Trade WS `wss://trade.qfex.com?api_key=` + `auth` `{hmac:{public_key,nonce,unix_ts,signature}, account_id?, builder_code?}` within 1 min | `qfexWsAuthMessage`, `QfexTradeSession.connect` | unit (fake gateway verifies the HMAC) |
-| `builder_code` on the auth message (preferred over the `x-qfex-builder-code` handshake header) | `builderCode` setting, default = `QFEX_DEFAULT_BUILDER_CODE`, `none` disables | unit |
+| `builder_code` on the auth message (preferred over the `x-qfex-builder-code` handshake header) | `builderCode` setting or client option; sent only when the account names one | unit |
 | `api_version` query (REST only; not banker / WS) | `QfexClientOptions.apiVersion` / `apiVersion` setting | unit |
 | prod `qfex.com` / UAT `qfex.io` (REST, banker, trade, mds) | `env` setting → `QFEX_ENDPOINTS` | unit |
 | problem+json `{title,status,detail,errors}` | `toQfexError` → `ExchangeError(code = status, status = HTTP)`; 401/403 stay `HttpError` (plain-text bodies) | unit |
@@ -163,8 +163,9 @@ Behaviour kept although the docs do not back it (source → why):
   by the `LIVE=1` test 2026-12-05).
 - Stop-order replies are matched by symbol + side + stop type when they carry an empty `client_order_id` (the docs'
   stop-order example replies show `"client_order_id": ""`).
-- Default builder code `cb07663a-bcf5-49c5-acc2-96f5d5b062de` (2oolkit default), exposed as the non-secret
-  `builderCode` setting (`none` disables).
+- No builder code is sent unless the account names one (`builderCode` setting; library option `builderCode`). The
+  values `none`, `off` and `false` count as unset: an account may still hold one from when a code was attached by
+  default (up to 0.1.16) and it switched that off.
 - Account-id typos rejected up front (must be a UUID) instead of silently trading the primary account (design choice).
 
 ## Exchange-specific semantics

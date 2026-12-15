@@ -164,7 +164,7 @@ function Install-2oolkit {
     Say '  2. register your exchange keys:  2oolkit setup'
     Say '  3. start Claude Code or Codex and ask, for example: "show my balances"'
     Say ''
-    Say 'Good to know: orders placed through 2oolkit on Hyperliquid and Pacifica pay a builder fee of 1 bp (0.01%)'
+    Say 'Good to know: orders placed through 2oolkit on Hyperliquid pay a builder fee of 1 bp (0.01%)'
     Say 'that supports the project. It can be turned off: see "Builder codes and fees" in the README,'
     Say "https://github.com/$repo#builder-codes-and-fees"
   } finally {

@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExchangeError } from '../../../core/errors';
 import { HttpError } from '../../../core/http';
 import { cleanOrderbook, QfexClient, toIsoSeconds } from '../client';
-import { QFEX_DEFAULT_BUILDER_CODE } from '../constants';
 
 interface Call {
   url: string;
@@ -37,6 +36,8 @@ afterEach(() => {
 });
 
 const ACCOUNT = '11111111-1111-4111-8111-111111111111';
+/** A builder code is a UUID: the made-up one above serves where a test needs a well-formed code. */
+const BUILDER = ACCOUNT;
 const priv = (extra: object = {}) => new QfexClient({ apiKey: 'qfex_pub_x', secretKey: 'sec', ...extra }, { getRetries: 2 });
 
 describe('qfex REST client', () => {
@@ -72,11 +73,15 @@ describe('qfex REST client', () => {
     expect(() => new QfexClient({ apiKey: 'k', secretKey: 's', accountId: 'not-a-uuid' })).toThrow(/UUID/);
   });
 
-  it('builder code: default, override, or none', () => {
-    expect(new QfexClient().builderCode).toBe(QFEX_DEFAULT_BUILDER_CODE);
+  it('builder code: none unless the caller names one', () => {
+    // nothing is attached by default: a trade session carries a builder code only when the account uses one
+    expect(new QfexClient().builderCode).toBeUndefined();
+    expect(new QfexClient({ apiKey: 'k', secretKey: 's' }).builderCode).toBeUndefined();
+    // what an account may still hold from when a code was attached by default and it switched that off
     expect(new QfexClient({}, { builderCode: 'none' }).builderCode).toBeUndefined();
     expect(new QfexClient({}, { builderCode: null }).builderCode).toBeUndefined();
-    expect(new QfexClient({}, { builderCode: 'abc' }).builderCode).toBe('abc');
+    expect(new QfexClient({}, { builderCode: '' }).builderCode).toBeUndefined();
+    expect(new QfexClient({}, { builderCode: BUILDER }).builderCode).toBe(BUILDER);
   });
 
   it('getPositions: unfunded account 500 "position balance not found" → empty positions, zero balance', async () => {
@@ -319,7 +324,7 @@ describe('qfex REST client', () => {
     respond(201, { user_id: 'u', account_id: 'u', public_key: 'qfex_pub_u', secret_key: 'qfex_secret_u' });
     await c.getBuilderFills({ start: '2026-12-01T00:00:00Z', end: '2026-12-02T00:00:00Z', userId: ACCOUNT, limit: 500, cursor: 'c1' });
     await c.getBuilderUserVolume({ start: '2026-12-01T00:00:00Z', end: '2026-12-02T00:00:00Z' });
-    expect(await new QfexClient().getBuilderWalletMessage({ address: '0x' + '1'.repeat(40), builderCode: QFEX_DEFAULT_BUILDER_CODE, domain: 'app.example.com' })).toEqual({
+    expect(await new QfexClient().getBuilderWalletMessage({ address: '0x' + '1'.repeat(40), builderCode: BUILDER, domain: 'app.example.com' })).toEqual({
       message: 'www.qfex.com wants you to sign in…',
     });
     const message = 'm'.repeat(64);
@@ -330,7 +335,7 @@ describe('qfex REST client', () => {
     );
     expect(calls[1].url).toBe('https://api.qfex.com/builder/user-volume?start=2026-12-01T00%3A00%3A00Z&end=2026-12-02T00%3A00%3A00Z');
     expect(calls[2].url).toBe(
-      `https://api.qfex.com/builder/web3/message?domain=app.example.com&address=0x${'1'.repeat(40)}&builder_code=${QFEX_DEFAULT_BUILDER_CODE}`,
+      `https://api.qfex.com/builder/web3/message?domain=app.example.com&address=0x${'1'.repeat(40)}&builder_code=${BUILDER}`,
     );
     expect(Object.keys(calls[2].headers).some((h) => h.startsWith('x-qfex'))).toBe(false);
     expect(calls[3]).toMatchObject({ method: 'POST', url: 'https://api.qfex.com/builder/web3/api-key', body: JSON.stringify({ message, signature }) });
@@ -344,9 +349,9 @@ describe('qfex REST client', () => {
     expect(() => c.getBuilderFills({ ...w, limit: 501 })).toThrow(/1-500/);
     expect(() => c.getBuilderFills({ ...w, userId: 'u1' })).toThrow(/UUID/);
     expect(() => c.getBuilderFills({ start: 'a' } as never)).toThrow(/required/);
-    expect(() => c.getBuilderWalletMessage({ address: '0x12', builderCode: QFEX_DEFAULT_BUILDER_CODE })).toThrow(/address/);
+    expect(() => c.getBuilderWalletMessage({ address: '0x12', builderCode: BUILDER })).toThrow(/address/);
     expect(() => c.getBuilderWalletMessage({ address: '0x' + '1'.repeat(40), builderCode: 'nope' })).toThrow(/builder_code/);
-    expect(() => c.getBuilderWalletMessage({ address: '0x' + '1'.repeat(40), builderCode: QFEX_DEFAULT_BUILDER_CODE, domain: 'https://x.com/path' })).toThrow(/hostname/);
+    expect(() => c.getBuilderWalletMessage({ address: '0x' + '1'.repeat(40), builderCode: BUILDER, domain: 'https://x.com/path' })).toThrow(/hostname/);
     expect(() => c.createBuilderWalletApiKey({ message: 'short', signature: '0x' + 'ab'.repeat(65) })).toThrow(/64-20480/);
     expect(() => c.createBuilderWalletApiKey({ message: 'm'.repeat(64), signature: '0x' + 'ab'.repeat(64) })).toThrow(/65-byte/);
   });

@@ -2,13 +2,13 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_BUILDER_FEE, DEFAULT_BUILDER_MAX_FEE_RATE as HYPERLIQUID_MAX } from '../exchanges/hyperliquid/constants';
-import { DEFAULT_BUILDER_FEE_RATE, DEFAULT_BUILDER_MAX_FEE_RATE as PACIFICA_MAX } from '../exchanges/pacifica/constants';
 import { EXCHANGES } from '../exchanges/registry';
 
 /**
- * What the CLI attaches to a user's orders by default — builder codes, a referral code, a broker tag — and what it
- * costs them must be stated where they read before installing: the README section "Builder codes and fees" and what
- * the install scripts print. A default that is not named there fails here.
+ * What the CLI attaches to a user's orders by default — a builder code and a referral code, on Hyperliquid only — and
+ * what it costs them must be stated where they read before installing: the README section "Builder codes and fees"
+ * and what the install scripts print. A default that is not named there fails here, and so does a default on any
+ * other exchange: there the CLI attaches nothing unless the account names a code of its own.
  */
 const ROOT = path.resolve(__dirname, '../..');
 const README = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
@@ -35,13 +35,22 @@ describe('builder codes and fees are disclosed', () => {
 
   it('every code, address or tag attached by default is named there, with how to turn it off', () => {
     // A new default belongs in the README table first, then in this list.
-    expect(attached.map((d) => `${d.exchange}.${d.key}`).sort()).toEqual(['grvt.broker', 'hyperliquid.builderAddress', 'hyperliquid.referralCode', 'pacifica.builderCode', 'qfex.builderCode']);
+    expect(attached.map((d) => `${d.exchange}.${d.key}`).sort()).toEqual(['hyperliquid.builderAddress', 'hyperliquid.referralCode']);
     for (const d of attached) {
       expect(section, `${d.exchange}.${d.key}`).toContain(`\`${d.value}\``);
       expect(section, `${d.exchange}.${d.key}`).toContain(`${d.key} none`);
     }
     expect(section).toContain('autoSetup false');
     expect(section).toMatch(/approveBuilderFee[^|]*setReferrer/); // the two actions signed for the user are spelled out
+  });
+
+  it('no other exchange has a code, a tag or a fee of 2oolkit’s: the section names Hyperliquid alone', () => {
+    expect(section).toContain('On every other exchange nothing is added.');
+    for (const ex of EXCHANGES.filter((e) => e.id !== 'hyperliquid')) {
+      expect(section, ex.id).not.toMatch(new RegExp(`\\b${ex.name}\\b`, 'i'));
+      // a setting that tunes a code (its fee, its approval ceiling) has no default either: nothing is approved on a guess
+      for (const c of ex.credentials.filter((x) => ATTRIBUTION.test(x.key))) expect(c.default, `${ex.id}.${c.key}`).toBeUndefined();
+    }
   });
 
   it('a sign-up link that is 2oolkit’s partner link is explained in the README, not listed, and tagged on the page', () => {
@@ -65,7 +74,7 @@ describe('builder codes and fees are disclosed', () => {
   it('both install scripts say it too, with where to read the rest', () => {
     for (const script of ['install.sh', 'install.ps1']) {
       const text = fs.readFileSync(path.join(ROOT, script), 'utf8');
-      expect(text, script).toMatch(/Hyperliquid and Pacifica pay a builder fee of 1 bp \(0\.01%\)/);
+      expect(text, script).toMatch(/placed through 2oolkit on Hyperliquid pay a builder fee of 1 bp \(0\.01%\)/);
       expect(text, script).toMatch(/It can be turned off/);
       expect(text, script).toContain('#builder-codes-and-fees');
     }
@@ -74,10 +83,7 @@ describe('builder codes and fees are disclosed', () => {
   it('the fee is 1 bp where one is charged, and the approval asked for is that fee, not more', () => {
     expect(DEFAULT_BUILDER_FEE).toBe(10); // Hyperliquid: tenths of a basis point
     expect(HYPERLIQUID_MAX).toBe('0.01%');
-    expect(DEFAULT_BUILDER_FEE_RATE).toBe('0.0001'); // Pacifica: a fraction
-    expect(PACIFICA_MAX).toBe('0.0001');
     expect(section).toContain('**1 bp (0.01% of the order\'s notional)**');
     expect(section).toContain('up to 0.01%');
-    expect(section).toContain('fee rate `0.0001` (1 bp)');
   });
 });

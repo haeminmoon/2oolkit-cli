@@ -88,12 +88,7 @@ export const IMMEDIATE_ORDER_TTL_MS = 10 * 60 * 1000;
 /** Default expiration for every other signature (transfer, withdrawal, margin, leverage): 24h, as the official SDK. */
 export const DEFAULT_SIGNATURE_TTL_MS = 24 * 3600 * 1000;
 
-/**
- * Default for `metadata.broker`. Exposed as the non-secret `broker` setting.
- * NOT a documented value: the docs' BrokerTag enum is UNSPECIFIED | COIN_ROUTES | ALERTATRON | ORIGAMI.
- */
-export const DEFAULT_BROKER = '2OOLKIT';
-/** BrokerTag values in the docs / contract.json (metadata.broker). */
+/** BrokerTag values in the docs / contract.json (`metadata.broker`). None is sent unless the `broker` setting or `--broker` names one. */
 export const BROKER_TAGS = ['UNSPECIFIED', 'COIN_ROUTES', 'ALERTATRON', 'ORIGAMI'] as const;
 
 export const TIME_IN_FORCE = ['GOOD_TILL_TIME', 'ALL_OR_NONE', 'IMMEDIATE_OR_CANCEL', 'FILL_OR_KILL'] as const;

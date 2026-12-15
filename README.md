@@ -377,14 +377,8 @@ it off.
 |---|---|---|---|
 | Hyperliquid | Builder `0x49f9293df6c85a86dacc2677032a92d86c7bc828` on every order, fee 1 bp. Before your first order 2oolkit signs two one-time actions with your key: `approveBuilderFee` for that builder (up to 0.01%, the fee itself) and, if your account has no referrer yet, `setReferrer` with the code `MOON333`. | 1 bp per order. The referral costs you nothing. | `2oolkit config set hyperliquid builderAddress none` (no builder, no fee) · `referralCode none` · `autoSetup false` (nothing is approved or set for you) · `--no-builder` on one order |
 
-Where another exchange has a builder or broker program, 2oolkit names itself there too. Pacifica: builder code
-`2oolkit` with fee rate `0.0001` (1 bp) on perp orders, charged only after you approve it yourself
-(`2oolkit pacifica account builder-approve`); off with `2oolkit config set pacifica builderCode none`. QFEX: builder
-code `cb07663a-bcf5-49c5-acc2-96f5d5b062de`, no extra fee (it takes the place of referral rebates on those trades);
-off with `2oolkit config set qfex builderCode none`. GRVT: broker tag `2OOLKIT`, attribution only; off with
-`2oolkit config set grvt broker none`. On every other exchange nothing is added.
+On every other exchange nothing is added.
 
-The same defaults apply through `2oolkit mcp` and the library clients: `HyperliquidClient` options `builder: null`,
-`referralCode: null`, `autoSetup: false`; `QfexClient` `builderCode: null`; `GrvtClient` `broker: ''`; `PacificaClient`
-attaches a code only when you pass `builderCode`. The dry-run preview of a Hyperliquid order names the builder, the fee
+The same defaults apply through `2oolkit mcp` and the library client: `HyperliquidClient` options `builder: null`,
+`referralCode: null`, `autoSetup: false`. The dry-run preview of a Hyperliquid order names the builder, the fee
 and the one-time setup before anything is sent.

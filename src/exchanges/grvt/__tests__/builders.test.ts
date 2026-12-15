@@ -34,7 +34,8 @@ import { assertBridgeQuoteWithinRequest, bridgeQuoteFromFlags, transferInputFrom
 import { subscribeParams } from '../ws';
 
 const SUB = '8289849667772468';
-const ctx = { subAccountId: SUB, broker: '2OOLKIT', nowMs: 1_700_000_000_000 };
+// a tag an account chose (one of the documented BrokerTags); without one no tag is sent, see the client tests
+const ctx = { subAccountId: SUB, broker: 'ORIGAMI', nowMs: 1_700_000_000_000 };
 
 describe('grvt order builder', () => {
   it('limit order → wire order with broker tag, 28-day expiry and API-range client id', () => {
@@ -46,7 +47,7 @@ describe('grvt order builder', () => {
       post_only: true,
       reduce_only: false,
       legs: [{ instrument: 'BTC_USDT_Perp', size: '0.01', limit_price: '60000', is_buying_asset: true }],
-      metadata: { broker: '2OOLKIT' },
+      metadata: { broker: 'ORIGAMI' },
     });
     expect(BigInt(o.signature!.expiration!)).toBe(BigInt(1_700_000_000_000 + 28 * 24 * 3600 * 1000) * 1_000_000n);
     expect(BigInt(o.metadata.client_order_id) >= 1n << 63n).toBe(true);
@@ -219,14 +220,14 @@ describe('grvt vault builders (docs: vault_invest / vault_redeem / vault_burn_to
 
 describe('grvt CLI flag mapping', () => {
   it('algo chase flags → create_algo_order (chase only with max distance; builder only when configured)', () => {
-    const o = chaseOrderFromFlags({ symbol: 'BTC_USDT_Perp', side: 'buy', qty: '0.5', clientId: '42', maxDistance: '25', maxDistanceBps: 5, reduceOnly: true }, { subAccountId: SUB, broker: '2OOLKIT' });
+    const o = chaseOrderFromFlags({ symbol: 'BTC_USDT_Perp', side: 'buy', qty: '0.5', clientId: '42', maxDistance: '25', maxDistanceBps: 5, reduceOnly: true }, { subAccountId: SUB, broker: 'ORIGAMI' });
     expect(o).toEqual({
       sub_account_id: SUB,
       type: 'CHASE',
       post_only: true,
       reduce_only: true,
       leg: { instrument: 'BTC_USDT_Perp', size: '0.5', is_buying_asset: true },
-      metadata: { client_order_id: '42', expiry: undefined, broker: '2OOLKIT', chase: { chase_price_mode: 'BEST_BID_ASK', max_distance: '25', max_distance_bps: 5 }, trigger: undefined },
+      metadata: { client_order_id: '42', expiry: undefined, broker: 'ORIGAMI', chase: { chase_price_mode: 'BEST_BID_ASK', max_distance: '25', max_distance_bps: 5 }, trigger: undefined },
     });
     const plain = chaseOrderFromFlags({ symbol: 'BTC_USDT_Perp', side: 'sell', qty: '1', triggerType: 'sl', triggerPrice: '50000' }, { subAccountId: SUB, builder: '0xAB00000000000000000000000000000000000001', builderFee: '0.01' });
     expect(plain.metadata.chase).toBeUndefined();

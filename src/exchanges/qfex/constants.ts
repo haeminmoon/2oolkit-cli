@@ -37,13 +37,6 @@ export const QFEX_ENDPOINTS: Record<QfexEnv, QfexEndpoints> = {
   },
 };
 
-/**
- * Builder code attached to every trade-WebSocket session (auth `params.builder_code`) unless overridden.
- * It is a public identifier, not a secret.
- * Set the `builderCode` setting to `none` to send no builder code.
- */
-export const QFEX_DEFAULT_BUILDER_CODE = 'cb07663a-bcf5-49c5-acc2-96f5d5b062de';
-
 // ─── Enums (https://docs.qfex.com/api-reference/enums) ─────────────────────────────
 
 export const QFEX_SIDES = ['BUY', 'SELL'] as const;

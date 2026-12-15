@@ -1,5 +1,4 @@
 import type { CredentialSpec } from '../../core/types';
-import { DEFAULT_BROKER } from './constants';
 
 export const GRVT_CREDENTIALS: CredentialSpec[] = [
   { key: 'apiKey', env: 'GRVT_API_KEY', description: 'API key (login → session cookie; not needed with login=wallet)', required: true, secret: true },
@@ -22,8 +21,7 @@ export const GRVT_CREDENTIALS: CredentialSpec[] = [
   {
     key: 'broker',
     env: 'GRVT_BROKER',
-    description: 'metadata.broker tag attached to orders (none = omit; documented BrokerTags: COIN_ROUTES, ALERTATRON, ORIGAMI)',
-    default: DEFAULT_BROKER,
+    description: 'metadata.broker tag to attach to orders, for an account that uses one (documented BrokerTags: COIN_ROUTES, ALERTATRON, ORIGAMI). Unset: no tag is attached',
   },
   { key: 'builder', env: 'GRVT_BUILDER', description: 'Builder main account id attached to orders (optional)' },
   { key: 'builderFee', env: 'GRVT_BUILDER_FEE', description: 'Builder fee in percent, e.g. 0.001 (with builder)' },

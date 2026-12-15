@@ -1,5 +1,4 @@
 import type { CredentialSpec } from '../../core/types';
-import { QFEX_DEFAULT_BUILDER_CODE } from './constants';
 
 export const QFEX_CREDENTIALS: CredentialSpec[] = [
   { key: 'apiKey', label: 'Public Key', env: 'QFEX_API_KEY', description: 'Public API key (qfex_pub_…) from Developer Settings', required: true },
@@ -13,8 +12,7 @@ export const QFEX_CREDENTIALS: CredentialSpec[] = [
   {
     key: 'builderCode',
     env: 'QFEX_BUILDER_CODE',
-    description: 'Builder code attached to trade WebSocket sessions ("none" to disable)',
-    default: QFEX_DEFAULT_BUILDER_CODE,
+    description: 'Builder code to attach to trade WebSocket sessions, for an account that uses one. Unset: no code is attached',
   },
   { key: 'apiVersion', env: 'QFEX_API_VERSION', description: 'Pin a REST contract date (e.g. 2026-10-29); empty = latest' },
 ];

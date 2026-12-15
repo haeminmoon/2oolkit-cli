@@ -7,9 +7,6 @@ import Decimal from 'decimal.js';
 import { isBuilderCodeError, PacificaClient } from '../client';
 import {
   BUILDER_CODE_DISABLED,
-  DEFAULT_BUILDER_CODE,
-  DEFAULT_BUILDER_FEE_RATE,
-  DEFAULT_BUILDER_MAX_FEE_RATE,
   isSpotSymbol,
   resolvePacificaEnv,
   TIFS,
@@ -30,10 +27,10 @@ export interface PacificaSettings {
   agentPrivateKey?: string;
   apiKey?: string;
   env: PacificaEnv;
-  /** Undefined when disabled with `none`. */
+  /** Undefined unless the account names one (`none` and its like count as unset). */
   builderCode?: string;
   builderFeeRate?: string;
-  builderMaxFeeRate: string;
+  builderMaxFeeRate?: string;
   solanaRpcUrl?: string;
 }
 
@@ -54,9 +51,8 @@ export function settings(): PacificaSettings {
     apiKey: c.apiKey,
     env,
     builderCode,
-    // The built-in rate goes with the built-in code only: another code keeps its own default rate unless one is set.
-    builderFeeRate: c.builderFeeRate ?? (builderCode === DEFAULT_BUILDER_CODE ? DEFAULT_BUILDER_FEE_RATE : undefined),
-    builderMaxFeeRate: c.builderMaxFeeRate ?? DEFAULT_BUILDER_MAX_FEE_RATE,
+    builderFeeRate: c.builderFeeRate,
+    builderMaxFeeRate: c.builderMaxFeeRate,
     solanaRpcUrl: c.solanaRpcUrl,
   };
 }
@@ -259,8 +255,8 @@ export function addProofOptions(cmd: Command, opts: { allowRecovery?: boolean } 
 // ─── Builder code ───────────────────────────────────────────────────────
 
 /**
- * `--builder-code <code>` wins, `--no-builder-code` disables, otherwise the configured default
- * (skipped for spot symbols, where builder codes are rejected).
+ * `--builder-code <code>` wins, `--no-builder-code` disables, otherwise the `builderCode` setting where the account
+ * has one (skipped for spot symbols, where builder codes are rejected). Without any of them no code is attached.
  */
 export function resolveBuilder(
   o: { builderCode?: string | boolean; feeRate?: string },
@@ -281,7 +277,7 @@ export function resolveBuilder(
 
 export function addBuilderOptions(cmd: Command): Command {
   return cmd
-    .option('--builder-code <code>', 'builder code for this order (default: the builderCode setting)')
+    .option('--builder-code <code>', 'builder code for this order (default: the builderCode setting, when one is set; otherwise none)')
     .option('--no-builder-code', 'send without a builder code')
     .option('--fee-rate <rate>', 'builder fee rate for this order (≤ your approved max)', dec('fee-rate'));
 }

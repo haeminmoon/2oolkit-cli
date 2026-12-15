@@ -1,5 +1,4 @@
 import type { CredentialSpec } from '../../core/types';
-import { DEFAULT_BUILDER_CODE, DEFAULT_BUILDER_MAX_FEE_RATE } from './constants';
 
 /**
  * None is marked `required`: reads need only an address, signing needs either the wallet key or an agent key —
@@ -35,19 +34,17 @@ export const PACIFICA_CREDENTIALS: CredentialSpec[] = [
   {
     key: 'builderCode',
     env: 'PACIFICA_BUILDER_CODE',
-    description: 'Builder code attached to orders (approve it once with `account builder-approve`; "none" disables)',
-    default: DEFAULT_BUILDER_CODE,
+    description: 'Builder code to attach to perp orders, for an account that uses one (approve it first with `account builder-approve`). Unset: no code is attached',
   },
   {
     key: 'builderFeeRate',
     env: 'PACIFICA_BUILDER_FEE_RATE',
-    description: 'Per-order builder fee rate sent with the builder code, as a fraction (0.0001 = 1 bp). Unset: 0.0001 with the default code, the code’s own rate with any other',
+    description: 'Per-order builder fee rate sent with the builder code, as a fraction (0.0001 = 1 bp). Unset: the code’s own rate',
   },
   {
     key: 'builderMaxFeeRate',
     env: 'PACIFICA_BUILDER_MAX_FEE_RATE',
-    description: 'Max fee rate approved by `account builder-approve`, as a fraction (0.0001 = 1 bp)',
-    default: DEFAULT_BUILDER_MAX_FEE_RATE,
+    description: 'Max fee rate `account builder-approve` approves when --max-fee-rate is not given, as a fraction (0.0001 = 1 bp)',
   },
   {
     key: 'solanaRpcUrl',

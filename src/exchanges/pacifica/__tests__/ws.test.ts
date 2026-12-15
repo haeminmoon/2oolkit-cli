@@ -115,15 +115,15 @@ describe('pacifica websocket client', () => {
       sock.send(JSON.stringify({ code: 200, data: {}, id: msg.id, type, t: 1 }));
     });
     const kp = nacl.sign.keyPair.fromSeed(new Uint8Array(32).fill(1));
-    const client = new PacificaClient({ privateKey: bs58.encode(kp.secretKey) }, { builderCode: '2oolkit' });
+    const client = new PacificaClient({ privateKey: bs58.encode(kp.secretKey) }, { builderCode: 'MYCODE' });
     const ws = new PacificaWsClient({ url, client, reconnect: false });
     await ws.createLimitOrder({ symbol: 'BTC', side: 'bid', price: '1', amount: '1', tif: 'ALO' });
     await ws.createMarketOrder({ symbol: 'SOL-USDC', side: 'bid', amount: '1' });
     await ws.batchOrders([{ type: 'CreateMarket', params: { symbol: 'ETH', side: 'ask', amount: '1' } }]);
-    expect(received[0].params.create_order.builder_code).toBe('2oolkit');
+    expect(received[0].params.create_order.builder_code).toBe('MYCODE');
     expect(received[1].params.create_market_order.builder_code).toBeUndefined();
     const action = (received[2].params.batch_orders.actions as Array<{ data: Record<string, unknown> }>)[0];
-    expect(action.data.builder_code).toBe('2oolkit');
+    expect(action.data.builder_code).toBe('MYCODE');
     const { account, signature, timestamp, expiry_window, ...data } = received[0].params.create_order;
     expect(verifySignature(prepareMessage('create_order', timestamp as number, expiry_window as number, data), signature as string, account as string)).toBe(true);
     ws.close();

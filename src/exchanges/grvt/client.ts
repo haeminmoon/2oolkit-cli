@@ -1,7 +1,6 @@
 import { HttpError, requestRaw, type HttpMethod } from '../../core/http';
 import { ExchangeError } from '../../core/errors';
 import {
-  DEFAULT_BROKER,
   DEFAULT_ORDER_TTL_MS,
   DEFAULT_SIGNATURE_TTL_MS,
   EDGE,
@@ -116,7 +115,7 @@ export interface GrvtClientOptions {
    * from `apiSecret` (the wallet must be registered on the account).
    */
   loginMethod?: 'api_key' | 'wallet';
-  /** `metadata.broker` attached to orders. Default `2OOLKIT` (not a documented BrokerTag); `""` omits it. */
+  /** `metadata.broker` attached to orders. Left out or `""`: no tag is sent. */
   broker?: string;
   /** Builder main account id attached to orders (orders are then signed as OrderWithBuilderFee). */
   builder?: string;
@@ -171,7 +170,7 @@ export class GrvtClient {
     hideFromInspection(this, 'creds', 'session', 'signerInstance'); // not listed by console.log / JSON.stringify
     const base = GRVT_ENVIRONMENTS[resolveGrvtEnv(opts.env)];
     this.env = { ...base, ...opts.urls, name: base.name };
-    this.broker = opts.broker ?? DEFAULT_BROKER;
+    this.broker = opts.broker ?? '';
   }
 
   get loginMethod(): 'api_key' | 'wallet' {

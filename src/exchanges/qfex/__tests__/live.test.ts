@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { QfexClient } from '../client';
-import { QFEX_DEFAULT_BUILDER_CODE } from '../constants';
 import { checkOrderAgainstMarket, roundToTick } from '../orders';
 
 /** Public endpoints only (LIVE=1). Never authenticated. */
@@ -60,10 +59,12 @@ describe.skipIf(!process.env.LIVE)('qfex live (public)', () => {
 
   it('builder wallet message (public): SIWE text for the address, builder code and domain', async () => {
     const address = '0x0000000000000000000000000000000000000001';
-    const { message } = await client.getBuilderWalletMessage({ address, builderCode: QFEX_DEFAULT_BUILDER_CODE, domain: 'example.com' });
+    // a made-up builder code: the endpoint writes the message for any well-formed one (live probe 2026-12-15)
+    const builderCode = '11111111-1111-4111-8111-111111111111';
+    const { message } = await client.getBuilderWalletMessage({ address, builderCode, domain: 'example.com' });
     expect(message.startsWith('example.com wants you to sign in with your Ethereum account:')).toBe(true);
     expect(message).toContain(address);
-    expect(message).toContain(QFEX_DEFAULT_BUILDER_CODE);
+    expect(message).toContain(builderCode);
     expect(message).toMatch(/Expiration Time: /);
   });
 

@@ -9,7 +9,7 @@ const PRIMARY = '6f9619ff-8b86-d011-b42d-00c04fc964ff';
 const SUB = '11111111-1111-4111-8111-111111111111';
 const SIWE =
   'www.qfex.com wants you to sign in with your Ethereum account:\n0x0000000000000000000000000000000000000001\n\n' +
-  'Authorize QFEX to create a trading API key for builder cb07663a-bcf5-49c5-acc2-96f5d5b062de on my main account.\n\n' +
+  'Authorize QFEX to create a trading API key for builder 11111111-1111-4111-8111-111111111111 on my main account.\n\n' +
   'URI: https://www.qfex.com\nVersion: 1\nChain ID: 1\nNonce: 27c41a80ab6a61cf914075b1caffe3d8\nIssued At: 2026-12-04T12:00:00Z';
 
 const fixture: DryRunFixture = {

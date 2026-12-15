@@ -3,7 +3,6 @@ import { buildQuery, HttpError, request, type HttpMethod, type QueryParams } fro
 import { ExchangeError } from '../../core/errors';
 import {
   QFEX_BANK_ACCOUNT_TYPES,
-  QFEX_DEFAULT_BUILDER_CODE,
   QFEX_ENDPOINTS,
   QFEX_FIAT_DEPOSIT_RAILS,
   QFEX_FIAT_WITHDRAW_RAILS,
@@ -70,7 +69,7 @@ export interface QfexClientOptions {
   endpoints?: Partial<QfexEndpoints>;
   /** Pin a REST contract (`api_version`, e.g. `2026-10-29`). Default: latest. */
   apiVersion?: string;
-  /** Builder code for trade-WS sessions. `undefined` → default (`QFEX_DEFAULT_BUILDER_CODE`), `null`/'' → none. */
+  /** Builder code for trade-WS sessions. Left out (or `null`, '', `none`): none is sent. */
   builderCode?: string | null;
   timeoutMs?: number;
   /** Retries for idempotent GETs on 408/429/502/503/504 and network errors (default 2). POSTs are never retried. */
@@ -129,7 +128,8 @@ export class QfexClient {
       if (!QFEX_UUID_RE.test(accountId)) throw new QfexValidationError(`accountId must be a subaccount UUID, got "${accountId}"`);
       this.accountId = accountId.toLowerCase();
     }
-    const bc = opts.builderCode === undefined ? QFEX_DEFAULT_BUILDER_CODE : opts.builderCode;
+    // `none` and its like are what an account wrote to switch a code off when one was attached by default
+    const bc = opts.builderCode;
     this.builderCode = bc && !['none', 'off', 'false'].includes(bc.toLowerCase()) ? bc : undefined;
   }
 

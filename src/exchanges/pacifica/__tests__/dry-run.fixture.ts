@@ -44,6 +44,9 @@ const fixture: DryRunFixture = {
   profile: { env: { PACIFICA_ENV: 'testnet' } },
   args: {
     'account auto-lend': ['disabled'],
+    // a code and a ceiling of the account's own: nothing is approved, or revoked, on a default
+    'account builder-approve': ['--code', 'MYCODE', '--max-fee-rate', '0.0001'],
+    'account builder-revoke': ['--code', 'MYCODE'],
     'order batch': [
       '--actions',
       JSON.stringify([

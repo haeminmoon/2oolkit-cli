@@ -236,7 +236,7 @@ main() {
     say "  3. start Claude Code or Codex and ask, for example: \"show my balances\""
   fi
   say ""
-  say "Good to know: orders placed through 2oolkit on Hyperliquid and Pacifica pay a builder fee of 1 bp (0.01%)"
+  say "Good to know: orders placed through 2oolkit on Hyperliquid pay a builder fee of 1 bp (0.01%)"
   say "that supports the project. It can be turned off: see \"Builder codes and fees\" in the README,"
   say "https://github.com/$REPO#builder-codes-and-fees"
 }

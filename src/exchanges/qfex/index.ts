@@ -42,7 +42,6 @@ export type { FillSummary, OrderCheck, RoundMode } from './orders';
 export { qfexSignature, signQfexAuth, qfexRestHeaders, qfexWsAuthMessage } from './signing';
 export {
   QFEX_ENDPOINTS,
-  QFEX_DEFAULT_BUILDER_CODE,
   QFEX_CANDLE_RESOLUTIONS,
   QFEX_MDS_CHANNELS,
   QFEX_TRADE_CHANNELS,

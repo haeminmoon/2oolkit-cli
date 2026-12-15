@@ -30,7 +30,7 @@ export {
 } from './builders';
 import { KEY_HELP } from './key-help';
 export type { OrderCheckInstrument, OrderCheckRejection, BulkCreateShape, VaultInvestInput, VaultRedeemInput } from './builders';
-export { GRVT_ENVIRONMENTS, DEFAULT_BROKER, BROKER_TAGS } from './constants';
+export { GRVT_ENVIRONMENTS, BROKER_TAGS } from './constants';
 export type { GrvtEnvName, GrvtEnvironment, GrvtKind, GrvtTimeInForce, GrvtPositionMarginType, GrvtWalletType } from './constants';
 export type * from './types';
 

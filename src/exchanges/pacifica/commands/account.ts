@@ -166,14 +166,17 @@ export function registerAccountCommands(cmd: Command): void {
 
   writeCommand(account, 'builder-approve', 'Approve a builder code (required before orders carry it)')
     .option('--code <code>', 'builder code (default: the builderCode setting)')
-    .option('--max-fee-rate <rate>', 'highest fee rate you accept, as a fraction (default: builderMaxFeeRate setting, 0.0001 = 1 bp)', dec('max-fee-rate'))
+    .option('--max-fee-rate <rate>', 'highest fee rate you accept, as a fraction, e.g. 0.0001 = 1 bp (default: the builderMaxFeeRate setting)', dec('max-fee-rate'))
     .action(
       action(async (o) => {
         const s = settings();
         const code = o.code ?? s.builderCode;
         if (!code) throw new ActionableError('no builder code: pass --code or set builderCode');
-        const spec = R.approveBuilderCodeRequest({ builderCode: code, maxFeeRate: o.maxFeeRate ?? s.builderMaxFeeRate });
-        const note = code === s.builderCode ? `one-time: orders carry builder code ${code} by default and are rejected until it is approved` : undefined;
+        const maxFeeRate = o.maxFeeRate ?? s.builderMaxFeeRate;
+        // nothing is approved on a guess: the ceiling is the person's own number
+        if (!maxFeeRate) throw new ActionableError('no fee rate to approve: pass --max-fee-rate', `the highest rate you accept for builder code ${code}, as a fraction (0.0001 = 1 bp)`);
+        const spec = R.approveBuilderCodeRequest({ builderCode: code, maxFeeRate });
+        const note = code === s.builderCode ? `one-time: orders carry builder code ${code} (the builderCode setting) and are rejected until it is approved` : undefined;
         if (!confirmWrite(o, { exchange: ID, action: 'account.builder-approve', request: spec, note })) return;
         return sendSpec(spec);
       }),

@@ -64,9 +64,9 @@ export interface PacificaClientOptions {
   baseUrl?: string;
   /** Signature expiry window in ms (default 30 000). */
   expiryWindow?: number;
-  /** Builder code attached to eligible order creations when a call doesn't set `builderCode`. */
+  /** A builder code of the caller's own, attached to eligible order creations when a call doesn't set `builderCode`. None is attached without it. */
   builderCode?: string;
-  /** Default per-order builder fee rate used with the default builder code. */
+  /** Per-order builder fee rate sent with that code when a call names neither. */
   builderFeeRate?: string;
   /** Solana JSON-RPC used by on-chain deposits. */
   solanaRpcUrl?: string;
